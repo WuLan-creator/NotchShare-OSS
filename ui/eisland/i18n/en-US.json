@@ -207,7 +207,7 @@
     "previewFailed": "Could not preview the connection. Check the website address and pairing code.",
     "saveFailed": "Could not save the website connection.",
     "locked": "Website actions are locked.",
-    "summary": "{{incidents}} incidents · {{pending}} open requests · {{unconfirmed}} sites awaiting verification",
+    "summary": "Incidents ({{incidents}}) · Open requests ({{pending}}) · Sites awaiting verification ({{unconfirmed}})",
     "incident": "Incident",
     "recovery": "Recovered",
     "noticeCount": "Affected items {{n}}",

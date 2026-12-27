@@ -70,7 +70,14 @@ def verify_linux(directory, manifest):
         assert t.extractfile(kit+'manifest.json').read()==(directory/'manifest.json').read_bytes()
         assert t.extractfile(kit+'release-public.pem').read()==(directory/'release-public.pem').read_bytes()
         assert digest(t.extractfile(kit+'application.tar.gz').read())==manifest['targets']['linux-x64']['sha256']
-        assert b'notchshare-desktop %f' in t.extractfile('usr/share/applications/io.notchshare.Desktop.desktop').read()
+        entry=t.extractfile('usr/share/applications/io.notchshare.Desktop.desktop').read().decode('utf8')
+        assert 'notchshare-desktop %f' in entry
+        if 'product_version' in manifest:
+            for locale in ('zh_CN','zh_TW','ja'):
+                assert f'Comment[{locale}]=' in entry
+            mime=t.extractfile('usr/share/mime/packages/io.notchshare.Desktop.xml').read().decode('utf8')
+            for locale in ('zh_CN','zh_TW','ja'):
+                assert f'xml:lang="{locale}"' in mime
 
 
 def verify_mac(directory, manifest):
@@ -96,6 +103,11 @@ def verify_mac(directory, manifest):
         assert main['CFBundleIdentifier']=='io.notchshare.desktop.public'
         assert main['CFBundleShortVersionString']==product_version(manifest)
         assert main['CFBundleVersion']==(str(manifest['version']) if 'product_version' in manifest else RUNTIME)
+        if 'product_version' in manifest:
+            for locale in ('en','zh-Hans','zh-Hant','ja'):
+                localized=z.read(base+f'Resources/{locale}.lproj/InfoPlist.strings').decode('utf-16')
+                assert '"NSLocalNetworkUsageDescription"' in localized
+            assert json.loads(z.read(base+'Resources/app/package.json'))['version']==product_version(manifest)
         assert base+'_CodeSignature/CodeResources' in names
         kit=base+'Resources/app/distribution/'
         assert z.read(kit+'manifest.json')==(directory/'manifest.json').read_bytes()
@@ -129,6 +141,11 @@ def verify_archives(directory, manifest):
             for s in ['ui/app/tailscale.cjs','ui/app/site-alerts.cjs','ui/app/site-invitation.cjs',
                       'ui/eisland/out/renderer/html/Workspace.html','ui/eisland/LICENSE','ui/app/island-studio/cat.js']:
                 assert t.getmember(s).size
+            if 'product_version' in manifest:
+                for required in ('ui/app/product-version.cjs','ui/app/ssh-password.cjs','ui/app/desktop-support.cjs',
+                                 'ui/app/island-studio/modules.js','ui/app/island-studio/dock-model.mjs',
+                                 'ui/app/island-studio/dock.js','ui/app/island-studio/dock.css'):
+                    assert t.getmember(required).size
             target='target/release/notchd'+('.exe' if is_win else '')
             assert t.getmember(target).mode&0o111
             if name=='darwin-x64':

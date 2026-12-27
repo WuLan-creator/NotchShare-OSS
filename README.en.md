@@ -61,6 +61,10 @@ Choose a position in **Settings → Island**. The preview follows the live islan
 - **Left or right** docks a vertical capsule at the center of the edge. It rotates through SSH hosts every three seconds, showing CPU, RAM and system disk use. Rotation reuses cached samples. An unavailable value is shown as a dash.
 - **Floating** starts just below the top edge. Drag to reposition the island, or use **Reset to top** to recenter it.
 
+Enable **SSH servers** in **Settings → Manage pages** to view hosts from the island. This V1.1 screenshot shows all eight tabs, with sample host names and readings.
+
+![Expanded island with eight tabs and CPU, RAM and disk usage for four sample servers](docs/images/servers-en-US.png)
+
 ## What you can do
 
 - **Desktop island** moves, tucks into the top edge and opens on hover. Use light, dark or system appearance. Follow the lynx's gaze or hover between its eyes for a second.
