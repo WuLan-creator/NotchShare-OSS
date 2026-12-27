@@ -87,3 +87,24 @@ it('deduplicates view, picker, inspect and connect across subscriptions and pres
     hosts:[host,{id:'second',host:'two.example',user:'b',port:2200}],draft:{key:null,host:'',user:'',port:'22',review:null}});
   expect(sshSessionFor({...api}).snapshot().draft.key).toBeNull();
 });
+
+it('keeps the password out of host discovery, saved form drafts and error messages',async()=>{
+  const {api,session,draft}=setup();
+  session.edit({...fields,method:'password'});
+  await session.inspect();
+  expect(api.inspect).toHaveBeenCalledWith({host:fields.host,port:2200,user:fields.user,method:'password'});
+  expect(api.chooseKey).not.toHaveBeenCalled();
+  const approved=draft().review!;
+  expect(approved.fingerprint).toEqual(review.fingerprint);
+  api.connect.mockRejectedValueOnce(Error('backend message must be hidden'));
+  await session.connect(approved,'fixture-only');
+  expect(api.connect).toHaveBeenCalledWith({ticket:approved.ticket,password:'fixture-only',remember:false});
+  expect(JSON.stringify(session.snapshot())).not.toMatch(/fixture-only|backend message/);
+  expect(draft().review).toBeNull();
+  await session.connect(approved,'fixture-only',true);
+  expect(api.connect).toHaveBeenCalledTimes(1);
+  await session.inspect();
+  await session.connect(draft().review!,'fixture-only',true);
+  expect(api.connect).toHaveBeenLastCalledWith({ticket:approved.ticket,password:'fixture-only',remember:true});
+  expect(JSON.stringify(session.snapshot())).not.toContain('fixture-only');
+});

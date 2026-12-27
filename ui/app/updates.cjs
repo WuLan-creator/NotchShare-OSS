@@ -1,9 +1,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const {verify,verifyFile,atomic}=require('../updater/common.cjs');
+const release=require('./product-version.cjs');
 const updateError=error=>/^update_[a-z_]+$/.test(error.message)?error.message:'update_download_failed';
 class Updates{
-  constructor(root,core,{github,onStaged=()=>{}}={}){this.root=root;this.core=core;this.github=github;this.onStaged=onStaged;this.autoBlocked=0;this.busy=false;this.staged=null;this.state={state:root?'current':'development',version:Number(process.env.NOTCH_RELEASE_VERSION||1),error:'',public_channel:github?.publicChannel===true,github_configured:github?.configured===true,github_error:''};
+  constructor(root,core,{github,onStaged=()=>{}}={}){this.root=root;this.core=core;this.github=github;this.onStaged=onStaged;this.autoBlocked=0;this.busy=false;this.staged=null;this.state={state:root?'current':'development',version:Number(process.env.NOTCH_RELEASE_VERSION||1),product:release.display(release.build),error:'',public_channel:github?.publicChannel===true,github_configured:github?.configured===true,github_error:''};
     if(root){try{const previous=JSON.parse(fs.readFileSync(path.join(root,'last-update.json'),'utf8'));if(['rolled_back','rollback_pending'].includes(previous.state)){this.autoBlocked=previous.failedVersion||Number.MAX_SAFE_INTEGER;this.state={...this.state,state:'rolled_back',error:previous.error};}}catch{}}}
   start(){
     if(!this.root||this.timer)return;
@@ -25,9 +26,9 @@ class Updates{
   }
   stage(candidate){
     this.staged=candidate;this.stagedAt=Date.now();
-    this.state={...this.state,state:'staged',checked_at:Date.now(),available_version:candidate.version,source:candidate.source,auto_blocked:candidate.version<=this.autoBlocked};
+    this.state={...this.state,state:'staged',checked_at:Date.now(),available_version:candidate.version,available_product:release.display(candidate.version,candidate.product),source:candidate.source,auto_blocked:candidate.version<=this.autoBlocked};
     if(!this.closed){
-      try{this.onStaged(candidate.version);}catch{/* Settings keeps the restart action even if the OS notification fails. */}
+      try{this.onStaged(candidate.version,candidate.product);}catch{/* Settings keeps the restart action even if the OS notification fails. */}
     }
     return this.state;
   }
@@ -84,7 +85,7 @@ class Updates{
           this.state={...this.state,state:'downloading'};
           const result=await this.core.call('update_download',{peer:peer.id,hash:checked.asset.sha256,size:checked.asset.size});
           verifyFile(result.path,checked.asset);
-          return this.stage({envelope:offer.envelope,archive:result.path,version:checked.manifest.version,source:'peer'});
+          return this.stage({envelope:offer.envelope,archive:result.path,version:checked.manifest.version,product:checked.manifest.product_version,source:'peer'});
         }catch(error){
           if(!['update_old_version','update_wrong_target'].includes(error.message))peerError=updateError(error);
           this.state={...this.state,state:'checking'};
@@ -122,14 +123,17 @@ class Updates{
     this.state={...this.state,state:'restarting'};return true;
   }
 }
-function updateNotification(locale,version,automatic=false){
+function updateNotification(locale,version,automatic=false,product){
+  const label=release.display(version,product);
+  if(locale==='zh-TW')return {title:'NotchShare · 軟體更新',body:label+(automatic?' 已通過驗證。關閉主視窗或最小化 1 分鐘後，閒置時會自動安裝。':' 已通過驗證。請在「更新與關於」中重新啟動安裝。')};
+  if(locale==='ja-JP')return {title:'NotchShare · ソフトウェア更新',body:label+(automatic?' を検証しました。閉じるか最小化して 1 分後、未使用時に自動で更新します。':' を検証しました。「更新と情報」で再起動し、インストールしてください。')};
   return /^zh(?:-|$)/i.test(locale)
     ? {title:'NotchShare · 软件更新',body:automatic
-      ? `v${version} 已通过校验。关闭主窗口或最小化 1 分钟后，空闲时会自动安装。`
-      : `v${version} 已通过校验。可在「更新与关于」中重启安装。`}
+      ? `${label} 已通过校验。关闭主窗口或最小化 1 分钟后，空闲时会自动安装。`
+      : `${label} 已通过校验。可在「更新与关于」中重启安装。`}
     : {title:'NotchShare · Software update',body:automatic
-      ? `v${version} is verified and will install automatically when idle with the window closed or minimized for a minute.`
-      : `v${version} is verified. Restart to install from Updates & About.`};
+      ? `${label} is verified and will install automatically when idle with the window closed or minimized for a minute.`
+      : `${label} is verified. Restart to install from Updates & About.`};
 }
 async function health(root,core,win){
   const file=process.env.NOTCH_UPDATE_HEALTH_FILE,nonce=process.env.NOTCH_UPDATE_HEALTH_TOKEN;

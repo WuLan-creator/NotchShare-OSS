@@ -2,8 +2,31 @@
 const path=require('node:path'),fs=require('node:fs');
 const {atomic}=require('../updater/common.cjs');
 const {validPlace}=require('./island-geometry.cjs');
-const pages=['todo','ai','site','ssh','tools'];
+const legacyPages=['todo','ai','site','ssh','tools'];
+const standard=['todo','alerts','clip','files'];
+const pages=[...standard,'ai','site','ssh','tools'];
+function languageFor(preference,systemLocale){
+  if(preference&&preference!=='system'&&enumerated.locale.includes(preference))return preference;
+  const locale=String(systemLocale||'').replaceAll('_','-').toLowerCase();
+  if(/^zh(?:-|$)/.test(locale))return /-(hant|hk|mo|tw)(?:-|$)/.test(locale)?'zh-TW':'zh-CN';
+  return /^ja(?:-|$)/.test(locale)?'ja-JP':'en-US';
+}
+function visiblePages(p){return p.order.filter(id=>!p.hide.includes(id));}
+// v108/v109 stored desktop-only visibility. All four island tabs were always visible.
+function expandLegacy(order,hide){
+  return {order:[...standard,...order.filter(id=>id!=='todo')],hide:hide.filter(id=>id!=='todo')};
+}
+function restore(saved){
+  if(Array.isArray(saved?.order)&&saved.order.length===legacyPages.length&&
+     new Set(saved.order).size===legacyPages.length&&saved.order.every(id=>legacyPages.includes(id))&&
+     Array.isArray(saved.hide)&&saved.hide.every(id=>legacyPages.includes(id))){
+    saved={...saved,...expandLegacy(saved.order,saved.hide)};
+  }
+  return validate(saved);
+}
 const enumerated={
+  todoPreset:['none','min1','min10','tomorrow'],
+  locale:['system','zh-CN','zh-TW','en-US','ja-JP'],
   theme:['system','light','night'],tone:['blue','iris','pine'],density:['normal','compact'],
   dock:['top','left','right','floating','off'],metric:['link','activity','reminders'],
   workload:['economy','balanced'],monitor:['primary','current'],
@@ -21,11 +44,10 @@ function migrated(directory){
     if(!order.includes(id))order.push(id);
     if(row.visible===true)visible.add(id);
   }
-  if(!items.some(item=>item?.id==='serverStatus')&&visible.has('site'))visible.add('ssh');
-  return {order:[...order,...pages.filter(id=>!order.includes(id))],hide:pages.filter(id=>!visible.has(id))};
+  return expandLegacy([...order,...legacyPages.filter(id=>!order.includes(id))],legacyPages.filter(id=>!visible.has(id)));
 }
 function defaults(directory,platform=process.platform){
-  return {wallpaper:true,theme:'light',tone:'blue',density:'normal',dock:'top',autoHide:true,placement:null,hover:true,reduce:false,showName:true,metric:'link',
+  return {locale:'system',todoPreset:'none',wallpaper:true,theme:'system',tone:'blue',density:'normal',dock:'top',autoHide:true,placement:null,hover:true,reduce:false,showName:true,metric:'link',
     workload:platform==='win32'?'balanced':'economy',monitor:'primary',autoUpdate:true,quiet:false,
     fileNotices:true,todoNotices:true,siteNotices:true,updateNotices:true,remoteNotices:true,...migrated(directory)};
 }
@@ -37,7 +59,7 @@ function validate(patch){
     if(Object.hasOwn(enumerated,name)&&enumerated[name].includes(value))continue;
     if(switches.includes(name)&&typeof value==='boolean')continue;
     if(['hide','order'].includes(name)&&Array.isArray(value)&&new Set(value).size===value.length&&
-      value.every(id=>pages.includes(id))&&(name!=='order'||value.length===pages.length))continue;
+      value.every(id=>pages.includes(id))&&(name==='order'?value.length===pages.length:value.length<pages.length))continue;
     fail();
   }
   return patch;
@@ -49,14 +71,14 @@ class Preferences {
     this.first=!fs.existsSync(this.file);this.error='';
     if(!this.first)try{
       if(fs.statSync(this.file).size>16384)throw Error();
-      this.value={...this.value,...validate(JSON.parse(fs.readFileSync(this.file,'utf8')))};
+      this.value={...this.value,...restore(JSON.parse(fs.readFileSync(this.file,'utf8')))};
     }catch{this.error='storage_error';this.value.autoUpdate=false;}
   }
   save(patch,reset=false){
     if(this.error&&!reset)throw Error('storage_error');
     const next=reset?defaults(this.directory,this.platform):{...this.value,...validate(patch)};
     if(!reset&&!Object.hasOwn(patch,'placement')&&('dock' in patch||'monitor' in patch)){
-      if(patch.dock!=='floating'&&(!patch.monitor||next.dock!=='floating'))next.placement=null;
+      if('dock' in patch||next.dock!=='floating')next.placement=null;
       else if(next.placement&&patch.monitor)next.placement={...next.placement,display:-1};
     }
     try{atomic(this.file,next);}catch{throw Error('storage_error');}
@@ -104,4 +126,16 @@ function compact(state,preferences){
     keyboard:!!state.kvm?.enabled,active:!!state.kvm?.active,clip:!!state.clipboard?.enabled,update:state.updates?.state==='staged',
     incoming,received,remoteActive,metric:preferences.metric,dock:preferences.dock,autoHide:preferences.autoHide,placement:preferences.placement,hover:preferences.hover,reduce:preferences.reduce||preferences.workload==='economy'};
 }
-module.exports={Preferences,WindowActivity,canRestart,compact,defaults,validate};
+// If multiple peers are online and none is selected, report the slowest measured
+// round trip. Missing samples stay neutral, including a freshly paired machine.
+function linkDelay(state){
+  if(state?.error==='core_unavailable')return null;
+  const samples=(state?.peers||[]).filter(peer=>peer.online&&Number.isFinite(peer.rtt_ms)&&peer.rtt_ms>=0);
+  const chosen=samples.find(peer=>peer.id===state?.sharing?.peer);
+  return chosen?Math.round(chosen.rtt_ms):samples.length?Math.round(Math.max(...samples.map(peer=>peer.rtt_ms))):null;
+}
+function presentation(pref,state,locale){
+  return {...pref,language:languageFor(pref.locale,locale),pages:visiblePages(pref),delay:linkDelay(state),
+    servers:state?.sshServers||[]};
+}
+module.exports={Preferences,WindowActivity,canRestart,compact,defaults,validate,visiblePages,languageFor,linkDelay,presentation};

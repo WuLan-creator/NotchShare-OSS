@@ -1,8 +1,14 @@
-# NotchShare Desktop
+# NotchShare · UOS, Windows and macOS
 
-**Move between computers, share a clipboard and respond to your own website from a small desktop island.**
+**Take your UOS laptop on the road and reach your Windows desktop.** Share files, a clipboard, a keyboard and a mouse. Manage websites and monitor SSH servers from a compact desktop island.
 
 [简体中文](README.md) · [Latest release](https://github.com/WuLan-creator/NotchShare-OSS/releases/latest) · [Connect devices](docs/connections.md) · [Website integration](docs/website.md) · [Build from source](docs/build.md)
+
+## Why I built NotchShare
+
+My employer requires us to use Lenovo Kaitian (联想开天) computers running UnionTech UOS (统信 UOS). On business trips I needed to take the UOS laptop with me and still use a Windows computer at home or at the office. I built NotchShare to do that without carrying a second laptop.
+
+At my desk, I can move the pointer from Windows across UOS to a Mac and paste a screenshot on another machine. When a website needs a decision, the island can show the request and accept a reply.
 
 ![Light and dark variants of the NotchShare desktop island](docs/images/islands.png)
 
@@ -18,19 +24,46 @@
 
 The Windows installer has no Authenticode signature. The macOS app is ad hoc signed and has not been notarized. Check the release and its detached signature before installing. The public distribution has a separate profile and signed GitHub release channel.
 
-### First launch and upgrades
+### Getting started with V1.1
 
-Open the desktop client from the island or the system tray. Use the page list in **Settings** to show and reorder optional pages such as to-dos and website monitoring. Try the [local website example](docs/website.md) to simulate alerts, recovery and approvals.
+The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
-**Already on public v108?** Keep automatic updates enabled or check for updates in Settings. Version 109 keeps the signing key and the local profile, including existing pairings. Future updates come from this repository. If the download fails, install the matching package above over the existing installation.
+- The Windows installer follows the display language. The app follows the system on all three platforms, with English as the fallback. Choose Simplified Chinese, Traditional Chinese, English or Japanese in **Settings → General → Language**. You can also enable **Launch at startup**.
+- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, SSH servers and Toolbox. The expanded panel grows to fit its tabs.
+- Set a default reminder in **Settings → To-do settings** or change the time for a single task on the island.
+- Enabling AI chat, Websites or SSH servers reveals the corresponding settings. Hiding a page preserves your data.
+
+## Control Windows from UOS or an Intel Mac
+
+Before leaving, pair the two computers, grant remote access to the trusted client on the Windows host and test the connection. Keep the host online and check its sleep policy. For office work, choose **Remote Desktop (RDP)** and enter your Windows account password. The local console can lock. To work alongside someone at the Windows computer, share its current desktop instead. [Requirements and permissions](docs/connections.md#远程控制)
 
 ## Pair two computers
 
-Open **My Devices** on both computers. Choose a pairing code, select a nearby machine on your LAN or enable Tailscale. LAN and code pairing use mutual confirmation.
+Open **My devices → Pair a device** or **Manage pairing** on both machines.
+
+| Method | How it works |
+| --- | --- |
+| ID / invitation | On the same LAN, enter a nine-digit device ID and a six-digit authorization code. Across networks, create or paste a private two-minute invitation in the second section. Compare the confirmation codes on both devices. |
+| LAN | Pick a nearby computer from the discovery list and approve pairing on both devices. |
+| Tailscale | Enable it once on each device. Eligible devices signed in to the same account can pair automatically. |
+
+Numeric IDs are local to the network. For remote pairing, use an invitation or Tailscale. Adding a device keeps your existing pairings. Select replacement only when retiring an old device.
 
 The optional Tailscale flow detects the system client and offers an official download when needed. Windows has MSI, full installer and WinGet paths. Mac uses the standalone package with an App Store alternative. UOS uses a Debian package with an official Linux installation guide. OS approval and interactive sign-in may be required. Enable this mode on both computers and sign in with the same personal account. Eligible nodes verify ownership and exchange a pairing invitation automatically. Shared, tagged and expired nodes are excluded. Review remote access separately.
 
 Tailscale can use direct or relayed connections. Performance depends on the path and available bandwidth. [Connection types](https://tailscale.com/docs/reference/connection-types)
+
+## Dock the island
+
+Choose a position in **Settings → Island**. The preview follows the live island.
+
+- **Top** shows a strip centered at the top edge. Round-trip latency below 100 ms is green, 100 ms or more is red. Gray means no reading. The selected peer takes priority, with the slowest available online peer as a fallback.
+- **Left or right** docks a vertical capsule at the center of the edge. It rotates through SSH hosts every three seconds, showing CPU, RAM and system disk use. Rotation reuses cached samples. An unavailable value is shown as a dash.
+- **Floating** starts just below the top edge. Drag to reposition the island, or use **Reset to top** to recenter it.
+
+Enable **SSH servers** in **Settings → Manage pages** to view hosts from the island. This V1.1 screenshot shows all eight tabs, with sample host names and readings.
+
+![Expanded island with eight tabs and CPU, RAM and disk usage for four sample servers](docs/images/servers-en-US.png)
 
 ## What you can do
 
@@ -41,16 +74,26 @@ Tailscale can use direct or relayed connections. Performance depends on the path
 - **Remote control** supports console sessions and Windows RDP. RDP can lock the local console and requires an eligible Windows host, separate credentials and host configuration. On UOS, console hosting uses system x11vnc and RDP uses the user-installed FreeRDP Flatpak.
 - **Tasks and reminders** share the same local list in the desktop app and the island. Set a deadline, priority and effort, then review upcoming work on the calendar.
 - **Website monitoring** checks public URLs or connects to an authenticated business endpoint for incident details, approvals, short answers and manually entered image challenges. Acknowledge, snooze for one hour or revisit tomorrow morning. Persistent problems move to details instead of occupying the island indefinitely.
-- **SSH, chat and tools** include managed host connections, configurable AI providers, calculator, clocks, bookmarks, wallpapers, notes and a timer. External services can require their own accounts or incur charges.
+- **SSH servers** measure Linux hosts. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
+- **AI chat** uses the provider and model selected in Models & accounts. External services may require an account or charge fees.
+- **Toolbox** includes a calculator, world clock, bookmarks, wallpapers, notes and a timer.
 - **Preferences** include startup, appearance, notifications, security and updates. Interface languages include Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Connect a website you maintain
+
+Enable **Websites** in **Settings → Manage pages**. Under **Website management**, add a public URL for basic monitoring, or import a single-use connection file from your own backend for interactive tasks.
 
 Use your existing public HTTPS server on TCP 443. Serve `POST enroll`, `GET snapshot` and `POST action` under `/notchshare/v2/`. NotchShare initiates all requests. No public inbound listener is required on the user's computer. The Python example binds to loopback port 8765 behind your HTTPS reverse proxy.
 
 Issue a ten-minute, single-use `.notchshare` file from your authenticated admin page. Open or import it in the desktop app, verify the domain, select the required permissions and save after preview. Read-only is the default. Task handlers must check user permissions at submission time.
 
 [Python connector](examples/website/notchshare.py) · [Local interactive example](examples/site-connector-python/README.md) · [Nginx and button examples](docs/website.md)
+
+## Help and feedback
+
+Open **Settings → Help & feedback**. Sign in or register on GitHub in your browser, describe the issue in the app and review the draft on GitHub before posting. Maintainers see your report in [Issues](https://github.com/WuLan-creator/NotchShare-OSS/issues), where you can follow replies. Local features do not require a GitHub account.
+
+Omit credentials, pairing information, logs and business screenshots. Use the [private reporting form](https://github.com/WuLan-creator/NotchShare-OSS/security/advisories/new) for vulnerabilities.
 
 ## Source and acknowledgements
 

@@ -75,7 +75,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  let tailscale,closed=false,polling=false,page='home',lastState,core,updates,clip,kvm,sharing,remote,awake,modules,captchaAssistant,siteRepair,receive,timer,desktop,recovery,reminderHoldTimer,lastSystemPublish=0;
  const persistent=!test;
  const kimi=new Kimi({directory,storage:test?{isEncryptionAvailable:()=>false}:safeStorage});
- const modelUpdate=status=>{if(awakeUI())win.webContents.send('candidate:models-update',status);};
+ const modelUpdate=status=>{workspace?.studio?.modelsChanged?.();if(awakeUI())win.webContents.send('candidate:models-update',status);};
  const account=new CodexAccount({directory,enabled:!test,openExternal:url=>shell.openExternal(url),
    changed:()=>{try{modelUpdate(models.status());}catch{/* Keep independently stored profiles usable. */}}});
  const models=new ModelProfiles({directory,storage:kimi.storage,kimi,codex:account,changed:modelUpdate});
@@ -147,7 +147,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const publicSites=new PublicSites({directory,isOnline:()=>net.isOnline(),
    changed:publish,
    alert:kind=>{
-     const locale=app.getLocale();
+     const locale=(workspace?.language||app.getLocale());
      const language=locale.startsWith('zh')?(/TW|HK|MO|Hant/i.test(locale)?'zh-TW':'zh-CN'):locale.split('-')[0];
      const message=text.publicSites[language]||text.publicSites.en;
      notify(message.title,message[kind],'public-sites',{page:'server',view:'sites'});
@@ -182,7 +182,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const demo=new MonitorDemo();
  const monitorSources=new MonitorSources({directory,storage,isOnline:()=>net.isOnline(),changed:publish});
  const sshInteraction=new SshInteraction(ownedHold('ssh-setup'));
- const sshStatus=new SshStatus({directory,choose:async()=>{
+ const sshStatus=new SshStatus({directory,storage,choose:async()=>{
   const result=await dialog.showOpenDialog(win,{properties:['openFile']});
   return result.canceled?null:result.filePaths[0];
  }});
@@ -201,7 +201,10 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(Date.now()-lastSystemPublish>=5000){lastSystemPublish=Date.now();try{await core.call('system_publish',{sample:lastState.system});}catch{lastState.system.error='system_unavailable';}}
    const hasAgentMetrics=modules.state.views['server-ops']?.servers.some(server=>
      server.allowed&&server.online&&server.telemetry?.sample&&['ok','partial'].includes(server.telemetry.status));
-   const sshOverview=sshStatus.overview();
+   const config=workspace?.preferences;
+   const showServers=config&&(!config.hide.includes('ssh')||['left','right'].includes(config.dock));
+   const sshOverview=(!workspace||showServers)&&locks.size===0?sshStatus.overview():null;
+   lastState.sshServers=showServers&&locks.size===0?sshStatus.indicators():[];
    lastState.sshOverview=hasAgentMetrics?null:sshOverview;
    showPairCodeRequest(status.pairCodeRequest);
    workspace?.onState(lastState);
@@ -309,9 +312,9 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   }
   updates=new Updates(managed?process.env.NOTCH_INSTALL_ROOT||'':'',core,{
     github:managed?new GitHubUpdateSource(directory,storage):undefined,
-    onStaged:version=>{
+    onStaged:(version,product)=>{
       const automatic=workspace?.preferences.autoUpdate&&!updates.state.auto_blocked;
-      const message=updateNotification(app.getLocale(),version,automatic);
+      const message=updateNotification((workspace?.language||app.getLocale()),version,automatic,product);
       notify(message.title,message.body,'software-update',{page:'settings',view:'updates'});
     },
   });
@@ -334,14 +337,14 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   captchaAssistant=new CaptchaAssistant({host:modules,kimi,changed:version=>{if(awakeUI())win.webContents.send('candidate:verification-changed',version);}});
   receive=new Receive({core,dialog,shell,window:()=>workspace?.studio?.parent||win,hold:ownedHold('receive'),defaultPath:app.getPath('downloads')});const initial=await core.call('status');receive.seed(initial.transfers);
   clip.locked=locks.size>0;
-  workspace?.studio?.bind({core,clip,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
+  workspace?.studio?.bind({core,clip,models,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
    siteV2:(action,fields)=>siteV2(action,fields,true)});
   if(persistent)for(const [name,fn] of Object.entries(lockEvents))powerMonitor.on(name,fn);
   let consoleGrants;
   if(workspace?.studio&&persistent&&process.platform==='win32'){
     const {ConsoleGrants,confirmLocal}=require('./island-studio/console-grants.cjs');
     consoleGrants=new ConsoleGrants(path.join(app.getPath('appData'),'notchshare-island-studio'),storage,
-      device=>confirmLocal({owner:win,dialog,device,lang:app.getLocale()}));
+      device=>confirmLocal({owner:win,dialog,device,lang:(workspace?.language||app.getLocale())}));
   }
   remote=new Remote({core,directory,storage,permissions,consoleGrants,display:()=>screen.getPrimaryDisplay(),attention:()=>backgroundRoute(()=>{page='devices';open({page,view:'remote',activate:true});}),hold:ownedHold('remote'),suspend:async value=>{if(sharing)sharing.remoteSuspended=value;if(value)await kvm.pause();}});await remote.initialize();
   if(persistent){awake=new HostAwake({powerSaveBlocker,powerMonitor});instance.health=new RuntimeHealth(directory,Number(process.env.NOTCH_RELEASE_VERSION||27));try{if(managed)startup.menu(app,shell,process.env.NOTCH_INSTALL_ROOT||'');}catch{/* Current startup status remains visible. */}}
@@ -368,7 +371,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
      if(action==='tailscale_enable'){
        if(tailscale.confirming||locks.size||clip?.locked||!core.persistent)throw Error('invalid_request');
        tailscale.confirming=true;
-       const zh=app.getLocale().startsWith('zh'),install=!tailscale.view().installed;
+       const zh=(workspace?.language||app.getLocale()).startsWith('zh'),install=!tailscale.view().installed;
        try{
          const caption=zh?(install?'安装并连接':'允许连接'):(install?'Install and connect':'Allow connection');
          const {response}=await dialog.showMessageBox(win,{type:'question',title:'NotchShare · Tailscale',
@@ -445,7 +448,10 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   handler('candidate:ssh-release-key',keyRef=>sshStatus.releaseKey(keyRef));
   handler('candidate:ssh-key',()=>sshInteraction.run(()=>sshStatus.chooseKey()));
   handler('candidate:ssh-inspect',fields=>sshInteraction.run(()=>sshStatus.inspect(fields)));
-  handler('candidate:ssh-connect',ticket=>sshInteraction.run(()=>sshStatus.connect(ticket)));
+  handler('candidate:ssh-connect',ticket=>{
+    if(locks.size||clip?.locked)throw Error('ssh_expired');
+    return sshInteraction.run(()=>sshStatus.connect(ticket));
+  });
   handler('candidate:ssh-read',id=>sshStatus.read(id,true));
   handler('candidate:ssh-remove',id=>sshStatus.remove(id));
   handler('candidate:monitor-offline',raw=>{

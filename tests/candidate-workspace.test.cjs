@@ -16,13 +16,14 @@ function scratch(t) {
   return dir;
 }
 
-test('start with collaboration only, opt into tools and retain the machine power policy', t => {
+test('start with four usable tabs, opt into tools and retain the machine power policy', t => {
   const dir = scratch(t);
   for (const platform of ['linux','darwin','win32']) {
     const p = new Preferences(dir,platform);
     assert.ok(p.first && p.value.autoUpdate);
     assert.equal(p.value.workload,platform === 'win32' ? 'balanced' : 'economy');
-    assert.deepEqual(p.value.hide,p.value.order);
+    assert.deepEqual(p.value.hide,['ai','site','ssh','tools']);
+    assert.deepEqual(p.value.order.slice(0,4),['todo','alerts','clip','files']);
   }
   const p = new Preferences(dir,'linux');
   p.save({hide:['ssh'],theme:'night',dock:'right',workload:'balanced',autoUpdate:false});
@@ -44,8 +45,8 @@ test('deduplicate legacy tools without erasing the legacy settings or changing t
   ]);
   writeFileSync(file,before);
   const p = new Preferences(dir,'win32');
-  assert.deepEqual(p.value.order,['site','tools','todo','ai','ssh']);
-  assert.deepEqual(p.value.hide,['todo']);
+  assert.deepEqual(p.value.order,['todo','alerts','clip','files','site','tools','ai','ssh']);
+  assert.deepEqual(p.value.hide,['ssh']);
   p.save({hide:['tools','ssh']});
   assert.equal(readFileSync(file,'utf8'),before);
 });

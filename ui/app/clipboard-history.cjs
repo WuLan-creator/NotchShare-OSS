@@ -31,7 +31,7 @@ function accepted(mime, data) {
   if (!Buffer.isBuffer(data) || !data.length || data.length > 20 * MiB) return false
   if (mime === 'image/png') return data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
   return mime === 'text/plain' && isUtf8(data) &&
-    (data.length > 256 || !require('./clipboard-sync.cjs').password(data.toString('utf8')))
+    !require('./clipboard-sync.cjs').privateText(data)
 }
 
 function previewOf(mime, data) {

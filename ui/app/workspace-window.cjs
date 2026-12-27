@@ -1,7 +1,7 @@
 'use strict';
-const {app,BrowserWindow,Menu,Tray,nativeImage,ipcMain,screen,globalShortcut}=require('electron');
+const {app,BrowserWindow,Menu,Tray,nativeImage,ipcMain,screen,globalShortcut,shell}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
-const {Preferences,WindowActivity,compact}=require('./workspace-settings.cjs');
+const {Preferences,WindowActivity,compact,presentation,languageFor}=require('./workspace-settings.cjs');
 const {Island}=require('./workspace-island.cjs');
 const {isStudio,isTrial}=require('./island-studio/mode.cjs');
 const zh={peek:'显示并移动灵动岛',show:'打开 NotchShare',exit:'退出 NotchShare',title:'NotchShare',
@@ -12,7 +12,12 @@ const en={peek:'Show and move island',show:'Open NotchShare',exit:'Quit NotchSha
   failure:'Unable to start. Check the system key store and profile permissions. Your data has been preserved.',
   key:'Unlock your system key store and reopen NotchShare.',
   interrupted:'Reopen the window from the tray. Services are still running.'};
-const labels=()=>/^zh/i.test(app.getLocale())?zh:en;
+const ja={...en,peek:'アイランドを表示して移動',show:'NotchShare を開く',exit:'NotchShare を終了',interrupted:'トレイからもう一度開いてください。'};
+const tw={...zh,peek:'顯示並移動靈動島',show:'開啟 NotchShare',exit:'結束 NotchShare',interrupted:'請從系統匣重新開啟主視窗。'};
+function systemLocale(){
+  try{return app.getPreferredSystemLanguages?.()?.[0]||app.getLocale();}catch{return app.getLocale();}
+}
+const labels=(locale=languageFor('system',systemLocale()))=>({'zh-CN':zh,'zh-TW':tw,'ja-JP':ja}[locale]||en);
 function failureMessage(error){return error?.message==='key_store_unavailable'?labels().key:labels().failure;}
 // A loaded HTML file can still have a single-colour compositor surface.
 // Sample just this window, in memory, once when the trial creates the desktop.
@@ -53,6 +58,9 @@ function image(size=32){
 }
 function create({out,test,changed}){
   const dir=app.getPath('userData'),prefs=new Preferences(dir);
+  const system=systemLocale(),language=()=>languageFor(prefs.value.locale,system);
+  const label=()=>labels(language());
+  const stateView=()=>({...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
   const hidden=test&&process.env.NOTCH_QA_HIDDEN==='1',mac=process.platform==='darwin';
   const testRelease=hidden&&process.env.NOTCH_QA_RELEASE==='1';
   const first=prefs.first,background=process.env.NOTCH_BACKGROUND==='1'||!!process.env.NOTCH_UPDATE_HEALTH_FILE||(!test&&!first&&mac&&app.getLoginItemSettings().wasOpenedAtLogin);
@@ -181,7 +189,7 @@ function create({out,test,changed}){
     }
     flush();
   }
-  const open=route=>void show(route).catch(()=>{if(tray)tray.setToolTip(labels().interrupted);});
+  const open=route=>void show(route).catch(()=>{if(tray)tray.setToolTip(label().interrupted);});
   const handleDrop=files=>{
     if(!Array.isArray(files)||files.length===0||files.length>64||!files.every(f=>typeof f==='string'&&path.isAbsolute(f)))return;
     pendingDrop=files;open({page:'files',view:'files',activate:true});
@@ -191,11 +199,17 @@ function create({out,test,changed}){
     workspace.studio?.update(lastState);
     island?.update(compact(lastState,prefs.value));
   };
+  // Dragging writes exactly the same preference record as the settings pane.
+  // Never feed a drag back into configure(), which would interrupt the drag.
   const setIsland=(value)=>{
     const next=prefs.save(value);
     island?.configure(next);
-    if(lastState)lastState.workspace={...next,error:prefs.error||island?.error||'',platform:process.platform};
-    refresh();
+    if(lastState){
+      lastState.workspace=stateView();
+      refresh();
+      send('candidate:update',lastState);
+    }
+    return next;
   };
   const showIsland=()=>{
     if(workspace.studio){workspace.studio.peek();return true;}
@@ -210,26 +224,36 @@ function create({out,test,changed}){
   const workspace={
     bind(fn){updateWindow=fn;fn(win);},
     get preferences(){return prefs.value;},
+    get language(){return language();},
     visible,editing:()=>editing||!!pendingDrop||!!creating||!!workspace.studio?.busy,
     idle:()=>!visible()&&activity.idle(),
     get economy(){return prefs.value.workload==='economy';},
-    onState(state){lastState=state;state.workspace={...prefs.value,error:prefs.error||island?.error||'',platform:process.platform};refresh();},
+    onState(state){lastState=state;state.workspace=stateView();refresh();},
     allowed(kind){return !prefs.value.quiet&&prefs.value[kind]!==false;},
     action(action,fields){
       switch(action){
         case 'workspace_ready':ready();return true;
-        case 'workspace_get':return {...prefs.value,platform:process.platform,error:prefs.error||island?.error||''};
+        case 'workspace_get':return stateView();
+        case 'workspace_support':{
+          if(!visible()||!win||win.isDestroyed()||(!test&&!win.isVisible()))throw Error('invalid_request');
+          const url=require('./desktop-support.cjs').supportURL(fields);
+          if(test)return url;
+          return shell.openExternal(url).then(()=>true);
+        }
         case 'workspace_show_island':return showIsland();
         case 'workspace_settings':case 'workspace_reset':{
           const previous=prefs.value,value=prefs.save(fields,action==='workspace_reset');
-          if(value.dock!==previous.dock||value.monitor!==previous.monitor||value.autoHide!==previous.autoHide||value.placement!==previous.placement)island?.configure(value);
-          if(lastState)lastState.workspace={...value,error:prefs.error||island?.error||'',platform:process.platform};
+          const reposition=action==='workspace_reset'||Object.hasOwn(fields,'dock')||Object.hasOwn(fields,'monitor');
+          if(reposition||value.autoHide!==previous.autoHide||value.placement!==previous.placement)island?.configure(value);
+          workspace.studio?.configure(value,{collapse:reposition});
+          if(previous.locale!==value.locale)rebuildMenu();
+          if(lastState)lastState.workspace=stateView();
           refresh();
-          return {...value,platform:process.platform};
+          return stateView();
         }
         case 'workspace_editing':editing=fields.busy===true;if(!editing)releaseAfterIdle();return true;
         case 'workspace_route':
-          if(['devices','transfer','clip','todo','ai','site','ssh','tools'].includes(fields.page))hiddenRoute={page:fields.page,view:'restore'};
+          if(['devices','transfer','clip','todo','alerts','ai','site','ssh','tools'].includes(fields.page))hiddenRoute={page:fields.page,view:'restore'};
           return true;
         case 'workspace_minimize':win?.minimize();return true;
         case 'workspace_zoom':if(win?.isMaximized())win.unmaximize();else win?.maximize();return true;
@@ -239,9 +263,21 @@ function create({out,test,changed}){
     },
   };
   const restore=()=>open({activate:true});
+  function rebuildMenu(){
+    if(!tray||tray.isDestroyed())return;
+      tray.setToolTip(label().title+(isTrial()?' · 灵动岛试用':''));
+      const items=[{label:label().show,click:restore},{label:label().peek,click:()=>{try{showIsland();}catch{restore();}}},{type:'separator'},{label:label().exit,click:()=>app.quit()}];
+      const menu=Menu.buildFromTemplate(items);
+      if(mac){
+        tray.setContextMenu(menu);
+        Menu.setApplicationMenu(Menu.buildFromTemplate([{label:label().title,submenu:[{label:label().show,click:restore},{role:'hide'},{role:'quit'}]},{role:'editMenu'},{role:'windowMenu'}]));
+      }else{
+        tray.setContextMenu(menu);
+      }
+  }
   async function start(runtime){
     if(isStudio()&&['win32','darwin','linux'].includes(process.platform)){
-      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test});
+      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preferences:prefs.value,onMove:setIsland});
     }
     app.on('window-all-closed',()=>{});
     app.on('before-quit',()=>{quitting=true;});
@@ -250,15 +286,8 @@ function create({out,test,changed}){
     ipcMain.on('notchshare:workspace-ready',onReady);
     if(!test){
       tray=new Tray(image(mac?18:32));
-      tray.setToolTip(labels().title+(isTrial()?' · 灵动岛试用':''));
-      const items=[{label:labels().show,click:restore},{label:labels().peek,click:()=>{try{showIsland();}catch{restore();}}},{type:'separator'},{label:labels().exit,click:()=>app.quit()}];
-      const menu=Menu.buildFromTemplate(items);
-      if(mac){
-        tray.setContextMenu(menu);
-        Menu.setApplicationMenu(Menu.buildFromTemplate([{label:labels().title,submenu:[{label:labels().show,click:restore},{role:'hide'},{role:'quit'}]},{role:'editMenu'},{role:'windowMenu'}]));
-      }else{
-        tray.setContextMenu(menu);tray.on('click',restore);
-      }
+      rebuildMenu();
+      if(!mac)tray.on('click',restore);
       globalShortcut.register('CommandOrControl+Alt+Shift+N',restore);
       if(!workspace.studio) island=new Island({move:setIsland,open:mode=>{
         if(mode==='files')open({page:'files',view:'incoming',activate:true});

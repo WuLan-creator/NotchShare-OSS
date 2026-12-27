@@ -37,12 +37,11 @@ const SUPPORTED_LANGUAGES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP'] as const;
 export type AppLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
 function normalizeLanguage(raw: string | null | undefined): AppLanguage {
-  if (!raw) return 'zh-CN';
-  if (raw === 'zh-TW' || raw === 'zh-Hant' || raw === 'zh-HK' || raw === 'zh-MO') return 'zh-TW';
-  if (raw === 'zh' || raw === 'zh-CN' || raw === 'zh-Hans' || raw.startsWith('zh-')) return 'zh-CN';
-  if (raw === 'en' || raw === 'en-US' || raw.startsWith('en-')) return 'en-US';
-  if (raw === 'ja' || raw === 'ja-JP' || raw.startsWith('ja-')) return 'ja-JP';
-  return 'zh-CN';
+  const tag = (raw || '').replace(/_/g, '-').toLowerCase();
+  if (/^zh-(tw|hant|hk|mo)(-|$)/.test(tag)) return 'zh-TW';
+  if (/^zh(-|$)/.test(tag)) return 'zh-CN';
+  if (/^ja(-|$)/.test(tag)) return 'ja-JP';
+  return 'en-US';
 }
 
 function getStoredLanguage(): AppLanguage | null {

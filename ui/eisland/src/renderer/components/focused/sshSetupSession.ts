@@ -4,7 +4,7 @@ import {validSshHost,validSshPort,validSshUser} from './sshAddressInput';
 import {errorCode,result,type SshApi,type SshHost,type SshSample} from './sshSampling';
 
 type Api=SshApi & {releaseKey?:(keyRef:string)=>Promise<unknown>};
-type Fields={host:string;port:string;user:string};
+type Fields={host:string;port:string;user:string;method?:'key'|'password'};
 type Key={keyRef:string;label:string};
 type Review={ticket:string;algorithm:string;fingerprint:string;expiresAt:number};
 type Action='picker'|'inspect'|'connect';
@@ -13,7 +13,7 @@ export interface Draft extends Fields {
 }
 const blank=():Draft=>({host:'',port:'22',user:'',key:null,review:null,pending:null,error:'',ticketExpired:false});
 export const hasEntries=(d:Draft)=>!!(d.host||d.user||d.port!=='22'||d.key);
-export const canInspect=(d:Draft)=>!!d.key&&validSshHost(d.host.trim())&&validSshPort(d.port)&&validSshUser(d.user.trim());
+export const canInspect=(d:Draft)=>(d.method==='password'||!!d.key)&&validSshHost(d.host.trim())&&validSshPort(d.port)&&validSshUser(d.user.trim());
 // Main issues single-use tickets for five minutes. A delayed renderer timer is also checked on click.
 export const TICKET_MS=300_000;
 interface Session {
@@ -120,8 +120,8 @@ export class SshSetupSession {
   }
   inspect(){
     const d=this.state.draft;
-    if(!canInspect(d)||!d.key||d.review)return;
-    const fields={host:d.host.trim(),user:d.user.trim(),port:Number(d.port),keyRef:d.key.keyRef};
+    if(!canInspect(d)||d.review)return;
+    const fields={host:d.host.trim(),user:d.user.trim(),port:Number(d.port),...(d.method==='password'?{method:'password' as const}:{keyRef:d.key!.keyRef})};
     return this.run('inspect',async op=>{
       const info=result(await this.api.inspect(fields));
       if(this.operation!==op)return;
@@ -137,13 +137,14 @@ export class SshSetupSession {
   private expire(review:Review){
     if(this.state.draft.review===review)this.patch({review:null,error:'ssh_expired',ticketExpired:true});
   }
-  connect(review:Review){
+  connect(review:Review,password?:string,remember=false){
     const d=this.state.draft;
     if(d.pending||d.review!==review)return;
+    if(d.method==='password'&&!password){this.patch({error:'ssh_auth'});return;}
     if(Date.now()>=review.expiresAt){this.expire(review);return;}
     const address={host:d.host.trim(),port:Number(d.port),user:d.user.trim()};
     return this.run('connect',async op=>{
-      const {id,sample}=result(await this.api.connect(review.ticket));
+      const {id,sample}=result(await this.api.connect(d.method==='password'?{ticket:review.ticket,password:password!,remember}:review.ticket));
       if(this.operation!==op)return;
       const hosts=[...this.state.hosts.filter(h=>h.id!==id),{...address,id}];
       this.hostsVersion++;

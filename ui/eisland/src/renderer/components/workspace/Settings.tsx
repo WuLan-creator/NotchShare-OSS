@@ -3,19 +3,25 @@ import {labels as original,errorText} from '@notchshare/candidate-text';
 import {Button,Choices,Icon,IconButton,Modal,Row,Section,Toggle,route,selected,tName,type Data,type Preferences} from './shared';
 import {t} from './strings';
 import UpdateSettings from './UpdateSettings';
+import IslandPreview from './IslandPreview';
+import Support from './Support';
+import './release-settings.css';
 import ScreenLayout from './ScreenLayout';
 const Ssh=lazy(()=>import('../focused/SshStatusPage'));
 const SiteSettings=lazy(()=>import('../focused/WebsiteStatus'));
 const Collaboration=lazy(()=>import('../states/maxExpand/components/notchShare/NotchShareSettings').then(m=>({default:m.NotchShareSettings})));
 const Remote=lazy(()=>import('./Applications').then(m=>({default:m.Remote})));
 const Apps=lazy(()=>import('./Applications'));
-export const sections=['general','look','island','layout','sharing','bell','sources','models','updates','help'];
-export const navigation:Record<string,string>={general:'settings',sharing:'devices',sources:'site',models:'ai',updates:'reset',help:'info',settings:'settings'};
+export const sections=['general','look','island','layout','sharing','bell','todoSettings','siteSettings','sshSettings','models','updates','help'];
+export const navigation:Record<string,string>={todoSettings:'todo',alerts:'bell',general:'settings',sharing:'devices',siteSettings:'site',sshSettings:'ssh',models:'ai',updates:'reset',help:'info',settings:'settings'};
 export const keywords:Record<string,string>={
-  general:'登录 启动 自启 名称 节能 低功耗 性能 内存 默认 重置 退出',look:'主题 紧凑 颜色 深色 浅色 动画 密度',island:'位置 悬停 灵动岛 停靠 显示器 连接',
+  general:'语言 language 登录 启动 自启 名称 节能 低功耗 性能 内存 默认 重置 退出',look:'主题 紧凑 颜色 深色 浅色 动画 密度',island:'位置 悬停 灵动岛 停靠 显示器 连接',
   layout:'排序 隐藏 显示 页面 工作区 工具',sharing:'键盘 鼠标 键鼠 共享 剪贴板 远程控制 主屏 免确认 授权 撤销 无人值守 remote access RDP 方向 屏幕 权限 排列 桌面 穿屏 拖动 辅助功能 录屏',
-  bell:'免打扰 提醒 静音 恢复 通知 传输 到期 任务',sources:'网站 导入 监控 SSH 主机 服务器 凭证 管理 模块 授权',models:'AI 账号 对话 模型 Kimi Codex',
+  bell:'免打扰 提醒 静音 恢复 通知 传输 alerts notifications',todoSettings:'待办 提醒 时间 到期 deadline reminder tasks',siteSettings:'网站 导入 监控 管理 模块 授权 website monitor',sshSettings:'SSH 主机 服务器 凭证 密码 监控 server password',models:'AI 账号 对话 模型 Kimi Codex',
   updates:'版本 安装 下载 自动更新 GitHub 令牌 许可 更新',help:'问题 反馈 建议'};
+const dependencies:Record<string,string>={todoSettings:'todo',models:'ai',siteSettings:'site',sshSettings:'ssh'};
+export const availableSections=(pages:string[])=>sections.filter(name=>!dependencies[name]||pages.includes(dependencies[name]));
+const tabIcons:Record<string,string>={files:'transfer',alerts:'bell'};
 function Sharing({data}:{data:Data}){
   const {pref:p,state:s,act}=data;
   const [pending,setPending]=useState('');
@@ -41,8 +47,10 @@ function Sharing({data}:{data:Data}){
     </Modal>}
   </>;
 }
-export default function Settings({section,data,save,source,setSource}:{section:string;data:Data;save:(patch:Partial<Preferences>,reset?:boolean)=>Promise<void>;source:string;setSource:(v:string)=>void}){
+export default function Settings({section,data,save}:{section:string;data:Data;save:(patch:Partial<Preferences>,reset?:boolean)=>Promise<void>}){
   const {state:s,pref:p,act}=data;
+  const enabled=new Set(p.pages);
+  const [advanced,setAdvanced]=useState(false);
   const [reset,setReset]=useState(false),[shown,setShown]=useState(0);
   useEffect(()=>{
     if(!shown)return;
@@ -52,11 +60,18 @@ export default function Settings({section,data,save,source,setSource}:{section:s
   const toggle=(key:keyof Preferences,detail?:string,disabled=false)=><Row title={t(key)} detail={detail&&t(detail)} key={key}>
     <Toggle label={key} on={!!p[key]} disabled={disabled} change={v=>void save({[key]:v})}/></Row>;
   const pick=(key:keyof Preferences,choices:string[],detail?:string,title?:string)=><Row title={t(title??key)} detail={detail&&t(detail)}>
-    <Choices label={title??key} value={String(p[key])} choices={choices} onSelect={v=>void save({[key]:v})}/></Row>;
+    <Choices label={title??key} value={String(p[key])} choices={choices} onSelect={v=>void save(key==='dock'?{dock:v,placement:null}:{[key]:v})}/></Row>;
   const move=(i:number,d:number)=>{const order=[...p.order];[order[i],order[i+d]]=[order[i+d],order[i]];void save({order});};
   return <Suspense fallback={<small>{t('loading')}</small>}>
     {section==='general'&&<>
       <div className="box">
+        <Row title={t('language')} detail={t('languageHint')}>
+          <select data-language aria-label={t('language')} value={p.locale} onChange={e=>void save({locale:e.target.value as Preferences['locale']})}>
+            <option value="system">{t('system')}</option>
+            <option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option>
+            <option value="en-US">English</option><option value="ja-JP">日本語</option>
+          </select>
+        </Row>
         <Row title={t('start')} detail={s.startup?.error?errorText(s.startup.error):t('startDesc')}>
           <Toggle label="start" on={!!s.startup?.enabled} disabled={!s.startup?.available} change={enabled=>void act('startup_set',{enabled})}/>
         </Row>
@@ -79,7 +94,7 @@ export default function Settings({section,data,save,source,setSource}:{section:s
         {pick('density',['normal','compact'])}{toggle('reduce','reduceHint')}{toggle('wallpaper','wallpaperHint')}</div>
     </>}
     {section==='island'&&<>
-      <div className="preview"><div className="pillPreview"><Icon id="computer"/>{route(selected(s))}<i className="pip"/></div></div>
+      <IslandPreview dock={p.dock} autoHide={p.autoHide} placement={p.placement} delay={p.delay} servers={p.servers} locale={p.language}/>
       <div className="box below">{pick('dock',['top','left','right','floating','off'],undefined,'position')}
         <Row title={t('islandPlacement')} detail={t(shown?'islandShown':'islandMoveTip')}>
           <Button label="islandDefault" onClick={()=>{setShown(0);void save({dock:'top',placement:null});}}/>
@@ -87,31 +102,52 @@ export default function Settings({section,data,save,source,setSource}:{section:s
         </Row>
         {toggle('autoHide','autoHideHint',p.dock!=='top')}
         {pick('monitor',['primary','current'],undefined,'screen')}
-        {pick('metric',['link','activity','reminders'])}{toggle('hover','hoverHint')}</div>
+        {toggle('hover','hoverHint')}</div>
       {p.error&&<p role="alert">{t(p.error==='storage_error'?'savingError':p.error==='island_drag_unavailable'?'dragUnavailable':'fallback')}</p>}
     </>}
     {section==='layout'&&<>
-      <p className="note">{t('layoutHint')}</p><div className="box below">{p.order.map((page,index)=><Row title={t(page)} key={page} icon={page}>
-        <IconButton label="moveUp" icon="up" aria-label={t('moveUp')+' · '+t(page)} disabled={index===0} onClick={()=>move(index,-1)}/>
-        <IconButton label="moveDown" icon="down" aria-label={t('moveDown')+' · '+t(page)} disabled={index===p.order.length-1} onClick={()=>move(index,1)}/>
-        <Toggle label={page} on={!p.hide.includes(page)} change={on=>void save({hide:on?p.hide.filter(k=>k!==page):[...p.hide,page]})}/>
-      </Row>)}</div>
+      <div className="layoutSummary">
+        <div><strong>{t('islandTabs')}</strong><p className="note">{t('layoutHint')}</p></div>
+        <span className="tabCounter" aria-live="polite">{enabled.size} / {p.order.length}</span>
+      </div>
+      <div className="layoutStrip" aria-label={t('islandTabs')}>{p.pages.map(id=>
+        <span key={id}><Icon id={tabIcons[id]||id}/>{t(id)}</span>)}
+      </div>
+      <div className="box below layoutList">{p.order.map((page,index)=><div key={page} data-module={page} data-enabled={enabled.has(page)}>
+        <Row title={t(page)} detail={t('tab_'+page)} icon={tabIcons[page]||page}>
+          <IconButton label="moveUp" icon="up" aria-label={t('moveUp')+' · '+t(page)} disabled={index===0} onClick={()=>move(index,-1)}/>
+          <IconButton label="moveDown" icon="down" aria-label={t('moveDown')+' · '+t(page)} disabled={index===p.order.length-1} onClick={()=>move(index,1)}/>
+          <Toggle label={page} on={enabled.has(page)} disabled={enabled.has(page)&&enabled.size===1} change={on=>void save({hide:on?p.hide.filter(k=>k!==page):[...p.hide,page]})}/>
+        </Row></div>)}</div>
+      <p className="note below">{t('layoutLimit')}</p>
     </>}
     {section==='sharing'&&<Sharing data={data}/>}
-    {section==='bell'&&<>
-      <div className="box">{toggle('quiet','quietHint')}</div>
-      <Section title="notifications"/><div className="box">{(['fileNotices','todoNotices','siteNotices','remoteNotices','updateNotices'] as const).map(key=>toggle(key,undefined,p.quiet))}</div>
-      <Section title="muted"/><div className="box">{s.mutedSites?.length?s.mutedSites.map(site=><Row key={site.key} title={site.name}><Button label="unmute" onClick={()=>void act('website_unmute',{key:site.key})}/></Row>):<Row title={t('noneMuted')}/>}</div>
-    </>}
-    {section==='sources'&&<>
-      <Choices label="sources" choices={['sourceSites','sourceHosts','sourceService']} value={source} onSelect={setSource}/>
-      <div className="legacy notchshare-native below">
-        {source==='sourceSites'&&<SiteSettings mode="settings"/>}
-        {source==='sourceHosts'&&<Ssh mode="settings"/>}
-        {source==='sourceService'&&<div className="legacy notchshare-native"><Collaboration fixedPage="modules"/></div>}
+    {section==='todoSettings'&&enabled.has('todo')&&<>
+      <div className="box">
+        <Row title={t('defaultTime')} detail={t('defaultTimeHint')}>
+          <select data-todo-default aria-label={t('defaultTime')} value={p.todoPreset} onChange={e=>void save({todoPreset:e.target.value as Preferences['todoPreset']})}>
+            {['none','min1','min10','tomorrow'].map(id=><option key={id} value={id}>{t('preset_'+id)}</option>)}
+          </select>
+        </Row>
+        {toggle('todoNotices',p.quiet?'quietActive':undefined,p.quiet)}
       </div>
     </>}
-    {['models','help'].includes(section)&&<Apps page={section} tool="" choose={()=>{}} settings={()=>{}} data={data}/>}
+    {section==='bell'&&<>
+      <div className="box">{toggle('quiet','quietHint')}</div>
+      <Section title="notifications"/><div className="box">{(['fileNotices','siteNotices','remoteNotices','updateNotices'] as const).filter(key=>key!=='fileNotices'||enabled.has('files'))
+        .filter(key=>key!=='siteNotices'||enabled.has('site')).map(key=>toggle(key,undefined,p.quiet))}</div>
+      {enabled.has('site')&&<><Section title="muted"/><div className="box">{s.mutedSites?.length?s.mutedSites.map(site=><Row key={site.key} title={site.name}><Button label="unmute" onClick={()=>void act('website_unmute',{key:site.key})}/></Row>):<Row title={t('noneMuted')}/>}</div></>}
+    </>}
+    {section==='siteSettings'&&enabled.has('site')&&<>
+      <div className="legacy notchshare-native"><SiteSettings mode="settings"/></div>
+      <details className="secondaryServices" onToggle={e=>setAdvanced(e.currentTarget.open)}>
+        <summary>{t('sourceService')}</summary>
+        {advanced&&<div className="legacy notchshare-native below"><Collaboration fixedPage="modules"/></div>}
+      </details>
+    </>}
+    {section==='sshSettings'&&enabled.has('ssh')&&<div className="legacy notchshare-native"><Ssh mode="settings"/></div>}
+    {section==='models'&&enabled.has('ai')&&<Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/>}
+    {section==='help'&&<Support data={data}/>}
     {section==='updates'&&<UpdateSettings data={data} setAutomatic={autoUpdate=>void save({autoUpdate})}/>}
   </Suspense>;
 }

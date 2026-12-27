@@ -1,4 +1,4 @@
-import {Component,lazy,Suspense,useCallback,useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {Component,lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {errorText} from '@notchshare/candidate-text';
 import {islandFileDrop as dropped} from '@notchshare/island-file-drop';
@@ -9,19 +9,22 @@ import '../../styles/index.css';
 import '../../styles/settings/settings.css';
 import '../../styles/settings/modules/settings-maxexpand-app-mode.css';
 import {t} from './strings';
+import i18n from '../../i18n';
+import {useTranslation} from 'react-i18next';
 import {ISLAND_BG_MEDIA_STORE_KEY,ISLAND_BG_IMAGE_STORE_KEY,LOCAL_ISLAND_BG_SYNC_EVENT,normalizeBgMediaConfig,resolveBgMediaPreviewUrl} from '../config/dynamicIslandConfig';
 import {logo} from './art';
 import {type Data,type State,type Preferences,Icon,IconButton,Button,Modal,selected} from './shared';
 import {Devices,ClipboardPage,Transfers} from './Devices';
-import Settings,{keywords,sections,navigation} from './Settings';
+import Settings,{keywords,availableSections,navigation} from './Settings';
 import './workspace.css';
 const Pairing=lazy(()=>import('./Pairing'));
 const Apps=lazy(()=>import('./Applications'));
 const Remote=lazy(()=>import('./Applications').then(m=>({default:m.Remote})));
 const sdk=window.notchCandidate;
 const fixed=['devices','transfer','clip'];
-const readyPages=new Set([...fixed,'todo','ai','site','ssh','tools']);
-const fallback=<div className="wait" role="status">{t('loading')}</div>;
+const readyPages=new Set([...fixed,'todo','alerts','ai','site','ssh','tools']);
+const routes:Record<string,string>={updates:'updates',layout:'layout',pages:'layout',models:'models',site:'siteSettings',sites:'siteSettings',ssh:'sshSettings',help:'help',island:'island'};
+function Loading(){return <div className="wait" role="status">{t('loading')}</div>;}
 class Boundary extends Component<{children:ReactNode},{error:boolean}>{
   state={error:false};
   static getDerivedStateFromError(){return {error:true};}
@@ -70,7 +73,7 @@ function Workspace(){
   const model=useNotchShare();
   const state=model.state as State|null;
   const [page,setPage]=useState('devices'),[section,setSection]=useState(''),[query,setQuery]=useState(''),[tool,setTool]=useState('');
-  const [overlay,setOverlay]=useState(''),[files,setFiles]=useState('send'),[source,setSource]=useState('sourceSites');
+  const [overlay,setOverlay]=useState(''),[files,setFiles]=useState('send');
   const [preview,setPreview]=useState(''),[recipient,setRecipient]=useState('');
   const [toast,setToast]=useState(''),[slow,setSlow]=useState(false);
   const drop=useSyncExternalStore(dropped.subscribe,dropped.getSnapshot);
@@ -82,6 +85,13 @@ function Workspace(){
   const current=useRef({page,section,overlay,tool,recipient,state,files});
   current.current={page,section,overlay,tool,recipient,state,files};
   useAppearance(preferences);
+  useTranslation();
+  useLayoutEffect(()=>{
+    const locale=preferences?.language;
+    if(!locale)return;
+    document.documentElement.lang=locale;
+    if(i18n.language!==locale)void i18n.changeLanguage(locale);
+  },[preferences?.language]);
   const say=useCallback((message:string)=>{if(notices.current)clearTimeout(notices.current);setToast(message);notices.current=setTimeout(()=>setToast(''),3600);},[]);
   const go=useCallback((next:string)=>{
     if(!readyPages.has(next))return;
@@ -90,12 +100,22 @@ function Workspace(){
   },[]);
   const settings=useCallback((next:string)=>{
     if(!current.current.section)lastScroll.current=area.current?.scrollTop??0;
-    setOverlay('');setSection(next);setQuery('');
+    const currentPages=current.current.state?.workspace?.pages;
+    const target=currentPages&&!availableSections(currentPages).includes(next)?'layout':next;
+    setOverlay('');setSection(target);setQuery('');
   },[]);
   const leave=useCallback(()=>{
     setSection('');setQuery('');
     requestAnimationFrame(()=>{if(area.current)area.current.scrollTop=lastScroll.current;});
   },[]);
+  useEffect(()=>{
+    if(!preferences)return;
+    if(section&&!availableSections(preferences.pages).includes(section))setSection('layout');
+    // A route opened explicitly by a file or task notification stays reachable.
+    if(section==='layout'&&page!=='devices'&&!preferences.pages.includes(page==='transfer'?'files':page)){
+      setTool('');setPage('devices');
+    }
+  },[preferences?.pages,section,page]);
   const save=async(patch:Partial<Preferences>,reset=false)=>{if(!await model.act(reset?'workspace_reset':'workspace_settings',patch))say(t('savingError'));};
   useEffect(()=>{
     const id=setTimeout(()=>setSlow(true),18000);
@@ -103,7 +123,7 @@ function Workspace(){
   },[]);
   useEffect(()=>{
     if(area.current){area.current.scrollTo(0,0);area.current.focus({preventScroll:true});}
-  },[page,section,tool,source]);
+  },[page,section,tool]);
   useEffect(()=>{
     const openFiles=()=>{go('transfer');setFiles('send');};
     const route=sdk.onNavigate?.(intent=>{
@@ -119,13 +139,14 @@ function Workspace(){
         if(target?.online)void dropped.send(sdk,target.id);return;
       }
       if(intent.dropFailed){say(t('transferFail'));return;}
-      if(pg==='settings'){settings(intent.view==='updates'?'updates':intent.view==='pages'?'layout':'general');return;}
+      if(pg==='settings'){settings(routes[String(intent.view)]||'general');return;}
       if(pg==='files'){openFiles();if(intent.view==='incoming')setFiles('incoming');return;}
       if(pg==='server'){
         go('site');openSiteSection(intent.view==='sites'?'status':'requests',intent.siteIssue);return;
       }
       if(intent.view==='todo'){go('todo');return;}
-      if(pg==='devices'){go('devices');setOverlay(intent.view==='remote'?'remote':'pairs');}
+      if(pg==='devices'){go('devices');setOverlay(intent.view==='remote'?'remote':'pairs');return;}
+      if(readyPages.has(pg))go(pg);
     });
     const escape=(e:KeyboardEvent)=>{
       if(e.defaultPrevented||e.isComposing)return;
@@ -166,7 +187,8 @@ function Workspace(){
   if(!state?.peers||!preferences)return <main className="wait"><span dangerouslySetInnerHTML={{__html:logo}}/>{model.error||slow?t('processError'):t('loading')}{(model.error||slow)&&<Button label="retry" onClick={()=>location.reload()}/>}</main>;
   const data:Data={...model,state,pref:preferences};
   const mac=preferences.platform==='darwin';
-  const pages=preferences.order.filter(p=>!preferences.hide.includes(p));
+  const primary=fixed.filter(key=>key==='devices'||key===page||preferences.pages.includes(key==='transfer'?'files':key));
+  const pages=preferences.pages.filter(key=>!['files','clip'].includes(key));
   if(!pages.includes(page)&&!fixed.includes(page))pages.push(page);
   const requests=state.transfers.filter(v=>v.direction==='receive'&&v.state==='offered').length;
   const actions=!!state.pairs.length||!!state.pairCodeRequest;
@@ -175,21 +197,21 @@ function Workspace(){
   const alerts=!!state.modules?.urgent||state.websiteManualTasks?.some(task=>task.attention);
   const nav=(key:string)=>{
     const chosen=section?section===key:page===key;
-    const count=key==='transfer'?requests:key==='todo'?needs:0;
+    const count=key==='transfer'?requests:key==='todo'?needs:key==='alerts'?state.desktop?.prompts.length??0:0;
     return <button type="button" data-nav={key} key={key} className={'nav'+(chosen?' chosen':'')} aria-current={chosen?'page':undefined}
       onClick={()=>{if(section||key==='settings'){settings(key==='settings'?'general':key);}else go(key);}}>
       <Icon id={navigation[key]||key}/><span>{t(key)}</span>
       {count>0?<span className="count">{count}</span>:(key==='devices'&&(actions||remoteRequest)||key==='site'&&alerts||key==='updates'&&state.updates?.state==='staged')?<i className="pip" aria-label={t('needsReview')}/>:null}
     </button>;
   };
-  const filtered=sections.filter(k=>(t(k)+' '+keywords[k]).toLowerCase().includes(query.trim().toLowerCase()));
+  const filtered=availableSections(preferences.pages).filter(k=>(t(k)+' '+keywords[k]).toLowerCase().includes(query.trim().toLowerCase()));
   const target=state.peers.some(v=>v.id===recipient)?recipient:state.peers.length===1?state.peers[0].id:'';
   const title=section||tool||page;
   return <div id="window" data-app-window="" className={drop.dragging?'dragging':''}>
     <aside id="rail">
       <RailImage enabled={preferences.wallpaper}/>
       {!section?<><div className="brand"><span dangerouslySetInnerHTML={{__html:logo}}/>NotchShare</div>
-        <nav aria-label={t('devices')}>{fixed.map(nav)}</nav>
+        <nav aria-label={t('devices')}>{primary.map(nav)}</nav>
         {!!pages.length&&<><div className="group">{t('work')}</div><nav aria-label={t('work')}>{pages.map(nav)}</nav></>}
         <div className="railEnd">{nav('settings')}</div></>:
         <><div className="brand settingsBrand"><IconButton icon="prev" label="backToWork" onClick={leave}/>{t('settings')}</div>
@@ -204,6 +226,8 @@ function Workspace(){
           <Button kind={state.peers.length?'btn':'primary'} icon="devices" label={state.peers.length?'pairs':'firstPair'} onClick={()=>setOverlay('pairs')}/>
           {(state.peers.length>0||remoteRequest)&&<Button kind="primary" icon="remote" label="remote" onClick={()=>setOverlay('remote')}/>}
         </>}
+        {!section&&preferences.pages.includes(page)&&['todo','ssh','site','ai'].includes(page)&&
+          <Button icon="settings" label={page==='ai'?'models':page+'Settings'} onClick={()=>settings(page==='ai'?'models':page+'Settings')}/>}
         {!mac&&<><span className="line"/><div className="windowButtons">
           <IconButton label="minimize" icon="minus" onClick={()=>void sdk.action('workspace_minimize')}/>
           <IconButton label="zoom" icon="fold" onClick={()=>void sdk.action('workspace_zoom')}/>
@@ -213,17 +237,17 @@ function Workspace(){
       <div id="page" tabIndex={-1} ref={area}>
         {(!state.persistent||state.error||preferences.error)&&<div className="banner" role="status">{state.error?errorText(state.error):!state.persistent?t('temp'):t(preferences.error==='storage_error'?'savingError':'fallback')}</div>}
         <div hidden={!!section} className="pageContents">
-          <Boundary key={page+tool}><Suspense fallback={fallback}>
+          <Boundary key={page+tool}><Suspense fallback={<Loading/>}>
             {page==='devices'&&<Devices data={data} peer={peer} choose={setPreview}/>}
             {page==='transfer'&&<Transfers data={data} tab={files} setTab={setFiles} target={target} choose={id=>{setRecipient(id);dropped.selectPeer(id);}}/>}
             {page==='clip'&&<ClipboardPage data={data}/>}
-            {!fixed.includes(page)&&<Apps page={page} data={data} tool={tool} choose={setTool} settings={settings}/>}
+            {!fixed.includes(page)&&<Apps page={page} data={data} tool={tool} choose={setTool} settings={settings} navigate={go}/>}
           </Suspense></Boundary>
         </div>
-        {section&&<Boundary key={section}><Settings data={data} section={section} save={save} source={source} setSource={setSource}/></Boundary>}
+        {section&&<Boundary key={section}><Settings data={data} section={section} save={save}/></Boundary>}
       </div>
     </main>
-    {overlay&&<Modal title={overlay} close={()=>setOverlay('')} wide><Boundary><Suspense fallback={fallback}>
+    {overlay&&<Modal title={overlay} close={()=>setOverlay('')} wide><Boundary><Suspense fallback={<Loading/>}>
       {overlay==='pairs'?<Pairing data={data}/>:<Remote data={data}/>}
     </Suspense></Boundary>{model.error&&<p role="alert">{model.error}</p>}</Modal>}
     <PairCodeConfirmation state={state}/>

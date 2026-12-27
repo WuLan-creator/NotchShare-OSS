@@ -7,12 +7,16 @@ export interface Preferences {
   platform:string;error?:string;theme:string;tone:string;density:string;dock:string;autoHide?:boolean;placement?:{display:number;x:number;y:number}|null;hover:boolean;reduce:boolean;
   showName:boolean;metric:string;workload:string;monitor:string;autoUpdate:boolean;quiet:boolean;wallpaper:boolean;
   fileNotices:boolean;todoNotices:boolean;siteNotices:boolean;updateNotices:boolean;remoteNotices:boolean;
-  order:string[];hide:string[];
+  order:string[];hide:string[];pages:string[];
+  todoPreset:'none'|'min1'|'min10'|'tomorrow';
+  locale:'system'|'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
+  language:'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
+  delay:number|null;servers:Array<{name:string;cpu:number|null;ram:number|null;disk:number|null}>;
 }
 export type State=CandidateState&{workspace?:Preferences;mutedSites?:{key:string;name:string}[]};
 export type Data=Pick<ReturnType<typeof useNotchShare>,'act'|'report'>&{state:State;pref:Preferences};
 export const tName=(name:string,show:boolean,other=true)=>show?name:t(other?'other':'thisComputer');
-export const platform=(value?:string)=>value==='linux'?'统信 UOS':value==='win32'?'Windows':value==='darwin'?'macOS':t('platformUnknown');
+export const platform=(value?:string)=>value==='linux'?t('uosPlatform'):value==='win32'?'Windows':value==='darwin'?'macOS':t('platformUnknown');
 export const route=(peer?:Peer)=>!peer?t('noPeers'):!peer.online?t('offline'):peer.path==='direct'?t('localLink'):peer.path==='relay'?t('relay'):t('connected');
 export const selected=(s:State)=>s.peers.find(p=>p.id===s.sharing?.peer)??(!s.sharing?.peer&&s.peers.length===1?s.peers[0]:undefined);
 export const bytes=(n:number)=>{const k=Math.max(0,Math.min(4,Math.floor(Math.log(Math.max(1,n))/Math.log(1024))));return Number((n/1024**k).toFixed(1))+' '+['B','KB','MB','GB','TB'][k];};

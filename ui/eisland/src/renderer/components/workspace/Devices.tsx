@@ -1,6 +1,6 @@
 import {useState,useSyncExternalStore,type CSSProperties} from 'react';
 import type {Transfer,Peer} from '@notchshare/../sdk/candidate';
-import {states,errorText,labels} from '@notchshare/candidate-text';
+import {states,errorText,labels,candidateLocale} from '@notchshare/candidate-text';
 import {islandFileDrop as dropped} from '@notchshare/island-file-drop';
 import {device} from './art';
 import {remoteTargetSupported} from '@notchshare/remote-target';
@@ -12,14 +12,15 @@ function when(value:number){
   const d=new Date(value<1e12?value*1000:value),n=new Date(),y=new Date();
   y.setDate(n.getDate()-1);
   if(!Number.isFinite(d.getTime()))return '—';
-  if(d.toDateString()===n.toDateString())return d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+  if(d.toDateString()===n.toDateString())return d.toLocaleTimeString(candidateLocale(),{hour:'2-digit',minute:'2-digit'});
   if(d.toDateString()===y.toDateString())return t('yesterday');
-  return d.toLocaleDateString('zh-CN',{month:'2-digit',day:'2-digit',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})});
+  return d.toLocaleDateString(candidateLocale(),{month:'2-digit',day:'2-digit',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})});
 }
 const history=(rows:Transfer[])=>[...rows].sort((a,b)=>b.updated-a.updated);
 function TransferRow({item:v,short=false,data}:{item:Transfer;short?:boolean;data:Data}){
   const {state,pref,act}=data;
   const name=state.peers.find(p=>p.id===v.peer)?.name;
+  const fileNames=v.names.join(candidateLocale()==='en-US'?', ':'、');
   const ext=v.names.length!==1?'':v.names[0].match(/\.([a-zA-Z0-9]{1,6})$/)?.[1]?.toUpperCase().slice(0,4)||'';
   const color=/PDF/.test(ext)?'#e85652':/ZIP|RAR|7Z/.test(ext)?'#de9328':/XLS|CSV/.test(ext)?'#159d73':/JPG|PNG|WEBP|HEIC/.test(ext)?'#9658cf':'#477fe3';
   const sent=v.direction==='send',end=terminal(v.state),completed=v.state==='completed';
@@ -29,7 +30,7 @@ function TransferRow({item:v,short=false,data}:{item:Transfer;short?:boolean;dat
   return <div className="transferRow">
     <div className="row">
       <div className="ft" style={{background:'none'}}>{ext?<span className="filepaper" style={{'--tag':color} as CSSProperties}><span className="filetag">{ext}</span></span>:<Icon id="folder"/>}</div>
-      <div className="copy"><strong className="ellipsis" title={v.names.join('、')}>{v.names.join('、')||t('folder')}</strong>
+      <div className="copy"><strong className="ellipsis" title={fileNames}>{fileNames||t('folder')}</strong>
         <small><Icon id={sent?'out':'in'}/>{t(sent?'sentTo':'receivedFrom')} {tName(name||t('other'),pref.showName)}</small></div>
       <span className="filemeta">{!end&&v.done>0?bytes(v.done)+' / ':''}{bytes(v.total)}</span>
       <span className="filemeta">{when(v.updated)}</span>

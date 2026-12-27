@@ -73,3 +73,40 @@ it.each([['pair_code_locked','limited'],['pair_code_ambiguous','ambiguous'],['pa
     action.mockResolvedValueOnce({ok:false,error});input('peer-id',id);input('peer-code',code);await submit();
     expect(textContent(tagged(form(),'feedback'))).toBe('devicePair.'+key);expect(tagged(form(),'peer-code').props.value).toBe('');
 });
+
+it.each([[true,true],[undefined,false],[false,false]])('uses the explicit capability from pair_code_view (%s)',async(canAdd,expected)=>{
+  const onCapability=vi.fn();
+  action.mockResolvedValueOnce(ok({id,canAdd}));
+  render(()=>PairCodeDisclosure({onCapability}));
+  await vi.waitFor(()=>expect(onCapability).toHaveBeenCalledWith(expected));
+  expect(action.mock.calls.map(([name])=>name)).toEqual(['pair_code_view']);
+});
+it('adds without requesting a switch, even when already paired',async()=>{
+  const onPending=vi.fn();
+  const draw=()=>render(()=>PairCodeConnect({workspaceMode:'add',onPending}));
+  const send=()=>invoke(tagged(draw(),'connect-form'),'onSubmit',{preventDefault:vi.fn()});
+  let done!:(v:ReturnType<typeof ok>)=>void;
+  action.mockImplementationOnce(()=>new Promise(r=>{done=r;}));
+  invoke(tagged(draw(),'peer-id'),'onChange',{target:{value:id}});
+  invoke(tagged(draw(),'peer-code'),'onChange',{target:{value:code}});
+  const task=send();await send();
+  expect(action).toHaveBeenCalledExactlyOnceWith('pair_code_connect',{add:{device_id:id,code}});
+  expect(onPending.mock.calls).toEqual([[true]]);
+  expect(tagged(draw(),'peer-code').props.value).toBe('');
+  unmountHooks();done(ok(true));await task;
+  expect(onPending.mock.calls).toEqual([[true],[false]]);
+});
+it('binds replacement to the authorized existing peer and never submits an unbound replacement',async()=>{
+  let peerId:string|undefined;
+  const draw=()=>render(()=>PairCodeConnect({workspaceMode:'replace',currentPeer:{id:peerId,name:'trusted'}}));
+  const send=()=>invoke(tagged(draw(),'connect-form'),'onSubmit',{preventDefault:vi.fn()});
+  invoke(tagged(draw(),'peer-id'),'onChange',{target:{value:id}});
+  invoke(tagged(draw(),'peer-code'),'onChange',{target:{value:code}});
+  await send();expect(action).not.toHaveBeenCalled();
+  peerId='known-device';
+  expect(textContent(tagged(draw(),'switch-warning'))).toBe('devicePair.switchWarning');
+  action.mockResolvedValueOnce({ok:false,error:'pair_code_changed'});
+  await send();
+  expect(action).toHaveBeenCalledExactlyOnceWith('pair_code_connect',{device_id:id,code,replace_peer:peerId});
+  expect(textContent(tagged(draw(),'feedback'))).toBe('devicePair.pairChanged');
+});

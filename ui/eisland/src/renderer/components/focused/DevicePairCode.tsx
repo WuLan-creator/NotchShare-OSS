@@ -39,7 +39,7 @@ function errorKey(e:unknown){
 // Remount the secret holder on a verified request or a change of either device.
 export function disclosureKey(state:CandidateState|null|undefined){
   const peer=state?.peers.find(p=>p.online)??state?.peers[0];
-  return JSON.stringify([state?.id,peer?.id,state?.pairCodeRequest?.id]);
+  return JSON.stringify([state?.id,peer?.id,state?.peers.map(p=>p.id),state?.pairCodeRequest?.id]);
 }
 
 export function PairCodeHome({go,meters,homeError}:{go:()=>void;meters?:ReactNode;homeError?:string}){
@@ -52,7 +52,7 @@ export function PairCodeHome({go,meters,homeError}:{go:()=>void;meters?:ReactNod
   </div>;
 }
 
-export function PairCodeDisclosure({fallback}:{fallback?:ReactNode}={}){
+export function PairCodeDisclosure({fallback,onCapability}:{fallback?:ReactNode;onCapability?:(canAdd:boolean)=>void}={}){
   const {t}=useTranslation();
   const [id,setId]=useState(''),[secret,setSecret]=useState<{code:string;expires:number}|null>(null);
   const [loading,setLoading]=useState(true),[revealing,setRevealing]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);
@@ -61,14 +61,14 @@ export function PairCodeDisclosure({fallback}:{fallback?:ReactNode}={}){
   useEffect(()=>{
     let active=true;
     setLoading(true);setError('');
-    void call<{id:string}>('pair_code_view').then(r=>{
+    void call<{id:string;canAdd?:boolean}>('pair_code_view').then(r=>{
       if(!validId(r?.id))throw Error();
-      if(active)setId(r.id);
+      if(active){setId(r.id);onCapability?.(r.canAdd===true);}
     }).catch(e=>{if(active){setId('');const key=errorKey(e);setError(key==='connectFailed'?'viewFailed':key);}}).finally(()=>{if(active)setLoading(false);});
     const hidden=()=>{if(document.hidden)hide();};
     window.addEventListener('blur',hide);document.addEventListener('visibilitychange',hidden);
     return ()=>{active=false;++version.current;lock.current=false;window.removeEventListener('blur',hide);document.removeEventListener('visibilitychange',hidden);};
-  },[retry]);
+  },[retry,onCapability]);
   useEffect(()=>{
     if(!secret)return;
     const timer=setTimeout(()=>{hide();setError('expired');},Math.max(0,secret.expires*1000-Date.now()));
@@ -88,7 +88,7 @@ export function PairCodeDisclosure({fallback}:{fallback?:ReactNode}={}){
     finally{if(v===version.current){lock.current=false;setRevealing(false);}}
   }
   const visible=!!secret&&secret.expires*1000>Date.now();
-  return <div className="wi-pair-disclosure" data-pair-disclosure>
+  return <div className="wi-pair-disclosure" data-pair-disclosure data-draft={!!(secret||revealing)}>
     <div className="wi-pair-line"><span>{t('devicePair.thisId')}</span>
       {!id&&!loading?<button type="button" data-pair-retry onClick={()=>setRetry(n=>n+1)}>{t('devicePair.retry')}</button>:
         <span className="wi-pair-digits" data-pair-id aria-busy={loading} dir="ltr">{id||'—'}</span>}</div>
@@ -103,7 +103,13 @@ export function PairCodeDisclosure({fallback}:{fallback?:ReactNode}={}){
   </div>;
 }
 
-export function PairCodeConnect({currentPeer}:{currentPeer?:{name:string}}={}){
+interface PairCodeOptions {
+  currentPeer?:{id?:string;name:string};
+  workspaceMode?:'add'|'replace'|'legacy';
+  disabled?:boolean;
+  onPending?:(busy:boolean)=>void;
+}
+export function PairCodeConnect({currentPeer,workspaceMode,disabled=false,onPending}:PairCodeOptions={}){
   const {t}=useTranslation();
   const [id,setId]=useState(''),[code,setCode]=useState(''),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState('');
   const [touched,setTouched]=useState({id:false,code:false});
@@ -111,26 +117,29 @@ export function PairCodeConnect({currentPeer}:{currentPeer?:{name:string}}={}){
   useEffect(()=>{live.current=true;return ()=>{live.current=false;};},[]);
   const invalidId=touched.id&&!!id&&!validId(id), invalidCode=touched.code&&!!code&&!validCode(code);
   async function submit(e:FormEvent){
-    e.preventDefault();if(locked.current||!validId(id)||!validCode(code))return;
-    locked.current=true;setBusy(true);setCode('');setTouched({id:false,code:false});setFeedback('');
+    e.preventDefault();if(disabled||locked.current||!validId(id)||!validCode(code)||(workspaceMode==='replace'&&!currentPeer?.id))return;
+    locked.current=true;setBusy(true);onPending?.(true);setCode('');setTouched({id:false,code:false});setFeedback('');
     try{
-      await call('pair_code_connect',{device_id:id,code});
+      const fields={device_id:id,code};
+      // The additive request cannot be mistaken for a switch by a legacy core.
+      const payload=workspaceMode==='add'?{add:fields}:workspaceMode==='replace'?{...fields,replace_peer:currentPeer?.id}:fields;
+      await call('pair_code_connect',payload);
       if(live.current){setId('');setFeedback('paired');}
     }catch(error){if(live.current)setFeedback(errorKey(error));}
-    finally{locked.current=false;if(live.current)setBusy(false);}
+    finally{locked.current=false;if(live.current)setBusy(false);onPending?.(false);}
   }
-  return <form className="settings-card wi-pair-form" data-pair-connect-form onSubmit={submit} autoComplete="off" aria-busy={busy}>
-    <h3 className="settings-card-title">{t('devicePair.connectDevice')}</h3>
+  return <form className={workspaceMode?"wi-pair-form":"settings-card wi-pair-form"} data-pair-connect-form data-draft={!!(id||code||busy)} onSubmit={submit} autoComplete="off" aria-busy={busy}>
+    {!workspaceMode&&<h3 className="settings-card-title">{t('devicePair.connectDevice')}</h3>}
     {currentPeer&&<p className="wi-pair-warning" data-pair-switch-warning>{t('devicePair.switchWarning',{name:currentPeer.name||t('devicePair.currentDevice')})}</p>}
-    <fieldset disabled={busy}><label>{t('devicePair.peerId')}
+    <fieldset disabled={busy||disabled}><label>{t('devicePair.peerId')}
       <input type="text" data-pair-peer-id dir="ltr" inputMode="numeric" pattern="[0-9]{9}" maxLength={32} spellCheck={false} required
-        value={id} aria-invalid={invalidId} aria-describedby="wi-pair-id-help" onChange={e=>{setId(e.target.value);setFeedback('');}} onBlur={()=>setTouched(v=>({...v,id:true}))}/></label>
+        placeholder={workspaceMode?t('pairMethods.idPlaceholder'):undefined} value={id} aria-invalid={invalidId} aria-describedby="wi-pair-id-help" onChange={e=>{setId(e.target.value);setFeedback('');}} onBlur={()=>setTouched(v=>({...v,id:true}))}/></label>
       <label>{t('devicePair.peerCode')}
       <input type="password" data-pair-peer-code dir="ltr" inputMode="numeric" pattern="[0-9]{6}" maxLength={32} autoComplete="off" required
-        value={code} aria-invalid={invalidCode} aria-describedby="wi-pair-code-help" onChange={e=>{setCode(e.target.value);setFeedback('');}} onBlur={()=>setTouched(v=>({...v,code:true}))}/></label></fieldset>
-    {feedback!=='notFound'&&<p className="wi-pair-network">{t('devicePair.networkHint')}</p>}
+        placeholder={workspaceMode?t('pairMethods.codePlaceholder'):undefined} value={code} aria-invalid={invalidCode} aria-describedby="wi-pair-code-help" onChange={e=>{setCode(e.target.value);setFeedback('');}} onBlur={()=>setTouched(v=>({...v,code:true}))}/></label></fieldset>
+    {!workspaceMode&&feedback!=='notFound'&&<p className="wi-pair-network">{t('devicePair.networkHint')}</p>}
     <div className="wi-pair-help"><span id="wi-pair-id-help">{t('devicePair.idFormat')}</span>{' · '}<span id="wi-pair-code-help">{t('devicePair.codeFormat')}</span></div>
-    <button type="submit" data-pair-submit disabled={busy||!validId(id)||!validCode(code)}>{t(busy?'devicePair.connecting':'devicePair.connect')}</button>
+    <button type="submit" className={workspaceMode?'primary':undefined} data-pair-submit disabled={disabled||busy||!validId(id)||!validCode(code)}>{t(busy?'devicePair.connecting':workspaceMode==='replace'?'devicePair.switchConnect':'devicePair.connect')}</button>
     {feedback&&<p role={feedback==='paired'?'status':'alert'} data-pair-feedback={feedback}>{t('devicePair.'+feedback)}</p>}
   </form>;
 }

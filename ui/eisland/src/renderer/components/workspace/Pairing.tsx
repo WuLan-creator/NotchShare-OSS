@@ -1,55 +1,129 @@
 import {useTranslation} from 'react-i18next';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {PairCodeConnect,PairCodeDisclosure,disclosureKey} from '../focused/DevicePairCode';
 import {t} from './strings';
-import {type Data,Button,Row,Section,route,tName} from './shared';
+import {type Data,Button,Icon,Row,Section,route,tName} from './shared';
+import './pairing.css';
+
+type Invite={ticket:string;expires:number};
+
+function NumberPairing({data,busy,onPending}:{data:Data;busy:boolean;onPending:(pending:boolean)=>void}){
+  const {t:tr}=useTranslation();
+  const {state:s,pref}=data;
+  const [canAdd,setCanAdd]=useState<boolean|null>(null);
+  const [approved,setApproved]=useState('');
+  const peer=s.peers.length===1?s.peers[0]:undefined;
+  const legacyId=peer?.id??(canAdd===false&&!s.peers.length?'first':'');
+  const legacy=!!legacyId&&approved===legacyId;
+  // Disallow a stale consent if a peer arrives, leaves, or changes identity.
+  useEffect(()=>setApproved(''),[legacyId]);
+  const mode=legacy?(peer?'replace':'legacy'):'add';
+  return <section className="pairPanel" data-pair-numbers aria-labelledby="pair-by-id">
+    <header><Icon id="devices"/><h3 id="pair-by-id">{tr('pairMethods.byId')}</h3>
+      <span>{tr('pairMethods.local')}</span></header>
+    <div className="pairIdGrid">
+      <div className="wi-pair-local pairIdentity">
+        <PairCodeDisclosure key={disclosureKey(s)} onCapability={setCanAdd}/>
+        <p>{tr('pairMethods.revealNote')}</p>
+      </div>
+      <PairCodeConnect key={mode} workspaceMode={mode} disabled={busy||(!legacy&&canAdd!==true)}
+        currentPeer={legacy&&peer?{id:peer.id,name:tName(peer.name,pref.showName)}:undefined}
+        onPending={onPending}/>
+    </div>
+    {canAdd===false&&<p className="pairCompatibility" role="status">{tr('pairMethods.upgrade')}</p>}
+    {legacyId&&<label className="pairReplace" data-draft={legacy}>
+      <input type="checkbox" data-pair-replace checked={legacy} disabled={busy}
+        onChange={e=>setApproved(e.target.checked?legacyId:'')}/>
+      {tr(peer?'pairMethods.replace':'pairMethods.legacy')}
+    </label>}
+  </section>;
+}
+
 export default function Pairing({data}:{data:Data}){
   const {state:s,act,report,pref}=data;
   const {t:tr}=useTranslation();
-  const [method,choose]=useState<'code'|'lan'|'tail'>('lan');
+  const [method,choose]=useState<'code'|'lan'|'tail'>('code');
   const ts=s.tailscale;
   const active=ts&&['checking','download','install','login'].includes(ts.state);
   const fault=(error:string)=>{
     const kind=['missing','unsupported','download','integrity','installer','login','listener','changed','approval','storage','offline'].includes(error)?error:'unverified';
     return tr('pairMethods.errors.'+kind);
   };
-  const [ticket,setTicket]=useState(''),[invite,setInvite]=useState(''),[copied,setCopied]=useState(false);
-  const [revoke,setRevoke]=useState(''),[busy,setBusy]=useState(''),[number,setNumber]=useState(false);
+  const [ticket,setTicket]=useState(''),[invite,setInvite]=useState<Invite|null>(null);
+  const [copied,setCopied]=useState(false),[expired,setExpired]=useState(false);
+  const [revoke,setRevoke]=useState(''),[action,setAction]=useState(''),[pairing,setPairing]=useState(false);
+  const inFlight=useRef(false),match=useRef<HTMLDivElement>(null);
+  const pending=s.pairs.find(p=>!p.confirmed)?.id;
+  useEffect(()=>{
+    if(!pending||s.pairCodeRequest?.id)return;
+    // A new comparison can appear above the visible invitation form. Put it in
+    // view without making Enter approve a request that hasn't been checked yet.
+    match.current?.scrollIntoView({block:'nearest'});
+    match.current?.focus({preventScroll:true});
+  },[pending,s.pairCodeRequest?.id]);
+  const busy=!!action||pairing;
+  useEffect(()=>{
+    if(!invite)return;
+    const timer=setTimeout(()=>{setInvite(null);setCopied(false);setExpired(true);},Math.max(0,invite.expires*1000-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[invite]);
   const peers=s.peers??[],nearby=(s.nearbyDevices||[]).filter(d=>!peers.some(p=>p.id===d.id));
   const request=async(name:string,fields:Record<string,unknown>={})=>{
-    if(busy)return;
-    setBusy(name);
-    try{return await act<{ticket?:string}>(name,fields);}finally{setBusy('');}
+    if(busy||inFlight.current)return;
+    inFlight.current=true;setAction(name);
+    try{return await act<Partial<Invite>>(name,fields);}finally{inFlight.current=false;setAction('');}
   };
-  return <div className="pairBody" data-draft={!!(busy||revoke||invite||ticket||number||s.pairs.length||s.pairCodeRequest)}>
-    {s.pairs.map(pair=><div className="box pairMatch" key={pair.id}>
+  const createInvite=async()=>{
+    setInvite(null);setExpired(false);setCopied(false);
+    const result=await request('invite');
+    if(!result?.ticket||!result.expires||!Number.isSafeInteger(result.expires))return;
+    if(result.expires*1000<=Date.now()){setExpired(true);return;}
+    setInvite({ticket:result.ticket,expires:result.expires});
+  };
+  const copyInvite=async()=>{
+    if(!invite)return;
+    if(invite.expires*1000<=Date.now()){setInvite(null);setExpired(true);return;}
+    try{await navigator.clipboard.writeText(invite.ticket);setCopied(true);}
+    catch{report({ok:false,error:'operation_failed',result:null});}
+  };
+  return <div className="pairBody" data-draft={!!(busy||peers.some(peer=>peer.id===revoke)||invite||ticket||s.pairs.length||s.pairCodeRequest)}>
+    {s.pairs.map(pair=><div className="box pairMatch" key={pair.id} role="group" aria-label={pair.name}
+      ref={pending===pair.id?match:null} tabIndex={-1} data-pair-match>
       <h3>{pair.name}</h3><p>{t('pairAsk')}</p><output className="code">{pair.code}</output>
       <div className="flex"><Button label="mismatch" disabled={!!busy} onClick={()=>void request('confirm_pair',{id:pair.id,accept:false})}/>
         <Button kind="primary" disabled={pair.confirmed||!!busy} label={pair.confirmed?'waiting':'match'} onClick={()=>void request('confirm_pair',{id:pair.id,accept:true})}/></div>
     </div>)}
     <div className="pairMethods" role="group" aria-label={tr('pairMethods.title')}>
-      {(['code','lan','tail'] as const).map(k=><button type="button" aria-pressed={method===k} key={k} onClick={()=>{
+      {(['code','lan','tail'] as const).map(k=><button type="button" aria-pressed={method===k} data-pair-method={k} disabled={busy} key={k} onClick={()=>{
         if(k===method)return;
-        setInvite('');setTicket('');setCopied(false);setNumber(false);choose(k);
+        setInvite(null);setTicket('');setCopied(false);setExpired(false);choose(k);
       }}>{tr('pairMethods.'+k)}</button>)}
     </div>
-    {method==='code'&&<><p className="pairHint">{tr('pairMethods.explainCode')}</p>
-    <details className="box below" open onToggle={e=>{if(!e.currentTarget.open){setTicket('');setInvite('');setCopied(false);}}}>
-      <summary>{t('invite')}</summary><div className="stack">
-        <Button icon="link" label="newInvite" disabled={!!busy} onClick={async()=>{const r=await request('invite');setCopied(false);setInvite(r?.ticket||'');}}/>
-        {invite&&<><textarea rows={2} aria-label={t('invite')} readOnly value={invite} onFocus={e=>e.target.select()}/>
-          <Button label={copied?'copied':'copy'} onClick={async()=>{try{await navigator.clipboard.writeText(invite);setCopied(true);}catch{report({ok:false,error:'operation_failed',result:null});}}}/></>}
-        <textarea rows={2} autoComplete="off" spellCheck="false" placeholder={t('paste')} aria-label={t('paste')} value={ticket} onChange={e=>setTicket(e.target.value)}/>
-        <Button kind="primary" label="join" disabled={!!busy||!ticket.trim()} onClick={()=>{const input=ticket.trim();setTicket('');void request('join',{ticket:input});}}/>
-      </div>
-    </details>
-    <details className="box below" onToggle={e=>setNumber(e.currentTarget.open)}>
-      <summary>{t('switchPair')}</summary>
-      {number&&<div className="legacy pairNumbers"><p className="note">{t('switchWarn')}</p>
-        <div className="wi-device-pairing"><section className="settings-card wi-pair-local"><PairCodeDisclosure key={disclosureKey(s)}/></section>
-        <PairCodeConnect currentPeer={peers.find(p=>p.online)??peers[0]}/></div>
-      </div>}
-    </details>
+    {method==='code'&&<>
+      <NumberPairing data={data} busy={busy} onPending={setPairing}/>
+      {pairing&&<p className="pairStatus" role="status">{tr('pairMethods.pending')}</p>}
+      <section className="pairPanel" data-pair-invite aria-labelledby="pair-by-invite">
+        <header><Icon id="link"/><h3 id="pair-by-invite">{tr('pairMethods.byInvite')}</h3>
+          <span>{tr('pairMethods.crossNetwork')}</span></header>
+        <p className="pairInviteHelp">{tr('pairMethods.explainCode')}</p>
+        <div className="pairInviteActions">
+          <Button icon="plus" data-create-invite disabled={busy} onClick={()=>void createInvite()}>
+            {tr(invite?'pairMethods.regenerate':'pairMethods.create')}
+          </Button>
+          <textarea rows={1} autoComplete="off" spellCheck="false" data-pair-ticket dir="ltr"
+            placeholder={tr('pairMethods.paste')} aria-label={tr('pairMethods.paste')} value={ticket}
+            onChange={e=>setTicket(e.target.value)} disabled={busy}/>
+          <Button kind="primary" disabled={busy||!ticket.trim()} data-join-invite onClick={()=>{
+            const input=ticket.trim();setTicket('');void request('join',{ticket:input});
+          }}>{tr('devicePair.join')}</Button>
+        </div>
+        {invite&&<div className="pairInviteOutput">
+          <textarea rows={1} aria-label={tr('pairMethods.mine')} data-own-invite dir="ltr"
+            readOnly value={invite.ticket} onFocus={e=>e.target.select()}/>
+          <Button data-copy-invite onClick={()=>void copyInvite()}>{tr(copied?'pairMethods.copied':'pairMethods.copyInvite')}</Button>
+        </div>}
+        {expired&&<p role="status">{tr('pairMethods.inviteExpired')}</p>}
+      </section>
     </>}
     {method==='tail'&&<div className="box tailCard">
       <div className="tailIntro">

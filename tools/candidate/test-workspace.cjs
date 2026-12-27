@@ -9,7 +9,7 @@ const target=process.env.NOTCH_SHOTS||path.join(root,'.local/workspace-shots');
 try{
   const app=process.env.NOTCH_TEST_ELECTRON||path.join(process.env.LOCALAPPDATA||'','Programs/NotchShare Candidate/runtime/electron.exe');
   const result=spawnSync(app,[path.join(__dirname,'workspace-smoke.cjs')],{
-    cwd:root,windowsHide:true,stdio:'inherit',timeout:110000,env:{...process.env,NOTCH_QA_PROFILE:profile,NOTCH_SHOTS:screenshots}
+    cwd:root,windowsHide:true,stdio:'inherit',timeout:170000,env:{...process.env,NOTCH_QA_PROFILE:profile,NOTCH_SHOTS:screenshots}
   });
   fs.mkdirSync(target,{recursive:true});
   for(const name of fs.readdirSync(screenshots))if(/^[a-z0-9-]+\.png$|^result\.json$/.test(name)){

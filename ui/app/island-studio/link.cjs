@@ -7,12 +7,15 @@ const {historyImage} = require('./clip-images.cjs')
 const {createFiles} = require('./live-files.cjs')
 const {createWindow} = require('./window.cjs')
 const {isRelease} = require('./mode.cjs')
+const {workspaceView,publicStatus} = require('./island-view.cjs')
+const {createQuickChat} = require('./island-chat.cjs')
 
 // These are the display fields of the site center. Answers, images and
 // connection credentials never travel in the periodic snapshot.
 function siteView(state) {
   return {locked:false,sources:(state?.sources || []).map(source=>({
-    id:source.id,name:source.name,endpoint:source.endpoint,canAct:source.canAct,
+    id:source.id,name:source.name,canAct:source.canAct,
+    diagnosticCount:source.diagnostics?.length || 0,
     availability:source.availability,
     notices:source.notices.map(({id,kind,name,reason,count,at,mutedUntil,action_path,archived,silent,related,expiresAt})=>({id,kind,name,reason,count,at,mutedUntil,archived,silent,related,expiresAt,
       hasAction:!!action_path})),
@@ -26,7 +29,8 @@ function siteView(state) {
   }))}
 }
 
-function createLive({open,allowed,qa}) {
+function createLive({open,allowed,qa,preferences,onMove}) {
+  let settings=preferences
   const profile = path.join(app.getPath(qa?'userData':'appData'),'notchshare-island-studio')
   fs.mkdirSync(profile,{recursive:true,mode:0o700})
   const sites = createSites()
@@ -57,23 +61,35 @@ function createLive({open,allowed,qa}) {
       catch {console.warn('studio_status_write_failed')}
     }
   }
-  let siteState
+  let siteState,currentPages
   const siteActions = new Set(['site_v2_action','site_v2_image','site_v2_snooze','site_v2_open_notice'])
   const siteLocked = () => handler?.clip?.locked !== false || siteState?.locked === true
-  const siteSnapshot = () => siteLocked() ? {locked:true,sources:[]} : siteView(siteState)
+  const active = page => !!currentPages?.includes(page)
+  const websites = () => active('alerts') || active('site')
+  const siteSnapshot = () => siteLocked() || !websites() ? {locked:true,sources:[]} : siteView(siteState)
+  const chat = createQuickChat({
+    models:()=>handler?.models,allowed:()=>active('ai') && siteAllowed(),
+    emit:data=>win.webContents.send('studio:ai-text',data)
+  })
   const siteAllowed = () => !siteLocked() && win && !win.isDestroyed() && win.isVisible()
   function push(state) {
     if (!files || !state) return
     offline=state.error==='core_unavailable'
     siteState=state.siteV2
-    const next = {...files.snapshot(state),offline,
+    const locked=siteLocked()
+    const workspace=workspaceView(state.workspace,locked)
+    const hasSites=!locked && (workspace.pages.includes('alerts') || workspace.pages.includes('site'))
+    if(locked || !workspace.pages.includes('ai')) chat.clear()
+    const next = {...files.snapshot(state),offline,workspace,
       clipboard:{enabled:!!handler.clip.state.enabled,group:!!handler.clip.state.group,
         route:handler.clip.state.enabled?(handler.clip.preferred?
           (handler.clip.state.peer===handler.clip.preferred?'primary':'fallback'):
           handler.clip.state.legacyBridge?'bridge':'single'):'off',
         protected:history.persistent,error:handler.clip.historyError?'clipboard_history_storage':handler.clip.state.error||'',
         count:handler.clip.state.enabled?handler.clip.state.peers?.length||0:0},
-      sites:siteState?.readOnly || sites.snapshot(state,handler.isMuted),siteV2:siteSnapshot(),siteNotices:allowed('siteNotices'),
+      sites:hasSites ? (siteState?.readOnly || sites.snapshot(state,handler.isMuted)) : {total:0,online:false,alerts:[]},
+      publicStatus:hasSites && workspace.pages.includes('site')?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
+      siteV2:hasSites ? siteView(siteState) : {locked:true,sources:[]},siteNotices:hasSites && allowed('siteNotices'),
       fileNotices:allowed('fileNotices'),todoNotices:allowed('todoNotices')}
     const key=JSON.stringify(next)
     if (key===previous) return
@@ -86,11 +102,15 @@ function createLive({open,allowed,qa}) {
   }
   async function invoke(action,a,b) {
     if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
+    if(action==='ai-profile')return chat.profile()
+    if(action==='ai-send')return chat.send(a,b)
+    if(action==='ai-cancel')return chat.cancel()
+    if(action==='ai-clear')return chat.clear()
     if (siteActions.has(action)) {
-      if (!siteAllowed()) throw Error('clipboard_locked')
+      if (!websites() || !siteAllowed()) throw Error('clipboard_locked')
       if (typeof handler.siteV2!=='function') throw Error('invalid_request')
       const result=await handler.siteV2(action,a,{visible:true,locked:false})
-      if (action==='site_v2_image' && !siteAllowed()) throw Error('clipboard_locked')
+      if (action==='site_v2_image' && (!websites() || !siteAllowed())) throw Error('clipboard_locked')
       return result
     }
     if (typeof action==='string' && action.startsWith('todo-')) {
@@ -102,7 +122,8 @@ function createLive({open,allowed,qa}) {
       if (action==='history-list'){
         const names=new Map((snapshot?.peers||[]).map(p=>[p.id,p.name]))
         const page=history.page(a)
-        const rows=page.rows.map(row=>({...row,source:row.source==='local'?'本机':names.get(row.source)||'已断开设备'}))
+        const rows=page.rows.map(row=>({...row,source:names.get(row.source)||'',
+          origin:row.source==='local'?'self':names.has(row.source)?'peer':'removed'}))
         const {enabled,group,peers:ids}=handler.clip.state
         const peers=enabled?(snapshot?.peers||[]).filter(p=>ids?.includes(p.id)).map(({name,online})=>({name,online})):[]
         return {...page,persistent:history.persistent,enabled,group,peers,error:snapshot?.clipboard?.error||'',rows}
@@ -116,7 +137,12 @@ function createLive({open,allowed,qa}) {
       throw Error('invalid_request')
     }
     if (action==='desktop') {
-      if (!['files','server','devices'].includes(a)) throw Error('invalid_request')
+      if(['layout','models','site','ssh'].includes(a)) {
+        if(a!=='layout' && !active(a==='models'?'ai':a))throw Error('invalid_request')
+        open({page:'settings',view:a,activate:true})
+        return true
+      }
+      if (!['files','server','devices','tools'].includes(a)) throw Error('invalid_request')
       // A bare devices route means "pair a device" in the v102 renderer.
       // The desktop button should open the ordinary page, without a dialog.
       open({page:a,view:a==='devices'?'restore':a==='server'?'sites':a,activate:true})
@@ -160,11 +186,24 @@ function createLive({open,allowed,qa}) {
         if (next!==sentTodos) { win.webContents.send('studio:todos',next); sentTodos=next }
       } catch { console.warn('studio_todos_unavailable') }
     },
+    modelsChanged(){
+      if(active('ai') && siteAllowed() && !win.webContents.isDestroyed()) {
+        // No model names, endpoints or account data in unsolicited events.
+        win.webContents.send('studio:ai-profile-changed')
+      }
+    },
     get parent(){return win&&!win.isDestroyed()?win:undefined},
     get enabled(){return enabled},
-    get busy(){return chooser || !!hosted?.busy},
+    get busy(){return chooser || chat.busy || !!hosted?.busy},
+    configure(prefs,options) { settings=prefs;hosted?.configure(prefs,options) },
     update(state) {
       // A poll can publish the same state twice, first before feed metadata is attached.
+      siteState=state?.siteV2
+      const locked=siteLocked()
+      currentPages=state?.workspace?.pages || ['todo','alerts','clip','files']
+      if(locked || !active('ai')) chat.clear()
+      hosted?.telemetry({delay:state?.workspace?.delay ?? null,servers:locked?[]:(state?.workspace?.servers||[]),
+        locale:state?.workspace?.language})
       clearImmediate(pending)
       pending=setImmediate(()=>{try {push(state)} catch { console.warn('studio_snapshot_failed') }})
     },
@@ -176,16 +215,17 @@ function createLive({open,allowed,qa}) {
         try {return {result:await invoke(action,a,b)}}
         catch(error) {return {error:/^[a-z_]{1,52}$/.test(error.message)?error.message:'operation_failed'}}
       })
-      win.once('closed',()=>{enabled=false;ipcMain.removeHandler('studio:request')})
+      win.on('hide',()=>chat.clear())
+      win.once('closed',()=>{chat.clear();enabled=false;ipcMain.removeHandler('studio:request')})
     },
-    async start(){ hosted=createWindow({profile,qa,live:api}); await hosted.ready },
+    async start(){ hosted=createWindow({profile,qa,live:api,preferences:settings,onMove}); await hosted.ready },
     peek(){
       if (hosted?.win.isDestroyed()) {
         previous=undefined
         void api.start().catch(()=>console.warn('studio_reopen_failed'))
       } else hosted?.peek()
     },
-    close(){ clearImmediate(pending);hosted?.close() }
+    close(){ chat.clear();clearImmediate(pending);hosted?.close() }
   }
   return api
 }

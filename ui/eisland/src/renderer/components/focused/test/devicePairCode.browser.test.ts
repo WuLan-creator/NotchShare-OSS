@@ -70,7 +70,10 @@ browserTest('pairs from the existing WIsland tile without changing shell dimensi
     await pair('peer-id').fill('012345679');await pair('peer-code').fill('00012');expect(await pair('submit').isDisabled()).toBe(true);
     await pair('peer-code').fill('000124');await pair('submit').click();expect(await pair('peer-code').inputValue()).toBe('');
     expect(await pair('submit').isDisabled()).toBe(true);await page.evaluate('window.complete()');
-    await pair('feedback').filter({hasText:'同一局域网'}).waitFor();expect(await pair('feedback').innerText()).toContain('注册服务');
+    await pair('feedback').filter({hasText:'同一局域网'}).waitFor();
+    const guidance=await pair('feedback').innerText();
+    expect(guidance).toContain('邀请');expect(guidance).toContain('Tailscale');
+    expect(guidance).not.toContain('注册服务');
     await pair('peer-code').fill('123456');await sel('.wi-back').click();
     await sel('.wi-home [data-notch-nav=devices]').click();expect(await pair('peer-code').inputValue()).toBe('');
     await page.evaluate("window.fixture.peers=[{id:'other',name:'Saved offline',online:false}];window.draw()");

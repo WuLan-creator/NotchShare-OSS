@@ -30,6 +30,22 @@
 .wi-feed-management article>button {justify-self:start}
 .wi-website-import {display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;min-width:0}
 .wi-import-preview .notchshare-actions {display:flex;flex-wrap:wrap;gap:8px}
+/* The import form also appears outside the full settings shell. */
+.wi-website-import button.settings-button {
+  box-sizing:border-box;min-height:30px;padding:4px 11px;font:inherit;font-size:13px;
+  line-height:1.35;cursor:pointer;border-radius:8px;border:1px solid var(--muted,#abb9d0);
+  background:var(--fill,#293441);color:var(--ink,#f1f5fc)
+}
+.wi-website-import button.settings-button[data-website-connect]:enabled {
+  background:var(--accent,#97c3ff);color:var(--on,#112744);border-color:var(--accent,#97c3ff)
+}
+.wi-website-import button.settings-button:enabled:hover {border-color:currentColor}
+.wi-website-import button.settings-button:focus {
+  outline:2px solid var(--accent,#b4d4ff);outline-offset:2px
+}
+.wi-website-import button.settings-button:disabled {
+  border-style:dashed;cursor:not-allowed;opacity:.6;transition:none
+}
 .wi-website-import>.wi-import-preview,.wi-website-import>[role=alert] {flex-basis:100%}
 .wi-site-status [data-site-reason-label] {
   padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12);color:#f6f2ff;font-weight:600

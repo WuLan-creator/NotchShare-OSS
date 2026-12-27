@@ -1,0 +1,28 @@
+#main .layoutSummary{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:8px 0 14px}
+.layoutSummary strong{font-size:16px}
+#main .layoutSummary .note{padding:0;margin:4px 0}
+.tabCounter{flex:none;padding:6px 12px;background:var(--tint);color:var(--accent);border-radius:999px;font-weight:600;font-variant-numeric:tabular-nums}
+.layoutStrip{display:flex;gap:6px;flex-wrap:wrap}
+.layoutStrip>span{display:flex;align-items:center;gap:5px;padding:5px 9px;--sz:15px;font-size:12px;background:var(--fill);border-radius:8px;color:var(--ink)}
+#main .layoutList [data-module]+[data-module]{border-top:1px solid var(--hair)}
+#main .layoutList .row{border:0}
+#main .layoutList [data-enabled=false] .i{color:var(--muted)}
+#main .secondaryServices,#main .howTo{padding:14px 18px;border-top:1px solid var(--hair)}
+#main summary{cursor:pointer;color:var(--ink);font-weight:500}
+#main .howTo p,#main .feedbackForm small,#main .feedbackNotice{color:var(--muted);font-size:13px;line-height:1.65;margin:7px 0}
+#main .feedbackForm{display:flex;flex-direction:column;gap:10px;padding:18px;border-top:1px solid var(--hair)}
+#main .feedbackForm label{display:flex;align-items:flex-start;gap:7px;font-size:13px}
+#main .feedbackForm input[type=checkbox]{width:16px;height:16px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+#main .feedbackSubject{display:grid;grid-template-columns:auto 1fr;gap:9px}
+#main .feedbackForm textarea,#main .feedbackSubject input{min-width:0;width:100%;color:var(--ink);font:inherit}
+#main .feedbackForm textarea{padding:12px;border:1px solid var(--line);background:var(--paper);resize:vertical;border-radius:10px;min-height:94px}
+#main .feedbackForm .actions{justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0}
+#main .feedbackNotice{padding:0 18px 12px;color:var(--accent)}
+#main .creditsLine{display:flex;flex-wrap:wrap;gap:3px 10px;padding:16px 3px 0;margin-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.6}
+#main .creditsLine strong{font-weight:550}
+#main .creditsLine button{color:var(--accent);font:inherit;text-align:start;white-space:normal;min-height:0;padding:0}
+#main .creditsLine button:hover{text-decoration:underline}
+#main select[data-language],#main select[data-todo-default],#main .feedbackSubject select{background:var(--fill);color:var(--ink);border:1px solid var(--line);padding:7px 10px;border-radius:8px;max-width:200px}
+#rail .nav{flex-shrink:0;min-height:var(--row)}
+#rail .nav>span:not(.count){overflow-wrap:anywhere;text-wrap:pretty}
+#rail .nav .i{flex-shrink:0}

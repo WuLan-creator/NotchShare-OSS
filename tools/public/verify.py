@@ -11,7 +11,7 @@ import subprocess
 import tarfile
 import zipfile
 
-from desktop import OUTPUTS, ROOT, RUNTIME, sha
+from desktop import OUTPUTS, ROOT, RUNTIME, sha, product_version, deb_version
 
 
 def assert_manifest(directory):
@@ -54,7 +54,7 @@ def verify_linux(directory, manifest):
     assert list(members)==['debian-binary','control.tar.gz','data.tar.gz'] and members['debian-binary']==b'2.0\n'
     with tarfile.open(fileobj=io.BytesIO(members['control.tar.gz']),mode='r:gz') as t:
         control=t.extractfile('control').read().decode()
-        assert '\nArchitecture: amd64\n' in control and f"\nVersion: {manifest['version']}.0.0\n" in control
+        assert '\nArchitecture: amd64\n' in control and f"\nVersion: {deb_version(manifest)}\n" in control
     with tarfile.open(fileobj=io.BytesIO(members['data.tar.gz']),mode='r:gz') as t:
         for entry in t:
             name=PurePosixPath(entry.name)
@@ -70,7 +70,14 @@ def verify_linux(directory, manifest):
         assert t.extractfile(kit+'manifest.json').read()==(directory/'manifest.json').read_bytes()
         assert t.extractfile(kit+'release-public.pem').read()==(directory/'release-public.pem').read_bytes()
         assert digest(t.extractfile(kit+'application.tar.gz').read())==manifest['targets']['linux-x64']['sha256']
-        assert b'notchshare-desktop %f' in t.extractfile('usr/share/applications/io.notchshare.Desktop.desktop').read()
+        entry=t.extractfile('usr/share/applications/io.notchshare.Desktop.desktop').read().decode('utf8')
+        assert 'notchshare-desktop %f' in entry
+        if 'product_version' in manifest:
+            for locale in ('zh_CN','zh_TW','ja'):
+                assert f'Comment[{locale}]=' in entry
+            mime=t.extractfile('usr/share/mime/packages/io.notchshare.Desktop.xml').read().decode('utf8')
+            for locale in ('zh_CN','zh_TW','ja'):
+                assert f'xml:lang="{locale}"' in mime
 
 
 def verify_mac(directory, manifest):
@@ -94,8 +101,13 @@ def verify_mac(directory, manifest):
         assert stat.S_ISLNK(z.getinfo(base+'Frameworks/Electron Framework.framework/Versions/Current').external_attr>>16)
         main=plistlib.loads(z.read(base+'Info.plist'))
         assert main['CFBundleIdentifier']=='io.notchshare.desktop.public'
-        assert main['CFBundleShortVersionString']==str(manifest['version'])+'.0.0'
-        assert main['CFBundleVersion']==RUNTIME
+        assert main['CFBundleShortVersionString']==product_version(manifest)
+        assert main['CFBundleVersion']==(str(manifest['version']) if 'product_version' in manifest else RUNTIME)
+        if 'product_version' in manifest:
+            for locale in ('en','zh-Hans','zh-Hant','ja'):
+                localized=z.read(base+f'Resources/{locale}.lproj/InfoPlist.strings').decode('utf-16')
+                assert '"NSLocalNetworkUsageDescription"' in localized
+            assert json.loads(z.read(base+'Resources/app/package.json'))['version']==product_version(manifest)
         assert base+'_CodeSignature/CodeResources' in names
         kit=base+'Resources/app/distribution/'
         assert z.read(kit+'manifest.json')==(directory/'manifest.json').read_bytes()
@@ -129,6 +141,11 @@ def verify_archives(directory, manifest):
             for s in ['ui/app/tailscale.cjs','ui/app/site-alerts.cjs','ui/app/site-invitation.cjs',
                       'ui/eisland/out/renderer/html/Workspace.html','ui/eisland/LICENSE','ui/app/island-studio/cat.js']:
                 assert t.getmember(s).size
+            if 'product_version' in manifest:
+                for required in ('ui/app/product-version.cjs','ui/app/ssh-password.cjs','ui/app/desktop-support.cjs',
+                                 'ui/app/island-studio/modules.js','ui/app/island-studio/dock-model.mjs',
+                                 'ui/app/island-studio/dock.js','ui/app/island-studio/dock.css'):
+                    assert t.getmember(required).size
             target='target/release/notchd'+('.exe' if is_win else '')
             assert t.getmember(target).mode&0o111
             if name=='darwin-x64':
@@ -162,7 +179,7 @@ def main():
         for row in sums.read_text(encoding='ascii').splitlines():
             expected,filename=row.split('  ',1)
             assert filename==Path(filename).name and sha(directory/filename)==expected
-    print('Verified v'+str(manifest['version']),manifest['source_commit'])
+    print('Verified v'+product_version(manifest),manifest['source_commit'])
 
 
 if __name__=='__main__':

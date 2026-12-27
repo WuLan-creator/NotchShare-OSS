@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { isRelease } = require('./mode.cjs');
+const geometry = require('./dock-geometry.cjs');
 
 const dir = __dirname;
 const page = path.join(dir, 'index.html');
@@ -12,36 +13,30 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 function readAnchor(locationFile) {
   try {
     const p = JSON.parse(fs.readFileSync(locationFile, 'utf8'));
-    if (Number.isSafeInteger(p?.id) && [p.center, p.top].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return p;
+    if (Number.isSafeInteger(p?.id) && [p.center,p.top].every(n=>Number.isFinite(n)&&n>=0&&n<=1)){
+      return {dock:p.dock ?? (p.top===0&&p.center===0.5?'top':'floating'),placement:{display:p.id,x:p.center,y:p.top}};
+    }
     console.warn('studio_position_invalid');
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn('studio_position_unavailable');
   }
-  return null;
+  return {};
 }
 
-// Only the visible portion is a mouse target. Use horizontal strips to form
-// both rounded corners, keeping one pixel for the renderer's antialiased edge.
-function shape(width, height) {
-  const r = Math.min(24, Math.floor(height / 2), Math.floor(width / 2));
-  const strips = [];
-  if (height > 2 * r) strips.push({ x: 0, y: r, width, height: height - 2 * r });
-  for (let row = 0; row < r; row++) {
-    const x = Math.floor(r - Math.sqrt(r ** 2 - (r - row - 1) ** 2));
-    for (const y of [row, height - row - 1]) strips.push({ x, y, width: width - x * 2, height: 1 });
-  }
-  return strips;
-}
-
-function createWindow({profile,qa=false,live}) {
+function createWindow({profile,qa=false,live,preferences,onMove}) {
+  // Collapse in the renderer before reading the first live snapshot. A
+  // delayed collapse from main could swallow a high-priority task on launch.
+  const startCompact=!!live&&!qa;
   const mac = process.platform === 'darwin';
   const ozone = process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform');
   const x11 = ozone === 'x11' || (process.platform === 'linux' && ozone !== 'wayland' &&
     !!process.env.DISPLAY && process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY);
   const locationFile = path.join(profile,'position.json');
   const ses = live ? session.fromPath(path.join(profile,'linked')) : qa ? session.fromPartition('studio-qa') : session.defaultSession;
-  const assets = new Set(['index.html', 'style.css', 'tasks.js', 'locale.js', 'art.js', 'cat.js', 'cat.css', 'live-ui.js', 'clip-view.css', 'clip-view.js', 'studio.js']
-    .map(name => pathToFileURL(path.join(dir, name)).href));
+  const assets = new Set([
+    'index.html','style.css','dock.css','dock.js','dock-model.mjs','tasks.js','locale.js',
+    'art.js','cat.js','cat.css','live-ui.js','clip-view.css','clip-view.js','modules.js','studio.js'
+  ].map(name => pathToFileURL(path.join(dir, name)).href));
   ses.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !assets.has(details.url) }));
   ses.on('will-download', event => event.preventDefault());
   ses.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
@@ -52,7 +47,7 @@ function createWindow({profile,qa=false,live}) {
   const win = new BrowserWindow({
     title: 'NotchShare · 灵动岛', show: false, width: 132, height: 12,
     frame: false, transparent: true, hasShadow: false, resizable: false,
-    // Keep the 12-DIP strip free of native corner insets and accept the
+    // Keep the thin strip free of native corner insets and accept the
     // initial drag or text-field click while another app is active.
     ...(mac && { roundedCorners: false, acceptFirstMouse: true, minimizable: false }),
     ...(x11 && { roundedCorners: false }),
@@ -61,7 +56,9 @@ function createWindow({profile,qa=false,live}) {
     thickFrame: false,
     alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, maximizable: false,
     webPreferences: {
-      additionalArguments:live?['--notch-studio-live',...(isRelease()?['--notch-island-release']:[])]:[], session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
+      additionalArguments:live?['--notch-studio-live',...(startCompact?['--notch-start-compact']:[]),
+        ...(isRelease()?['--notch-island-release']:[])]:[],
+      session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
       disableDialogs: true, devTools: qa, preload: path.join(dir, 'preload.cjs')
     }
   });
@@ -83,98 +80,168 @@ function createWindow({profile,qa=false,live}) {
     if (!live) app.exit(1);
     else if (!win.isDestroyed()) win.destroy();
   });
-  let anchor = readAnchor(locationFile), size, drag, painted = false, shown = false;
-  function reveal() {
-    if (!qa && !shown && size && painted && !win.isDestroyed()) {
-      shown = true;
+  // The linked island and Settings share one persisted placement. Only
+  // the standalone preview uses its original position file.
+  let prefs=geometry.preferences(preferences??readAnchor(locationFile));
+  let data=geometry.telemetry(),sent='',dockReady=false;
+  let waitingForCompact=startCompact, pendingCollapse=false, pendingPeek=false;
+  let size,drag,displayId,workWidth,painted=false,shown=false;
+  const alive=()=>!win.isDestroyed()&&!wc.isDestroyed();
+  const send=event=>{ if(alive()) wc.send(event); };
+  function reveal(){
+    if(!qa&&!shown&&size&&painted&&alive()&&prefs.dock!=='off'&&!waitingForCompact){
+      shown=true;
       win.showInactive();
     }
   }
-  win.once('ready-to-show', () => { painted = true; reveal(); });
-  const peek = () => { if (!win.isDestroyed()) { if (!qa) win.moveTop(); wc.send('studio:peek'); } };
-  if (!live) app.on('second-instance',peek);
-
-  function place() {
-    if (drag || !size || win.isDestroyed()) return;
-    const pinned = screen.getAllDisplays().find(d => d.id === anchor?.id);
-    const area = (pinned || screen.getPrimaryDisplay()).workArea;
-    const width = Math.min(size.width, area.width), height = Math.min(size.height, area.height);
-    const center = pinned ? anchor.center : 0.5, top = pinned ? anchor.top : 0;
-    const x = area.x + clamp(Math.round(center * area.width - width / 2), 0, area.width - width);
-    const y = area.y + clamp(Math.round(top * area.height), 0, area.height - height);
-    win.setBounds({ x, y, width, height }, false);
-    // Limit both paint and input if the window manager imposes a larger
-    // minimum size. Browser tabs immediately below the strip stay clickable.
-    if (process.platform === 'win32' || x11) win.setShape(shape(width, height));
+  win.once('ready-to-show',()=>{painted=true;reveal();});
+  function display(){
+    const screens=screen.getAllDisplays();
+    const pinned=screens.find(d=>d.id===prefs.placement?.display);
+    if(pinned)return pinned;
+    if(prefs.monitor==='current'){
+      const current=screens.find(d=>d.id===displayId)||screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      displayId=current.id;
+      return current;
+    }
+    return screen.getPrimaryDisplay();
+  }
+  function place(){
+    if(drag||!alive())return;
+    if(prefs.dock==='off'){
+      if(shown){shown=false;win.hide();}
+      return;
+    }
+    if(!size)return;
+    const area=display().workArea;
+    if(workWidth!==area.width){workWidth=area.width;publish();}
+    const rect=geometry.frame(area,prefs,size);
+    win.setBounds(rect,false);
+    // Limit hit-testing even when a window manager enforces larger bounds.
+    if(process.platform==='win32'||x11)win.setShape(geometry.shape(rect,geometry.compact(size)&&geometry.side(prefs.dock)));
     reveal();
   }
+  function publish(){
+    if(!dockReady||!alive())return;
+    const {dock,hover,autoHide,reduce}=prefs;
+    const next={dock,hover,autoHide,reduce,workWidth,locale:data.locale,
+      delay:!geometry.side(dock)&&dock!=='off'?data.delay:null,
+      servers:geometry.side(dock)?data.servers:[]};
+    const key=JSON.stringify(next);
+    if(key===sent)return;
+    sent=key;
+    wc.send('studio:dock',next);
+  }
+  function telemetry(values){
+    data=geometry.telemetry(values);
+    publish();
+  }
+  function configure(value,{collapse=false}={}){
+    if(!alive())return;
+    const next=geometry.preferences(value);
+    const moved=next.dock!==prefs.dock||next.monitor!==prefs.monitor||
+      next.placement?.display!==prefs.placement?.display||
+      next.placement?.x!==prefs.placement?.x||next.placement?.y!==prefs.placement?.y;
+    const layout=moved||collapse||next.autoHide!==prefs.autoHide;
+    if((moved||collapse)&&drag)end(false);
+    if(moved||collapse)displayId=undefined;
+    prefs=next;
+    publish();
+    if(collapse||next.dock==='off'){
+      pendingPeek=false;
+      if(dockReady)send('studio:collapse');
+      else pendingCollapse=true;
+    }
+    if(layout)place();
+  }
+  function savePosition(patch){
+    try{
+      const saved=onMove?.(patch);
+      if(!onMove){
+        const {display:id,x:center,y:top}=patch.placement??{display:display().id,x:0.5,y:0};
+        fs.writeFileSync(locationFile,JSON.stringify({id,center,top,dock:patch.dock}));
+      }
+      configure(saved??{...prefs,...patch});
+    }catch{console.warn('studio_position_write_failed');}
+  }
+  function peek(){
+    if(!alive())return;
+    if(prefs.dock==='off')savePosition({dock:'top',placement:null});
+    if(prefs.dock==='off')return;
+    if(!dockReady){pendingPeek=true;return;}
+    waitingForCompact=false;
+    if(prefs.monitor==='current')displayId=undefined;
+    place();
+    if(!qa)win.moveTop();
+    send('studio:peek');
+  }
+  if(!live)app.on('second-instance',peek);
 
-  function move() {
-    const cursor = screen.getCursorScreenPoint();
-    const { x, y } = cursor;
-    if (drag.lastX === x && drag.lastY === y) return;
-    // Match the renderer's click tolerance. A slightly shaky click must not
-    // overwrite a saved position with a temporarily clamped expanded one.
-    if (!drag.next && Math.hypot(x - drag.lastX, y - drag.lastY) <= 3) return;
-    drag.lastX = x;
-    drag.lastY = y;
-    const { id, workArea: area } = screen.getDisplayNearestPoint(cursor);
-    const width = Math.min(drag.size.width, area.width), height = Math.min(drag.size.height, area.height);
-    const left = clamp(x - drag.offsetX - area.x, 0, area.width - width);
-    const top = clamp(y - drag.offsetY - area.y, 0, area.height - height);
-    win.setPosition(area.x + left, area.y + top, false);
-    drag.next = { id, center: (left + width / 2) / area.width, top: top < 10 ? 0 : top / area.height };
+  function move(){
+    if(!drag||!alive())return;
+    const cursor=screen.getCursorScreenPoint(),{x,y}=cursor;
+    if(drag.lastX===x&&drag.lastY===y)return;
+    // Match the renderer's click tolerance, including high-DPI jitter.
+    if(!drag.next&&Math.hypot(x-drag.lastX,y-drag.lastY)<=3)return;
+    drag.lastX=x;
+    drag.lastY=y;
+    const target=screen.getDisplayNearestPoint(cursor);
+    const rect=geometry.dragging(cursor,drag.offset,target);
+    win.setPosition(rect.x,rect.y,false);
+    drag.next=geometry.dropped(rect,target,drag.fromCapsule);
   }
-  function begin() {
-    if (drag || !size) return;
-    const { x, y } = screen.getCursorScreenPoint();
-    const b = win.getBounds();
-    drag = {
-      size, lastX: x, lastY: y, offsetX: x - b.x, offsetY: y - b.y,
-      interval: setInterval(move, 16), timeout: setTimeout(() => end(false), 30000)
-    };
+  function begin(){
+    if(drag||!size||prefs.dock==='off')return;
+    const {x,y}=screen.getCursorScreenPoint();
+    const b=win.getBounds();
+    const {width,height}=geometry.frame(display().workArea,prefs,size);
+    drag={size,lastX:x,lastY:y,offset:{x:x-b.x,y:y-b.y,width,height},
+      fromCapsule:geometry.side(prefs.dock)&&geometry.compact(size),
+      interval:setInterval(move,16),timeout:setTimeout(()=>end(false),30000)};
   }
-  function end(save) {
-    if (!drag) return;
+  function end(save){
+    if(!drag)return;
     clearInterval(drag.interval);
     clearTimeout(drag.timeout);
-    if (save) {
-      move();
-      if (drag.next) {
-        anchor = drag.next;
-        try { fs.writeFileSync(locationFile, JSON.stringify(anchor)); }
-        catch { console.warn('studio_position_write_failed'); }
-      }
-    }
-    const shouldPlace = !save || drag.next || drag.size !== size;
-    drag = null;
-    if (shouldPlace) place();
+    if(save)move();
+    const {next,size:before}=drag;
+    drag=null;
+    if(save&&next)savePosition(next);
+    if(!save||next||size!==before)place();
   }
-  function reflow() {
-    if (drag) end(false);
+  function reflow(){
+    if(drag)end(false);
     else place();
-    if (anchor && !screen.getAllDisplays().some(d => d.id === anchor.id)) wc.send('studio:collapse');
+    if(prefs.placement&&!screen.getAllDisplays().some(d=>d.id===prefs.placement.display))send('studio:collapse');
   }
   function receive(event, action, width, height) {
     if (event.sender !== wc || event.senderFrame !== wc.mainFrame || wc.getURL() !== url) return;
-    if (action === 'resize') {
+    if(action==='dock-ready'){
+      dockReady=true;
+      sent='';
+      publish();
+      if(pendingCollapse){pendingCollapse=false;send('studio:collapse');}
+      if(pendingPeek){pendingPeek=false;peek();}
+    }else if (action === 'resize') {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
       width = clamp(Math.ceil(width), 64, 900);
       height = clamp(Math.ceil(height), 6, 960);
       if (width === size?.width && height === size?.height) return;
       size = { width, height };
+      if(geometry.compact(size))waitingForCompact=false;
       place();
     } else if (action === 'start') begin();
     else if (action === 'end') end(true);
     else if (action === 'quit' && !live) app.quit();
   }
   const changes = ['display-added', 'display-removed', 'display-metrics-changed'];
-  const resume = () => { reflow(); wc.send('studio:resume'); };
+  const resume = () => { displayId=undefined; reflow(); send('studio:resume'); };
   powerMonitor.on('resume', resume);
   for (const name of changes) screen.on(name, reflow);
   ipcMain.on('studio:window', receive);
   win.on('blur', () => end(false));
   win.once('closed', () => {
+    if(!live)app.off('second-instance',peek);
     powerMonitor.off('resume', resume);
     ipcMain.off('studio:window', receive);
     for (const name of changes) screen.off(name, reflow);
@@ -182,9 +249,9 @@ function createWindow({profile,qa=false,live}) {
   });
   if (live) live.attach(win,url);
   return {
-    win,peek,ready:win.loadFile(page),
+    win,peek,configure,telemetry,ready:win.loadFile(page),
     // Do not install an unattended update while the island is in use.
-    get busy(){return !win.isDestroyed() && (Boolean(drag) || Boolean(size && size.height>12));},
+    get busy(){return alive()&&prefs.dock!=='off'&&(!!drag||!!size&&!geometry.compact(size));},
     close(){ if(!win.isDestroyed()) win.destroy(); }
   };
 }

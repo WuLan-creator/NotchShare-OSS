@@ -26,7 +26,7 @@ export function RemotePanel({state,report,scope,consoleText,windowsText}:{scope?
       try{if(await action('remote_forget',{peer:peer.id}))setForgotten(peer.id);}finally{setBusy(false);}
     }}>{windowsText?(forgotten===peer.id?windowsText.forgotten:windowsText.forget):t.remoteForget}</button>;
   return <section className="remote-panel" data-feature="remote" aria-label={t.remote}>
-    {!scope&&windowsMode&&state?.peers.some(windowsRemoteTarget)&&<p>远程桌面 (RDP) 会锁定 Windows 本机屏幕。需要两边同屏时选「控制主屏」。</p>}
+    {!scope&&windowsMode&&state?.peers.some(windowsRemoteTarget)&&<p>{t.remoteRdpHint}</p>}
     {scope!=='settings'&&!r.engine_ready&&<p role="status">{t.remoteComponentMissing}</p>}
     {scope!=='settings'&&r.engine_ready&&!r.controller?.state.match(/^(waiting|ready|active)$/)&&state?.peers.map(p=>{
       if(windowsMode&&windowsRemoteTarget(p)){
@@ -44,7 +44,7 @@ export function RemotePanel({state,report,scope,consoleText,windowsText}:{scope?
             onClick={async()=>{
               setBusy(true);
               try{await action('remote_connect',{peer:p.id,mode});}finally{setBusy(false);}
-            }}>{windowsText?.[mode]??(mode==='rdp'?'远程桌面 (RDP)':'控制主屏')}</button>)}
+            }}>{windowsText?.[mode]??(mode==='rdp'?t.remoteRdp:t.remoteDesktop)}</button>)}
           {!scope&&forget(p)}
         </div>;
       }

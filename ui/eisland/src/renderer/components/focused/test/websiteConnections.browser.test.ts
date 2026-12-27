@@ -175,14 +175,23 @@ browserTest('snoozes an individual incident and removes a connection by source I
   view.readOnly = {online:true,total:2,unconfirmed:1,alerts:[{kind:'issue'}]};
   const page = await start(view);
   try {
-    await page.getByText('2 incidents · 0 open requests · 1 sites awaiting verification').waitFor();
+    await page.getByText('Incidents (2) · Open requests (0) · Sites awaiting verification (1)').waitFor();
     await page.getByText('Service unavailable').waitFor();
     await page.getByText('Attachments · Recovered').waitFor();
-    await page.getByRole('button', {name:'Snooze alerts'}).click();
+    await page.getByRole('button', {name:'Acknowledge'}).waitFor();
+    await page.getByRole('button', {name:'Tomorrow at 9'}).waitFor();
+    await page.getByRole('button', {name:'In 1 hour'}).click();
+    source.notices[0] = {...source.notices[0], archived:true, mutedUntil:Date.now()+3_600_000};
+    await render(page, view);
+    await page.getByText('Incidents (1) · Open requests (0) · Sites awaiting verification (1)').waitFor();
+    await page.getByText('Attachments · Recovered').waitFor();
+    await page.locator('details summary').filter({hasText:'Main service'}).click();
+    await page.getByRole('button', {name:'Resume alerts'}).click();
     await render(page, view, true);
     await page.getByRole('button', {name:'Remove connection'}).click();
     expect(await calls(page)).toEqual([
-      {name:'site_v2_snooze',fields:{sourceId:'site',noticeId:'incident'}},
+      {name:'site_v2_snooze',fields:{sourceId:'site',noticeId:'incident',choice:'hour'}},
+      {name:'site_v2_snooze',fields:{sourceId:'site',noticeId:'incident',choice:'resume'}},
       {name:'site_v2_remove',fields:{sourceId:'site'}},
     ]);
   } finally { await page.close(); }
