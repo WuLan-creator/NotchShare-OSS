@@ -525,13 +525,12 @@ impl Core {
                 )
                 .await
             }
-            "pair_code_connect" => self
-                .connect_pair_code(
-                    msg["device_id"].as_str().ok_or("pair_code_invalid")?,
-                    msg["code"].as_str().ok_or("pair_code_invalid")?,
-                )
-                .await
-                .map_err(|e| pairing::code_error(&e.to_string()).into()),
+            "pair_code_connect" => {
+                let (device_id, code, add_only, replace_peer) = pairing::code_fields(&msg)?;
+                self.connect_pair_code(device_id, code, add_only, replace_peer)
+                    .await
+                    .map_err(|e| pairing::code_error(&e.to_string()).into())
+            }
             "pair_nearby" => {
                 self.join_nearby(msg["peer"].as_str().ok_or("pair_expired")?)
                     .await

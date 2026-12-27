@@ -4,9 +4,28 @@ const request = (action,a,b) => ipcRenderer.invoke('studio:request',action,a,b);
 const live = process.argv.includes('--notch-studio-live');
 
 contextBridge.exposeInMainWorld('studio', {
+  startCompact: process.argv.includes('--notch-start-compact'),
   release: process.argv.includes('--notch-island-release'),
   lite: process.platform==='linux',
   live: live ? {
+    ai:{
+      profile:()=>request('ai-profile'),
+      send:(text,revision)=>request('ai-send',text,revision),
+      cancel:()=>request('ai-cancel'),
+      clear:()=>request('ai-clear'),
+      onProfileChanged(fn){
+        if(typeof fn!=='function')return;
+        const listen=()=>fn();
+        ipcRenderer.on('studio:ai-profile-changed',listen);
+        return ()=>ipcRenderer.removeListener('studio:ai-profile-changed',listen);
+      },
+      onText(fn){
+        if(typeof fn!=='function')return;
+        const listen=(_event,data)=>fn(data);
+        ipcRenderer.on('studio:ai-text',listen);
+        return ()=>ipcRenderer.removeListener('studio:ai-text',listen);
+      }
+    },
     todos:{
       read:()=>request('todo-read'),
       migrate:rows=>request('todo-migrate',rows),
@@ -48,6 +67,13 @@ contextBridge.exposeInMainWorld('studio', {
     recheck:id=>request('recheck',id),
     desktop:page=>request('desktop',page)
   } : null,
+  onDock(fn) {
+    if(typeof fn!=='function') return;
+    const listen=(_event,data)=>fn(data);
+    ipcRenderer.on('studio:dock', listen);
+    return ()=>ipcRenderer.removeListener('studio:dock', listen);
+  },
+  dockReady:()=>ipcRenderer.send('studio:window','dock-ready'),
   onPeek(fn){ipcRenderer.on('studio:peek',()=>fn());},
   resize: (width, height) => ipcRenderer.send('studio:window', 'resize', width, height),
   moveStart: () => ipcRenderer.send('studio:window', 'start'),

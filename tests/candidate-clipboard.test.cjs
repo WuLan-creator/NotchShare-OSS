@@ -78,3 +78,62 @@ test('a clipboard item superseded by a remote copy is not counted as delivered',
     assert.equal(f.sync.state.sent,1);
   }finally{f.sync.close();}
 });
+
+function invitation(){
+  return {version:1,nonce:'e'.repeat(32),name:'Shared computer',expires:1234567,
+    addr:{id:'a'.repeat(64),addrs:[{Ip:'192.0.2.1:12345'},{Relay:'https://relay.example.org'},{Ip:'[2001:db8::abcd]:12345'}]}};
+}
+test('a copied NotchShare invitation stays available to paste locally but never syncs or enters history',async t=>{
+  const f=setup(),remembered=[];
+  t.after(()=>f.sync.close());
+  f.sync.history={async add(row){remembered.push(row);}};
+  await f.sync.configure(true,'peer');
+  const value=JSON.stringify(invitation(),null,2);
+  assert.ok(value.length>256);
+  f.text=value;
+  await f.sync.capture('editor');
+  assert.equal(f.text,value);assert.equal(f.writes,0);
+  assert.equal(f.sent.length,0);assert.equal(remembered.length,0);assert.equal(f.sync.state.ignored,1);
+
+  // An older peer may still send it. Consume that entry without replacing
+  // the user's clipboard, forwarding it, or saving it in local history.
+  f.text='local';
+  f.core.pending={id:'received',data:Buffer.from(value)};
+  await f.sync.receive();
+  assert.equal(f.text,'local');assert.equal(f.writes,0);assert.equal(f.core.pending,null);
+  assert.equal(f.sent.length,0);assert.equal(remembered.length,0);assert.equal(f.sync.state.ignored,2);
+
+  // History written by older clients can still be restored locally.
+  f.sync.history.read=async()=>({mime:'text/plain',data:Buffer.from(value)});
+  assert.equal(await f.sync.restore('old'),true);await f.sync.tail;
+  assert.equal(f.text,value);assert.equal(f.sent.length,0);
+});
+test('ordinary JSON, IDs and short numeric text still sync, only the exact invitation structure is excluded',async t=>{
+  const f=setup();
+  t.after(()=>f.sync.close());
+  await f.sync.configure(true,'peer');
+  const sample=invitation();
+  const normal=[
+    '123456','123456789','not json "nonce" "addr"',JSON.stringify({...sample,version:2}),
+    JSON.stringify({...sample,nonce:'order-123'}),
+    JSON.stringify({...sample,addr:{id:'accounting',addrs:[]}}),
+    JSON.stringify({...sample,addr:{id:sample.addr.id}}),
+    JSON.stringify({...sample,expires:'2027-01-01'}),
+    JSON.stringify({addr:'Office',nonce:sample.nonce}),
+  ];
+  for(const value of normal){f.text=value;await f.sync.capture('editor');}
+  assert.deepEqual(f.sent.map(data=>data.toString('utf8')),normal);
+});
+test('history rejects pairing invitations at the storage boundary without reserving an entry',async t=>{
+  const history=require('../ui/app/clipboard-history.cjs').createHistory({directory:__dirname,storage:null});
+  t.after(()=>history.close());
+  const add=(entry,source='local')=>history.add({source,mime:'text/plain',data:Buffer.from(JSON.stringify(entry))});
+  const sample=invitation();
+  for(const source of ['local','peer-1']){
+    assert.equal(await add(sample,source),null);
+    assert.equal(await add({...sample,addr:{...sample.addr,addrs:[]}},source),null);
+  }
+  assert.equal(history.list().length,0);
+  assert.ok(await add({...sample,addr:{id:'business-record',addrs:[]}}));
+  assert.equal(history.list().length,1);
+});

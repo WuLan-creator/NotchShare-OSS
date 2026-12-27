@@ -2,7 +2,11 @@
 ;(() => {
   const host = window.studio
   const lite = host?.lite || (!host && /linux/i.test(navigator.platform))
-  const t = window.StudioLocale['zh-CN']
+  const t = {...window.StudioLocale['zh-CN']}
+  let layout=window.StudioModules.layout(), workspace={pages:[],language:t.language}
+  let hoverEnabled=true
+  const enabled=name=>layout.panes.includes(name)
+  const canShowSites=()=>enabled('alerts')||enabled('site')
   const root = document.getElementById('island-root')
   const find = (el, selector) => el.querySelector(selector)
   const all = (el, selector) => [...el.querySelectorAll(selector)]
@@ -15,6 +19,9 @@
     clip:'M9 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5',
     alerts:'M4 17q-1 0 0-2 2-2 2-6a6 6 0 1 1 12 0q0 4 2 6 1 2 0 2ZM10 20q2 2 4 0',
     files:'M3 6q0-2 2-2h4l3 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18',
+    ai:'M4 5h11q2 0 2 2v8q0 2-2 2H9l-5 4v-4q-2 0-2-2V7q0-2 2-2ZM6 10h6M6 13h3M19 2v6m-3-3h6',
+    ssh:'M4 4h16q1 0 1 1v5H3V5q0-1 1-1ZM3 14h18v5q0 1-1 1H4q-1 0-1-1ZM7 7h1M7 17h1',
+    tools:'M4 7h16q1 0 1 1v11q0 1-1 1H4q-1 0-1-1V8q0-1 1-1ZM8 7V4h8v3M3 12h18m-9 0v2',
     date:'M4 6q0-1 2-1h12q2 0 2 1v13q0 2-2 2H6q-2 0-2-2ZM4 10h16M8 3v4m8-4v4M9 14h.1M13 14h.1',
     close:'M6 6l12 12M18 6 6 18', up:'m6 15 6-6 6 6', right:'m10 6 6 6-6 6', done:'M5 12l5 5 9-10',
     time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
@@ -28,7 +35,7 @@
     mark:'M4 17V7q0-3 2-1l12 12q2 2 2-1V7M4 14l4-4m8 4 4-4'
   }
   function icon(name) {
-    return '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
+    return '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name==='site'?'web':name]+'"/></svg>'
   }
   function btn(action, text, symbol='', css='', label=text) {
     return '<button type="button" data-act="'+action+'" class="'+css+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
@@ -169,8 +176,8 @@
       '<div class="times">'+['none','min1','min10','tomorrow','custom'].map(p=>btn(p,t[p],p==='custom'?'date':'')).join('')+
       '</div><label class="datebar" hidden>'+t.choose+'<input aria-label="'+t.choose+'" type="datetime-local"></label>'+
       '<div class="notice msg" aria-live="polite" hidden></div><div class="meta"></div>'+
-      '<div class="items" aria-label="'+t.list+'"></div></div><div class="events" hidden></div><div class="clip-pocket" hidden></div><div class="warning msg" role="alert" hidden></div></div>'+
-      '<nav class="nav">'+['tasks','alerts','clip','files'].map(p=>btn(p,t[p],p)).join('')+'</nav></div></section>'
+      '<div class="items" aria-label="'+t.list+'"></div></div><div class="events" hidden></div><div class="clip-pocket" hidden></div><div class="utility" hidden></div><div class="warning msg" role="alert" hidden></div></div>'+
+      '<nav class="nav">'+layout.panes.map(p=>btn(p,t[p],p)).join('')+'</nav></div></section>'
   }
   document.body.className = host ? 'live' : 'review'
   const modes = {tabQuick:'tasks',taskDue:'time',web:'web',fileDemo:'files',bar:'bar'}
@@ -185,16 +192,71 @@
   const cats = lite ? [] : views.map(view=>window.StudioCat.mount(view))
   const palette=find(root,'.palette')
   const linked=host?.live ? window.createLinkedUI({bridge:host.live,t,btn,esc,card,icon,change:refreshLive}) : null
+  // Share the same enabled, ordered page list with Settings. Avoid recreating active
+  // editors on every telemetry update, particularly during IME composition.
+  function syncWorkspace() {
+    const next=linked?.workspace
+    if(!next)return
+    const languageChanged=next.language!==t.language&&Object.hasOwn(window.StudioLocale,next.language)
+    const updated=window.StudioModules.layout(next.pages)
+    const pagesChanged=layout.panes.join()!==updated.panes.join()
+    const first=!workspace.pages.length
+    const timingChanged=next.todoPreset!==workspace.todoPreset
+    workspace=next
+    // Changing preferences must never retime a task while the user is editing it.
+    if(timingChanged&&!inputs.some(input=>input.value)&&preset!=='custom')showPreset(next.todoPreset||'none')
+    if(!languageChanged&&!pagesChanged)return
+    layout=updated
+    if(first || compact || !enabled(pane)){pane=layout.panes[0];history=false}
+    if(languageChanged){
+      Object.assign(t,window.StudioLocale[next.language])
+      document.documentElement.lang=t.language
+      document.title=t.appTitle
+    }
+    for(const view of views) {
+      view.style.setProperty('--island-width',layout.width+'px')
+      find(view,'.nav').innerHTML=layout.panes.map(p=>btn(p,t[p],p)).join('')
+      if(!languageChanged)continue
+      clippings.get(view).language(t.clipWords)
+      view.setAttribute('aria-label',t[theme])
+      const describe=(selector,label)=>{
+        const el=find(view,selector)
+        if(!el)return
+        el.setAttribute('aria-label',label)
+        el.title=label
+      }
+      describe('.strip',hoverEnabled?t.show:t.showClick)
+      describe('.grip',t.grip)
+      describe('[data-act=small]',t.collapse)
+      describe('[data-act=live-desktop]',t.desk)
+      describe('[data-act=save]',t.save+' · '+t.send)
+      describe('.text',t.quick)
+      find(view,'.text').placeholder=t.quick
+      find(view,'.items').setAttribute('aria-label',t.list)
+      find(view,'.datebar').firstChild.nodeValue=t.choose
+      describe('.datebar input',t.choose)
+      for(const el of all(view,'.times button,.palette button')) {
+        const key=el.dataset.act
+        const label=key==='auto'?t.themeAuto:t[key]
+        if(el.lastChild?.nodeType===Node.TEXT_NODE)el.lastChild.nodeValue=label
+        el.setAttribute('aria-label',label)
+        el.title=label
+      }
+    }
+  }
   function refreshLive(focus) {
+    syncWorkspace()
     const interaction=focus==='interaction'
     const typing=document.activeElement?.matches('input,textarea,[contenteditable]')
-    if (focus && (compact || (interaction && !typing && !linked?.editingSite)) && !dragging && !isComposing) {
-      pane=interaction?'alerts':focus
+    const target=interaction||focus==='alerts'?
+      (enabled('site')&&(interaction||!enabled('alerts'))?'site':'alerts'):focus
+    if (enabled(target) && (compact || (interaction && !typing && !linked?.editingSite && !utilityEditing())) && !dragging && !isComposing) {
+      pane=target
       shrink(false)
       maybeHide(interaction?30000:8500)
     } else {
       paint()
-      if (!over && pane==='alerts' && (focus==='alerts' || !hide)) maybeHide(8500)
+      if (!over && (pane==='alerts'||pane==='site') && (focus==='alerts' || !hide)) maybeHide(8500)
     }
   }
   function applyTheme(){
@@ -211,11 +273,15 @@
   const dates = all(root,'input[type=datetime-local]')
   const mark = (el,active) => { el.classList.toggle('on',active); el.setAttribute('aria-pressed',String(active)) }
   const clippings = new Map(views.map(view=>[view,window.mountClipView({
-    el:find(view,'.clip-pocket'),api:host?.live?.history,icon,esc,resize
+    el:find(view,'.clip-pocket'),api:host?.live?.history,icon,esc,resize,t
   })]))
+  const utilities = new Map(views.map(view=>[view,window.StudioModules.mount({
+    el:find(view,'.utility'),api:host?.live,icon,esc,resize,t,btn
+  })]))
+  const utilityEditing=()=>utilities.get(views[0])?.editing
   function resize() {
     if (!host) return
-    const size = compact ? [132,12] : [408,views[0].offsetHeight]
+    const size = compact ? [132,12] : [layout.width,views[0].offsetHeight]
     if (String(size) !== lastSize) { lastSize = String(size); host.resize(...size) }
   }
   function warn(message='') {
@@ -245,7 +311,7 @@
     if (input.value!==draft || preset!==selected || dates[0].value!==date) return
     for (const el of [...inputs,...dates]) el.value = ''
     history = false
-    showPreset('none')
+    showPreset(workspace.todoPreset||'none')
     paint()
     for (const slot of views) all(slot,'.entry').find(el=>el.dataset.id===task.id)?.scrollIntoView({block:'nearest'})
     if (!compact && pane==='tasks' && (!shared || document.hasFocus())) input.focus({preventScroll:true})
@@ -290,42 +356,47 @@
     return '<div class="cards">'+sent+file+(!offer ? btn('fileDemo',t.again,'files','simulate'):'')+'</div><p class="expl">'+t.demoOnly+'</p>'
   }
   function paint() {
-    if (compact || pane!=='alerts') linked?.hideSite()
+    if (compact || !['alerts','site'].includes(pane)) linked?.hideSite()
     const due = tasks.due(), rows = tasks.list(), active = rows.filter(x => !x.done)
     const done = rows.length-active.length
-    const pending = due.length+(linked?linked.count():Number(demoDue)+Number(site==='down'))
-    const incoming=linked?linked.offers():Number(offer==='offered')
+    const siteCount=canShowSites()?(linked?linked.count():Number(demoDue)+Number(site==='down')):0
+    const pending = ((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount
+    const incoming=enabled('files')?(linked?linked.offers():Number(offer==='offered')):0
     previousDue = new Set(due.map(eventKey))
-    const stamp = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'}).format(new Date())+
-      '  ·  '+new Intl.DateTimeFormat('zh-CN',{weekday:'short'}).format(new Date())
+    const stamp = new Intl.DateTimeFormat(t.language,{month:'long',day:'numeric'}).format(new Date())+
+      '  ·  '+new Intl.DateTimeFormat(t.language,{weekday:'short'}).format(new Date())
     if (history && !done) history=false
     const visible = history ? rows.filter(x=>x.done) : active
     for (const view of views) {
       const header = find(view,'h1')
-      header.textContent = {tasks:t.today,alerts:t.inbox,clip:t.clipTitle,files:t.box}[pane]
+      header.textContent = {tasks:t.today,alerts:t.inbox,clip:t.clipTitle,files:t.box}[pane]||t[pane+'Title']
       find(view,'.hero p').textContent = pane==='tasks'?stamp+(host&&!host.release?'  ·  '+t.start:''):
-        pane==='clip'?t.clipHint:pane==='alerts'?pending+' '+t.pending:linked?linked.subtitle+(host.release?'':' · '+t.linked):t.fileHint
+        pane==='clip'?t.clipHint:pane==='alerts'?pending+' '+(pending===1?t.oneAlert:t.pending):
+        pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:t[pane+'Hint']
       find(view,'.strip i').hidden = !pending && !incoming
       find(view,'.todo').hidden = pane!=='tasks'
-      find(view,'.events').hidden = pane==='tasks' || pane==='clip'
-      if (pane==='clip'&&!compact) clippings.get(view).show()
+      const hasEvents=!compact && ['alerts','files','site'].includes(pane)
+      find(view,'.events').hidden=!hasEvents
+      utilities.get(view).update(pane,workspace,compact)
+      if (pane==='clip'&&!compact&&!workspace.locked) clippings.get(view).show()
       else clippings.get(view).hide()
       if (pane==='tasks') {
         const message = find(view,'.notice')
         message.hidden = !pending && !incoming
         message.innerHTML = incoming ? icon('files')+t.fileDemo+' · '+incoming+btn('files',t.files,'right') :
           pending ? icon('alerts')+esc(due.length||demoDue?t.taskDue:linked?.siteHeadline || t.web)+' · '+
-            pending+' '+t.pending+btn('alerts',t.tryAlert,'right') : ''
+            pending+' '+(pending===1?t.oneAlert:t.pending)+(enabled('alerts')?btn('alerts',t.tryAlert,'right'):
+              siteCount?btn('site',t.site,'right'):'') : ''
         find(view,'.meta').innerHTML = '<span>'+(history?t.finished:t.active)+' · '+visible.length+'</span>'+
           (history ? btn('history',t.active,'right','',t.showTasks) : done ? btn('history',t.finished+' '+done,'right','',t.showDone) : '')
         find(view,'.items').innerHTML = (shared?.failed ?
           '<div class="msg" role="alert">'+t.todoUnavailable+btn('retry-todos',t.retry)+'</div>' : '')+
           (visible.map(entry).join('') || (shared?.failed ? '' :
             '<div class="empty">'+icon('tasks')+(shared?.loading?t.todoLoading:done?t.doneHint:t.ready)+'</div>'))
-      } else if (pane!=='clip') {
+      } else if (hasEvents) {
         const events=find(view,'.events')
         const scroll=find(events,'.cards')?.scrollTop
-        const html=pane==='alerts'?alertView(due,events):fileView()
+        const html=pane==='alerts'?alertView(due,events):pane==='site'?linked.siteCards(events,'','site'):fileView()
         if (html!==undefined && (events.innerHTML!==html || events.dataset.pane!==pane)) {
           events.innerHTML=html
           if (scroll && events.dataset.pane===pane) find(events,'.cards').scrollTop=scroll
@@ -341,9 +412,10 @@
       }
       for (const el of all(view,'.nav button')) {
         mark(el,el.dataset.act===pane)
-        const n = el.dataset.act==='alerts'?pending:el.dataset.act==='files'?incoming:0
+        const n = el.dataset.act==='alerts'?pending:el.dataset.act==='files'?incoming:
+          el.dataset.act==='site'&&!enabled('alerts')?siteCount:0
         el.querySelector('b')?.remove()
-        if (n) el.insertAdjacentHTML('beforeend','<b>'+n+'</b>')
+        if (n) el.insertAdjacentHTML('beforeend','<b>'+(n>99?'99+':n)+'</b>')
       }
     }
     for (const el of all(root,'.modes button')) mark(el,el.dataset.act===mode)
@@ -363,7 +435,7 @@
     if (yes) {
       document.activeElement?.blur()
       history = false
-      pane = 'tasks'
+      pane = layout.panes[0]
       mode = 'bar'
     } else if (mode==='bar') mode='tabQuick'
     for (const view of views) {
@@ -385,7 +457,7 @@
       hide=null
       const el = document.activeElement
       const editing = el?.tagName==='INPUT' && (el.value || el.type==='datetime-local')
-      if (!over && !dragging && !isComposing && !editing && !linked?.editingSite && !linked?.busy) shrink(true)
+      if (!over && !dragging && !isComposing && !editing && !utilityEditing() && !linked?.editingSite && !linked?.busy) shrink(true)
     },ms)
   }
 
@@ -398,8 +470,8 @@
   function tick() {
     const newSite = siteWake && Date.now()>=siteWake
     if (newSite) { siteWake=0; site='down' }
-    if (compact && linked?.allowTodo!==false && (tasks.due().some(item=>!previousDue.has(eventKey(item))) || newSite)) {
-      pane='alerts'
+    if (compact && (enabled('alerts')||enabled('tasks')) && linked?.allowTodo!==false && (tasks.due().some(item=>!previousDue.has(eventKey(item))) || newSite)) {
+      pane=enabled('alerts')?'alerts':'tasks'
       mode=site==='down'?'web':'taskDue'
       shrink(false)
       maybeHide(8000)
@@ -444,7 +516,8 @@
       case 'quit': host.quit(); return
       case 'small': shrink(true); return
       case 'save': save(view); return
-      case 'tasks': case 'alerts': case 'clip': case 'files':
+      case 'tasks': case 'alerts': case 'clip': case 'files': case 'site': case 'ai': case 'ssh': case 'tools':
+        if(!enabled(a))return
         if (a==='tasks') history=false
         pane=a
         mode=pane==='clip'?'clip':pane==='tasks'?'tabQuick':pane==='files'?'fileDemo':site?'web':'taskDue'
@@ -510,7 +583,7 @@
     if (strip) {
       el.addEventListener('pointerenter',()=>{
         clearTimeout(hover)
-        if (!blockHover && !dragging && compact) hover=setTimeout(()=>{if (!dragging && compact) shrink(false)},210)
+        if (hoverEnabled && !blockHover && !dragging && compact) hover=setTimeout(()=>{if (hoverEnabled && !dragging && compact) shrink(false)},210)
       })
       el.addEventListener('pointerleave',()=>{blockHover=false;clearTimeout(hover)})
     }
@@ -519,6 +592,7 @@
     el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null})
     el.addEventListener('pointerleave',()=>{over=false;blockHover=false;maybeHide()})
   }
+  window.addEventListener('focus',()=>{for(const utility of utilities.values())utility.refreshModel()})
   window.addEventListener('blur',()=>{
     over=false
     if (!isComposing && document.activeElement?.type!=='datetime-local') {
@@ -528,7 +602,7 @@
   })
   window.addEventListener('dragover',e=>{
     e.preventDefault()
-    if (!e.dataTransfer.types.includes('Files')) return
+    if (!enabled('files') || !e.dataTransfer.types.includes('Files')) return
     clearTimeout(hide)
     if (compact || pane!=='files') { pane='files'; mode='fileDemo'; shrink(false) }
     document.body.classList.add('dragover')
@@ -541,7 +615,7 @@
     e.preventDefault()
     document.body.classList.remove('dragover')
     const files=e.dataTransfer.files
-    if (files.length) {
+    if (enabled('files') && files.length) {
       if(linked){
         pane='files'
         const pending=linked.perform('live-drop',null,Array.from(files))
@@ -558,17 +632,27 @@
   })
   document.addEventListener('visibilitychange',()=>{
     if (!document.hidden) tick()
-    else if (linked && pane==='alerts' && !compact) shrink(true)
+    else if (linked && ['alerts','site','ai'].includes(pane) && !compact) shrink(true)
   })
   host?.onResume(tick)
   host?.onPeek(()=>{shrink(false);maybeHide(12000)})
   host?.onCollapse(()=>{
-    if (pane==='alerts' || (!isComposing && !dragging)) shrink(true)
+    if (!dragging) shrink(true)
   })
+  host?.onDock?.(options=>{
+    if(typeof options.hover==='boolean')hoverEnabled=options.hover
+    if(!hoverEnabled)clearTimeout(hover)
+    for(const el of all(root,'.strip'))el.setAttribute('aria-label',hoverEnabled?t.show:t.showClick)
+  })
+  if(host?.startCompact)shrink(true)
   showPreset('none')
   if (linked) void linked.start()
   if (tasks.due().length) { pane='alerts';mode='taskDue' }
   if (shared) void shared.start()
   else paint()
-  if (host) { new ResizeObserver(resize).observe(views[0]); maybeHide(12000) }
+  if (host) {
+    new ResizeObserver(resize).observe(views[0])
+    maybeHide(12000)
+    window.mountStudioDock?.(host,views)
+  }
 })()

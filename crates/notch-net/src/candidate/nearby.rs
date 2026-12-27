@@ -273,6 +273,8 @@ impl Core {
         self: &Arc<Self>,
         device_id: &str,
         code: &str,
+        add_only: bool,
+        replace_peer: Option<&str>,
     ) -> Result<Value> {
         if device_id.len() != 9
             || code.len() != 6
@@ -293,7 +295,8 @@ impl Core {
         let (addr, plan) = {
             let m = self.model.lock().await;
             let addr = m.nearby.resolve_code(device_id)?;
-            let plan = pairing::SwitchPlan::capture(&m, addr.id)?;
+            let plan = pairing::SwitchPlan::capture(&m, addr.id, add_only)?;
+            plan.check_replacement(replace_peer)?;
             (addr, plan)
         };
         // Minimal has no relay or internet address lookup. Only the discovered

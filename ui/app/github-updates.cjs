@@ -7,6 +7,7 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { atomic, verify, verifyFile } = require('../updater/common.cjs');
 
+const {releaseTag, matches} = require('./product-version.cjs');
 const API = 'https://api.github.com/repos/WuLan-creator/NotchShare-OSS';
 const ASSET_HOSTS = new Set(['release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']);
 const MANIFEST_LIMIT = 64 * 1024;
@@ -114,7 +115,7 @@ class GitHubUpdateSource {
       if (manifest.channel !== this.channel) throw Error('update_invalid_manifest');
       if (fs.statSync(this.archive).size !== asset.size) throw Error('update_hash_mismatch');
       verifyFile(this.archive, asset);
-      return {envelope, archive: this.archive, version: manifest.version, source: 'github'};
+      return {envelope, archive: this.archive, version: manifest.version, product: manifest.product_version, source: 'github'};
     } catch (error) {
       if (keepPrior && error.message === 'update_old_version') return null;
       fs.rmSync(this.marker, {force: true});
@@ -176,10 +177,10 @@ class GitHubUpdateSource {
       throw Error('update_download_failed');
     }
     const release = await readJson(response, RELEASE_LIMIT);
-    if (!release || release.draft || release.prerelease || !/^notchshare-v[1-9][0-9]*$/.test(release.tag_name || '')) return null;
-    // A tag can save a request but never authorizes the content.
-    const offered = Number(release.tag_name.slice('notchshare-v'.length));
-    if (!Number.isSafeInteger(offered) || offered <= target.current) return null;
+    const tag = releaseTag(release?.tag_name);
+    if (!tag || release.draft || release.prerelease || (tag.product && !this.publicChannel)) return null;
+    // Only a verified manifest can identify the build behind a semantic tag.
+    if (tag.build !== undefined && tag.build <= target.current) return null;
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const signed = assets.find(value => value?.state === 'uploaded' && value.name === 'manifest.json');
     if (!signed || signed.size < 1 || signed.size > MANIFEST_LIMIT) throw Error('update_invalid_manifest');
@@ -191,7 +192,7 @@ class GitHubUpdateSource {
       throw error;
     }
     const {manifest, asset} = checked;
-    if (manifest.channel !== this.channel || release.tag_name !== 'notchshare-v' + manifest.version) throw Error('update_invalid_manifest');
+    if (manifest.channel !== this.channel || !matches(tag, manifest)) throw Error('update_invalid_manifest');
     const packageAsset = assets.find(value => value?.state === 'uploaded' && value.name === asset.sha256 + '.tar.gz');
     if (!packageAsset || packageAsset.size !== asset.size) throw Error('update_invalid_manifest');
     downloading();
@@ -215,7 +216,7 @@ class GitHubUpdateSource {
       if (size !== asset.size || hash.digest('hex') !== asset.sha256) throw Error('update_hash_mismatch');
       fs.renameSync(partial, archive);
       atomic(mirror?.marker || this.marker, envelope);
-      return {envelope, archive, version: manifest.version, source: 'github'};
+      return {envelope, archive, version: manifest.version, product: manifest.product_version, source: 'github'};
     } finally { fs.rmSync(partial, {force: true}); }
   }
 }

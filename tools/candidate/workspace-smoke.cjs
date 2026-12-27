@@ -1,7 +1,7 @@
 'use strict';
 // Real application, native core and sandboxed renderer. Disposable profile,
 // no access to the installed instance, no screen capture outside our window.
-const {app,BrowserWindow}=require('electron');
+const {app,BrowserWindow,screen}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const source=path.resolve(__dirname,'../..');
 const root=process.env.NOTCH_QA_ROOT?fs.realpathSync(process.env.NOTCH_QA_ROOT):source;
@@ -14,7 +14,7 @@ const log={steps:[],problems:[],platform:process.platform,sandbox:false};
 fs.mkdirSync(dir,{recursive:true});
 const store=path.join(profile,'eIsland_store');
 fs.mkdirSync(store);
-const pages=['todo','aiChat','notchShare','websiteStatus','serverStatus','toolbox'];
+const pages=['todo'];
 fs.writeFileSync(path.join(store,'notchshare-page-layout.json'),JSON.stringify(pages.map(id=>({id,visible:true}))));
 Object.assign(process.env,{NOTCH_CANDIDATE_DATA:profile,NOTCH_WORKSPACE:'1',NOTCH_QA_HIDDEN:'1',NOTCH_QA_RELEASE:'1',NOTCH_EISLAND_TEST:'1',NOTCH_RELEASE_VERSION:process.env.NOTCH_QA_VERSION||'100'});
 delete process.env.NOTCH_INSTALL_ROOT;delete process.env.NOTCH_UPDATE_HEALTH_FILE;delete process.env.NOTCH_UPDATE_HEALTH_TOKEN;
@@ -104,7 +104,7 @@ async function capture(name){
       sandbox:!window.require&&!window.process&&!!window.notchCandidate};
   }.toString()+')()');
   log.steps.push({name,...d});log.sandbox=d.sandbox;
-  if(!d.sandbox||d.overflow>2||d.chars===0||d.alerts.some(a=>a.includes('页面载入失败')))log.problems.push(name);
+  if(!d.sandbox||d.overflow>2||d.chars===0||d.alerts.some(a=>/页面载入失败|Page could not load|頁面載入失敗|ページを読み込めません/.test(a)))log.problems.push(name);
   const picture=await main.webContents.capturePage();
   check(!picture.isEmpty(),'empty picture '+name);
   fs.writeFileSync(path.join(dir,name+'.png'),picture.toPNG());
@@ -124,17 +124,82 @@ async function run(){
     return;
   }
   await capture('01-home');
-  await click('#head button');await capture('02-pair');
-  check(await query('.pairMethods button:nth-child(2)[aria-pressed=true]'),'default_lan');
+  await nav('settings');
+  if(expectIsland){
+      await nav('island');await capture('24-island');
+      const area=screen.getPrimaryDisplay().workArea;
+      const centered=r=>Math.abs(r.x+r.width/2-area.x-area.width/2)<=2;
+      const edge=(r,left)=>Math.abs(r.y+r.height/2-area.y-area.height/2)<=2&&
+        Math.abs(r.x+(left?0:r.width)-area.x-(left?0:area.width))<=2&&Math.abs(r.width-76)<=2;
+      const dockButton=n=>'#main[data-page=island] .choices button:nth-child('+n+')';
+      log.positions={area};
+      // Windows clamps the outer HWND height. The native hit area is the part
+      // that can actually intercept browser tabs behind the transparent window.
+      const assertStrip=height=>{
+        if(process.platform!=='win32')return;
+        const handle=island.getNativeWindowHandle().readBigUInt64LE().toString();
+        const powershell=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+        const result=require('node:child_process').execFileSync(powershell,[
+          '-NoProfile','-NonInteractive','-File',path.join(__dirname,'island-hit-area.ps1'),'-WindowHandle',handle
+        ],{encoding:'utf8',windowsHide:true,timeout:12000});
+        const [w,h]=result.trim().split(',').map(Number),scale=screen.getPrimaryDisplay().scaleFactor;
+        log.positions['hit'+height]=[w,h];
+        check(Math.abs(w/scale-132)<2&&Math.abs(h/scale-height)<2,'input_region_'+height);
+      };
+      const fits=async (name,predicate)=>until(()=>{
+        const current=island.getContentBounds();
+        log.positions[name]=current;
+        return predicate(current);
+      },'island_position_'+name,3000);
+      await click(dockButton(2));await fits('left',r=>edge(r,true));await capture('24-left');
+      await click(dockButton(3));await fits('right',r=>edge(r,false));
+      await click(dockButton(4));await fits('floating',r=>centered(r)&&r.y>area.y+2&&Math.abs(r.width-132)<=2);assertStrip(12);
+      await click('#main[data-page=island] .box .row:nth-child(2) .btn');
+      await fits('restore',r=>centered(r)&&Math.abs(r.y-area.y)<=1&&Math.abs(r.width-132)<=2);assertStrip(6);
+      check(await query(dockButton(1)+'[aria-pressed=true]'),'restore_top_not_selected');
+      log.docked=true;
+    }
+  await nav('general');
+  const changeLanguage=async locale=>{
+    await evaluate("(()=>{const el=document.querySelector('[data-language]');el.value="+JSON.stringify(locale)+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await until(()=>evaluate('document.documentElement.lang==='+JSON.stringify(locale)),'language '+locale,4000);
+  };
+  await changeLanguage('en-US');
+  check(await evaluate("document.querySelector('#main').textContent.includes('Launch at startup')"),'english_labels');
+  await capture('01-english');
+  await changeLanguage('ja-JP');await changeLanguage('zh-TW');await changeLanguage('zh-CN');
+  check(await evaluate("document.querySelector('#main').textContent.includes('开机启动')"),'chinese_labels');
+  await nav('todoSettings');await capture('01-task-settings');
+  await evaluate("(()=>{const m=document.querySelector('[data-todo-default]');m.value='min10';m.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  if(expectIsland)await until(()=>island.webContents.executeJavaScript("document.querySelector('.times [data-act=min10]')?.getAttribute('aria-pressed')==='true'"),'reminder_not_synced',4000);
+  await nav('layout');
+  check(!await query('[data-nav=models],[data-nav=siteSettings],[data-nav=sshSettings]'),'disabled_settings');
+  check(await evaluate("document.querySelectorAll('[data-module][data-enabled=true]').length===4"),'initial_module_count');
+  await capture('01-layout-default');
+  for(const [id,section] of [['ai','models'],['site','siteSettings'],['ssh','sshSettings'],['tools',null]]){
+    await click('[data-module='+id+'] [role=switch]');
+    if(section)await until(()=>query('[data-nav='+section+']'),'missing_module_settings '+section);
+  }
+  if(expectIsland){
+    await until(()=>island.webContents.executeJavaScript("document.querySelectorAll('.nav [data-act]').length===8"),'island_did_not_grow',4500);
+    log.island.tabs=8;
+  }
+  await click('#rail .settingsBrand button');
+
+  await click('#head button');
+  await until(()=>query('[data-pair-numbers] [data-pair-connect-form]'),'wait_pair_form');
+  await capture('02-pair');
+  check(await query('.pairMethods button:nth-child(1)[aria-pressed=true]'),'default_id');
+  await until(()=>query('[data-pair-numbers] [data-pair-connect-form]'),'missing_numbers');
+  await click('.pairMethods button:nth-child(2)');await capture('02-lan');
   await click('.pairMethods button:nth-child(3)');
   await until(()=>query('.tailCard .tailState'),'tailscale_missing');
   check(await evaluate("document.querySelector('.tailCard').textContent.includes('Tailscale')"),'tailscale_label');
   check(await query('.pairMethods button:nth-child(3)[aria-pressed=true]'),'wrong_pair_tab');
   await capture('02-tailscale');
   await click('.pairMethods button:nth-child(1)');
-  await until(()=>query('.pairBody details[open] textarea'),'missing_invite');
+  await until(()=>query('[data-pair-invite] textarea[data-pair-ticket]'),'missing_invite');
   await capture('03-invite');
-  await click('.pairBody details:nth-of-type(2) summary');await capture('04-numbers');
   await click('dialog .dialogTop button');
   await nav('transfer');await capture('05-files');
   await click('#page .choices button:nth-child(2)');await capture('06-incoming');
@@ -150,6 +215,7 @@ async function run(){
   await nav('site');await capture('11-site');
   await click('[data-site-tab=requests]');await capture('12-requests');
   await nav('ssh');await capture('13-ssh');
+  await nav('alerts');await capture('14-alerts');
   await nav('tools');await capture('14-tools');
   for(let i=0;i<7;i++){
     await click('#page .tools button:nth-child('+(i+1)+')');
@@ -164,10 +230,20 @@ async function run(){
   }
   await nav('settings');await capture('22-general');
   let index=23;
-  for(const name of ['look','island','layout','sharing','bell','sources','models','updates','help']){
+  for(const name of ['look','island','layout','sharing','bell','siteSettings','sshSettings','models','updates','help']){
     await nav(name);await capture(index+++'-'+name);
     if(name==='sharing'&&layout)await layout.exercise({capture,query,until,click,evaluate,delay,log});
+    if(name==='help'){
+      await fill('[data-issue-title]','Layout test');await fill('[data-issue-body]','Synthetic test with no user data');
+      check(await query('form.feedbackForm [type=submit]:disabled'),'requires_consent');
+      await click('.feedbackForm input[type=checkbox]');
+      await click('.feedbackForm [type=submit]');
+      await until(()=>query('.feedbackNotice'),'missing_feedback_notice');
+      check(await evaluate("document.querySelector('.feedbackNotice').textContent.includes('草稿')"),'issue_preview_failed');
+      await fill('[data-issue-title]','');await fill('[data-issue-body]','');
+    }
     if(name==='updates'){
+      check(await evaluate("document.querySelector('[data-updates]').textContent.includes('NotchShare V1.1')"),'product_version');
       check(!await query('#releaseKey'),'unrequested_credential');
       const automatic=()=>evaluate("document.querySelector('[data-updates] [role=switch]').getAttribute('aria-checked')");
       check(await automatic()==='true','automatic_default');
@@ -191,22 +267,32 @@ async function run(){
       await click('[data-model-provider-custom]');await capture('29-provider');
       await click('.notch-provider-back');
     }
-    if(name==='sources'){
+    if(name==='siteSettings'){
       await click('[data-site-management] > details:last-of-type > summary');
       await capture('28-addresses');
-      await click('#page>.choices button:nth-child(2)');await capture('28-hosts');
+      await click('.secondaryServices>summary');await capture('28-service');
+    }
+    if(name==='sshSettings'){
+      await capture('28-hosts');
       await click('.ssh-empty-state button');await capture('28-add-host');
+      await until(()=>query('[data-ssh-setup]'),'ssh_setup_form');
+      await evaluate("(()=>{const m=document.querySelector('[data-ssh-method]');m.value='password';m.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await until(async()=>!await query('[data-ssh-key]'),'password_mode');
+      check(!await query('[data-ssh-setup] input[type=password]'),'password_before_host_review');
+      await capture('28-password-mode');
       await click('[data-ssh-close-setup]');
-      await click('#page>.choices button:nth-child(3)');await capture('28-service');
+
     }
   }
   await nav('look');await click('#page .box .row:first-child .choices button:last-child');await capture('32-dark');
   await click('#rail .settingsBrand button');await nav('devices');await capture('33-home-dark');
   main.setSize(790,565);await capture('34-small');
   await nav('settings');await nav('layout');
-  await click('#page [role=switch]');await click('#rail .settingsBrand button');
+  await click('[data-module=todo] [role=switch]');
+  check(!await query('[data-nav=todoSettings]'),'hidden_todo_settings');
+  await click('#rail .settingsBrand button');
   check(!await query('[data-nav="todo"]'),'visibility');
-  await nav('settings');await nav('layout');await click('#page [role=switch]');await click('#rail .settingsBrand button');
+  await nav('settings');await nav('layout');await click('[data-module=todo] [role=switch]');await click('#rail .settingsBrand button');
   check(await query('[data-nav="todo"]'),'re-enable');
   checkWindows(true,'extra_window');
   await nav('ssh');await capture('35-shrink-ssh');

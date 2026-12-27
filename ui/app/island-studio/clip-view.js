@@ -1,32 +1,5 @@
 'use strict'
 ;(() => {
-  const locale = {
-    'zh-CN': {
-      list:'剪贴板历史', recent:'近 3 天', units:' 条', yesterday:'昨天', source:'未知设备',
-      copy:'点按条目复制', copied:'已复制到剪贴板', image:'PNG 图片', blank:'空白文本',
-      viewHint:'双击图片放大', imageHint:'单击复制，双击或按右方向键预览',
-      preview:'图片预览', closeImage:'关闭预览', loadingImage:'正在读取图片…',
-      unavailable:'图片暂时无法预览', tooLarge:'图片尺寸过大，无法预览',
-      remove:'删除此条', removed:'已删除', clear:'清空', confirm:'清空全部记录？', yes:'确认清空',
-      cancel:'取消', cleared:'已清空历史', paused:'同步已暂停', temporary:'仅本次运行',
-      group:'多机同步', pair:'同步设备', online:'在线', offline:'离线', noPeers:'暂无已授权设备',
-      syncError:'同步遇到问题，请在桌面客户端检查',
-      problems:{
-        clipboard_history_storage:'历史记录未能保存', clipboard_partial:'部分设备未能同步',
-        clipboard_listener_failed:'无法监听剪贴板', clipboard_limit:'内容过大，未能同步',
-        clipboard_receive_failed:'接收失败', clipboard_send_failed:'发送失败',
-        clipboard_legacy_owner:'其他版本正在使用剪贴板', clipboard_format:'内容格式不支持',
-        clipboard_wayland:'当前桌面环境不支持同步', peer_missing:'未找到已授权设备'
-      },
-      secure:'本机加密', loading:'正在读取历史…', empty:'还没有复制记录',
-      emptyHint:'复制过的文字和图片会出现在这里', pausedHint:'暂停期间不会记录新的内容',
-      readError:'暂时无法读取历史', retry:'重试', copyError:'未能复制，请重新选择',
-      removeError:'未能删除，请稍后重试', clearError:'未能清空，请稍后重试',
-      demo:'演示', demoMode:'未读取系统剪贴板', demoHint:'示例无法复制', sample1:'会议室已预约到下午四点',
-      sample2:'下周计划 · 设计评审', self:'本机'
-    }
-  }
-  const msg = locale['zh-CN']
   const art = {
     trash:'M4 7h16m-11 0V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5',
     image:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 12 5-5 4 4 3-3 6 6M17 8a1 1 0 1 0-2 0 1 1 0 1 0 2 0',
@@ -35,7 +8,7 @@
   }
   const glyph = key => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+art[key]+'"/></svg>'
   const pad = n => String(n).padStart(2,'0')
-  function when(at) {
+  function when(at,msg) {
     const date = new Date(at)
     const today = new Date()
     today.setHours(0, 0, 0, 0)
@@ -45,7 +18,7 @@
   }
   const size = bytes => bytes < 1024 ? bytes+' B' : bytes < 1048576 ?
     Math.round(bytes/1024)+' KB' : (bytes/1048576).toFixed(1)+' MB'
-  function examples() {
+  function examples(msg) {
     const now = Date.now()
     return [
       {source:msg.self, at:now-120000, mime:'text/plain', preview:msg.sample1},
@@ -54,7 +27,8 @@
     ]
   }
 
-  window.mountClipView = ({el, api, icon, esc, resize}) => {
+  window.mountClipView = ({el, api, icon, esc, resize, t}) => {
+    let msg=t.clipWords
     let visible = false, confirming = false, busy = false, revision = 0
     let page = 0, pages = 1, total = 0
     let rows = [], mode = '', notice = '', failure = '', copied = null, status = '', paused = false
@@ -145,7 +119,7 @@
       preview = row.id
       scrollBefore = el.querySelector('.clip-list').scrollTop
       el.innerHTML = '<section class="clip-sheet clip-preview" aria-label="'+msg.preview+'">'+
-        '<div class="clip-tools"><span>'+glyph('image')+'<bdi>'+esc(row.source)+'</bdi> · '+when(row.at)+'</span>'+
+        '<div class="clip-tools"><span>'+glyph('image')+'<bdi>'+esc(row.source)+'</bdi> · '+when(row.at,msg)+'</span>'+
         '<button type="button" data-clip-action="close-image" aria-label="'+msg.closeImage+'">'+icon('close')+'</button></div>'+
         '<div class="clip-stage"><canvas class="clip-large" width="0" height="0" role="img" aria-label="'+msg.preview+'" hidden></canvas>'+
         '<span class="clip-image-state" role="status">'+msg.loadingImage+'</span></div></section>'
@@ -179,7 +153,7 @@
           (image && api ? ' aria-keyshortcuts="ArrowRight"' : '')+'>'+
           '<span class="clip-type'+(image?' clip-image':'')+'">'+type+'</span>'+
           '<span class="clip-body"><bdi>'+esc(title)+'</bdi>'+
-            '<span class="clip-origin"><bdi>'+esc(row.source)+'</bdi><time>'+when(row.at)+'</time></span></span>'+
+            '<span class="clip-origin"><bdi>'+esc(row.source)+'</bdi><time>'+when(row.at,msg)+'</time></span></span>'+
           '<span class="clip-copy-icon">'+(active ? icon('done') : glyph('copy'))+'</span></button>'+
         '<button type="button" class="clip-delete" data-clip-action="remove"'+disabled+
           ' title="'+msg.remove+'" aria-label="'+msg.remove+' '+(i+1)+'">'+icon('close')+'</button></li>'
@@ -208,13 +182,13 @@
       clearImages()
       const scroll = el.querySelector('.clip-list')?.scrollTop || 0
       const pager = pages > 1 ? '<div class="clip-pages">'+
-        '<button type="button" data-clip-action="prev" aria-label="上一页"'+(page ? '' : ' disabled')+'>'+icon('right')+'</button>'+
+        '<button type="button" data-clip-action="prev" aria-label="'+msg.prev+'"'+(page ? '' : ' disabled')+'>'+icon('right')+'</button>'+
         '<span>'+(page+1)+' / '+pages+'</span>'+
-        '<button type="button" data-clip-action="next" aria-label="下一页"'+(page+1<pages ? '' : ' disabled')+'>'+icon('right')+'</button></div>' : ''
+        '<button type="button" data-clip-action="next" aria-label="'+msg.next+'"'+(page+1<pages ? '' : ' disabled')+'>'+icon('right')+'</button></div>' : ''
       const header = confirming ?
         '<span>'+msg.confirm+'</span><button type="button" data-clip-action="cancel">'+msg.cancel+'</button>'+
         '<button type="button" class="clip-confirm" data-clip-action="confirm">'+msg.yes+'</button>' :
-        '<span>'+icon('time')+msg.recent+' · '+(api ? total : rows.length)+msg.units+'</span>'+pager+
+        '<span>'+icon('time')+msg.recent+' · '+(api ? total : rows.length)+((api ? total : rows.length)===1?msg.oneUnit:msg.units)+'</span>'+pager+
         (!api ? '<b>'+msg.demo+'</b>' : rows.length ?
           '<button type="button" data-clip-action="clear">'+glyph('trash')+msg.clear+'</button>' : '')
       const content = failure ?
@@ -261,7 +235,7 @@
       total = data?.total ?? data?.rows?.length ?? 0
       rows = failure ? [] : data.rows.slice(0, 24).map(item => ({
         id:item.id, mime:item.mime, at:Number(item.at), bytes:Number(item.bytes),
-        source:String(item.source || msg.source).slice(0, 64),
+        source:String(item.origin==='self'?msg.self:item.origin==='removed'?msg.removedPeer:item.source || msg.source).slice(0, 64),
         preview:item.mime === 'text/plain' ? String(item.preview || '').slice(0, 96) : ''
       }))
       mode = failure ? '' : data.persistent ? msg.secure : msg.temporary
@@ -351,13 +325,14 @@
     })
     api?.onChanged?.(() => { if (visible && !busy) void reload() })
     const view = {
+      language(words) { view.hide(); msg=words },
       show() {
         if (visible) return
         visible = true
         el.hidden = false
         if (!api) {
           mode = msg.demoMode
-          rows = examples()
+          rows = examples(msg)
           paint()
           return
         }

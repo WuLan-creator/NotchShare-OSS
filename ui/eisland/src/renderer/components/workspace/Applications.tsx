@@ -18,7 +18,6 @@ const Clock=lazy(()=>import('../states/maxExpand/components/worldClock/component
 const Toolbox=lazy(()=>import('../states/maxExpand/components/toolbox').then(m=>({default:m.ToolboxTab})));
 const Favorites=lazy(()=>import('../states/maxExpand/components/urlFavorites').then(m=>({default:m.UrlFavoritesTab})));
 const Wallpapers=lazy(()=>import('../focused/WallpaperMarketPage'));
-const Feedback=lazy(()=>import('../states/maxExpand/components/setting/components/about/AboutSettingsSection').then(m=>({default:m.AboutSettingsSection})));
 const Login=lazy(()=>import('../states/login/LoginContent').then(m=>({default:m.LoginContent})));
 const Register=lazy(()=>import('../states/register/RegisterContent').then(m=>({default:m.RegisterContent})));
 const Reset=lazy(()=>import('../states/resetPassword/ResetPasswordContent').then(m=>({default:m.ResetPasswordContent})));
@@ -98,17 +97,23 @@ function Widgets({data,tool}:{data:Data;tool:string}){
       <Button kind="primary" label={timer?.deadline?'stopTimer':'setTimer'} onClick={()=>{setNow(Date.now());void (timer?.deadline?save(0,Math.max(0,timer.deadline-Date.now())):save(Date.now()+(remain||minutes*60000),0));}}/>
     </Row></div>;
 }
-function Tasks({data}:{data:Data}){
+function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?:(key:string)=>void}){
   const {state:s,act}=data;
   const [reminder,setReminder]=useState<number|null>(null);
   const due=s.desktop?.todos.filter(item=>s.desktop?.prompts.includes(item.id))??[];
+  const now=Date.now();
+  const sites=alerts&&!s.siteV2?.locked?(s.siteV2?.sources??[]).filter(source=>
+    source.availability==='online'&&(source.tasks.length||source.notices.some(n=>!n.archived&&!n.acknowledged&&(n.mutedUntil??0)<=now&&(n.expiresAt??Infinity)>now))):[];
   return <div className="taskPane">
+    {alerts&&!due.length&&!sites.length&&<p className="note">{t('noReminders')}</p>}
+    {!!sites.length&&<div className="box">{sites.map(source=><Row key={source.id} title={source.name} icon="site">
+      <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
     {!!due.length&&<div className="box">
       <Section title="due"/>{due.map(item=><Row key={item.id} title={item.text}><Button label="later" onClick={()=>setReminder(item.id)}/>
         <Button label="complete" kind="primary" onClick={()=>void act('todo_update',{id:item.id,operation:'done',done:true})}/></Row>)}
     </div>}
     {reminder!==null&&due.some(item=>item.id===reminder)&&<Picker nextReminder cancel={()=>setReminder(null)} submissionError="" confirm={async nextPrompt=>{if(await act('todo_update',{id:reminder,operation:'later',nextPrompt}))setReminder(null);}}/>}
-    <Todo advanceReminders={s.desktop?.advanceReminders}/>
+    {!alerts&&<Todo advanceReminders={s.desktop?.advanceReminders}/>}
   </div>;
 }
 function AccountOrWallpapers(){
@@ -118,13 +123,13 @@ function AccountOrWallpapers(){
     {page==='login'&&<Login/>}{page==='register'&&<Register/>}{page==='resetPassword'&&<Reset/>}
   </>;
 }
-export default function Applications({page,tool,choose,data,settings}:{page:string;tool:string;choose:(k:string)=>void;data:Data;settings:(key:string)=>void}){
+export default function Applications({page,tool,choose,data,settings,navigate}:{navigate?:(key:string)=>void;page:string;tool:string;choose:(k:string)=>void;data:Data;settings:(key:string)=>void}){
   const {state:s}=data;
   if(page==='tools'&&!tool)return <div className="tools">{tools.map(([key,icon])=><button type="button" className="tile" key={key} onClick={()=>choose(key)}>
     <span className="ft"><Icon id={icon}/></span><strong>{t(key)}</strong></button>)}</div>;
   if(page==='tools'&&['timer','note'].includes(tool))return <Widgets data={data} tool={tool}/>;
   return <div className={'legacy max-expand-content app-'+(tool||page)}><Suspense fallback={<small>{t('loading')}</small>}>
-    {page==='todo'&&<Tasks data={data}/>}
+    {(page==='todo'||page==='alerts')&&<Tasks data={data} alerts={page==='alerts'} navigate={navigate}/>}
     {page==='ai'&&<Assistant workspace="chat" configure={()=>settings('models')}/>}
     {page==='models'&&<Assistant workspace="models"/>}
     {page==='site'&&<Sites workspace/>}
@@ -133,7 +138,6 @@ export default function Applications({page,tool,choose,data,settings}:{page:stri
       {s.modules?.views['server-ops']?.servers.some(server=>server.allowed&&!server.id.startsWith('feed-'))&&
         <section className="notchshare-native"><Section title="server"/><ServerStatus now={Date.now()} view={s.modules.views['server-ops']}/></section>}
     </>}
-    {page==='help'&&<Feedback feedbackOnly initialPage="feedback" aboutVersion={'v'+(s.updates?.version??'—')}/>}
     {page==='tools'&&<>
       {tool==='calculator'&&<Calculator/>}{tool==='worldClock'&&<Clock/>}{tool==='toolbox'&&<Toolbox/>}
       {tool==='urlFavorites'&&<Favorites/>}{tool==='wallpaperMarket'&&<AccountOrWallpapers/>}

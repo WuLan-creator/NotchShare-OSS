@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=
 const {randomUUID,createHash}=require('node:crypto'),{spawn}=require('node:child_process');
 const {script,parseSample}=require('./ssh-sample.cjs');
 const {probeHostKey}=require('./ssh-discovery.cjs');
+const credentials=require('./ssh-password.cjs');
 const SNAPSHOT_MAX_AGE=45000;
 function fail(code){throw Error('ssh_'+code)}
 const uuid=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s);
@@ -64,22 +65,31 @@ function run(tool,args,stdin='',cwd,signal){
  });
 }
 class SshStatus{
- constructor({directory,choose,exec=run,probe=probeHostKey,now=Date.now}){
+ constructor({directory,choose,exec=run,probe=probeHostKey,now=Date.now,storage,withPassword=credentials.passwordSample}){
+  this.storage=storage;this.withPassword=withPassword;
+  this.sessions=new Map();this.indicatorPolls=new Map();this.blocked=new Map();
   this.file=path.join(directory,'ssh-status-v1.json');this.choose=choose;this.exec=exec;this.probe=probe;this.now=now;
   this.keys=new Map();this.tickets=new Map();this.active=new Map();this.cache=new Map();this.closed=false;
   this.reads=new Map();
   this.overviewPoll=null;
   this.selectedPoll=null;
  }
- rows(){try{
+ persistent(){try{
   if(!fs.existsSync(this.file))return [];
   if(fs.statSync(this.file).size>131072)fail('storage');
   const o=JSON.parse(fs.readFileSync(this.file,'utf8'));
   if(o.version!==1||!Array.isArray(o.hosts)||o.hosts.length>8)fail('storage');
-  for(const r of o.hosts){address(r);if(!uuid(r.id)||!path.isAbsolute(r.identity)||typeof r.key!=='string'||r.key.includes('\n')||parseHostKey('pin '+r.key).key!==r.key)fail('storage')}
+  for(const r of o.hosts){address(r);if(!uuid(r.id)||!(r.method==='password'?typeof r.encrypted==='string'&&/^[A-Za-z0-9+/]{1,16382}={0,2}$/.test(r.encrypted):typeof r.identity==='string'&&path.isAbsolute(r.identity))||typeof r.key!=='string'||r.key.includes('\n')||parseHostKey('pin '+r.key).key!==r.key)fail('storage')}
   return o.hosts;
  }catch{fail('storage')}}
+ rows(){
+  const rows=this.persistent().filter(x=>!this.sessions.has(x.id));
+  for(const {row} of this.sessions.values())rows.push(row);
+  return rows;
+ }
  save(rows){
+  // Never serialize passwords or temporary connections.
+  rows=rows.filter(r=>!r.temporary);
   const temp=this.file+'.'+randomUUID()+'.tmp';try{
    fs.writeFileSync(temp,JSON.stringify({version:1,hosts:rows}),{flag:'wx',mode:0o600});fs.renameSync(temp,this.file);
   }catch{fail('storage')}finally{fs.rmSync(temp,{force:true})}
@@ -119,23 +129,29 @@ class SshStatus{
   try{return await fn(ac.signal)}catch(e){ac.signal.throwIfAborted();throw e}finally{this.active.delete(name)}
  }
  async inspect(fields){
-  const addr=address(fields),keyRef=fields.keyRef;this.identity(keyRef);
+  const addr=address(fields),password=fields.method==='password',keyRef=password?undefined:fields.keyRef;
+  if(!password)this.identity(keyRef);
   return this.operate('inspect',async signal=>{
    let raw;
    try{raw=await this.exec('ssh-keyscan',['-T','5','-p',String(addr.port),'-t','ed25519,ecdsa,rsa',addr.host],'',undefined,signal);}
    catch(error){
     signal.throwIfAborted();
-    if(error.message!=='ssh_negotiation')throw error;
+    if(error.message!=='ssh_negotiation'&&!(password&&error.message==='ssh_unavailable'))throw error;
     // The compatibility probe gets only the endpoint. The private-key reference
     // and the user's login are never provided before fingerprint confirmation.
     raw=await this.probe({host:addr.host,port:addr.port},signal);
    }
    signal.throwIfAborted();const k=parseHostKey(raw);
    const same=this.rows().find(r=>r.host===addr.host&&r.port===addr.port);if(same&&same.key!==k.key)fail('changed');
-   return {ticket:this.issueTicket({...addr,keyRef,key:k.key}),algorithm:k.algorithm,fingerprint:k.fingerprint};
+   return {ticket:this.issueTicket({...addr,keyRef,password,key:k.key}),algorithm:k.algorithm,fingerprint:k.fingerprint};
   },keyRef);
  }
- async sample(r,signal){
+ async sample(r,signal,secret){
+  if(r.method==='password'){
+   const password=secret??(r.temporary?this.sessions.get(r.id)?.password:await credentials.unlock(this.storage,r));
+   if(signal.aborted)fail('missing');
+   return this.withPassword(r,password,signal);
+  }
   const identity=keyPath(r.identity);
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'notch-ssh-')),pin=path.join(dir,'known_hosts');
   try{
@@ -145,33 +161,59 @@ class SshStatus{
    return parseSample(await this.exec('ssh',args,script,dir,signal));
   }finally{fs.rmSync(pin,{force:true});fs.rmdirSync(dir)}
  }
- async connect(ticket){
+ async connect(request){
+  const ticket=typeof request==='string'?request:request?.ticket;
   const t=this.tickets.get(ticket);this.tickets.delete(ticket);
   if(!t||t.expires<=this.now())fail('expired');
-  const {keyRef,host,port,user,key}=t,r={host,port,user,key,identity:this.identity(keyRef)};
+  const {keyRef,host,port,user,key}=t,r={host,port,user,key};
+  if(t.password){
+   if(!credentials.valid(request?.password)||typeof request.remember!=='boolean')fail('auth');
+   r.method='password';
+   if(request.remember)r.encrypted=await credentials.seal(this.storage,r,request.password);
+   else r.temporary=true;
+  }else{
+   if(typeof request!=='string')fail('expired');
+   r.identity=this.identity(keyRef);
+  }
   return this.operate('connect',async signal=>{
    const sameLogin=x=>x.host===host&&x.port===port&&x.user===user;
-   const before=this.rows().find(sameLogin);
-   const sample=await this.sample(r,signal);signal.throwIfAborted();
+   const known=this.rows(),before=known.find(sameLogin);
+   if(known.some(row=>row.host===r.host&&row.port===r.port&&row.key!==r.key))fail('changed');
+   // An ephemeral replacement must not bring back an older saved credential on restart.
+   if(r.temporary&&before&&!before.temporary)fail('profile_exists');
+   if(!before&&known.length>=8)fail('limit');
+   const sample=await this.sample(r,signal,t.password?request.password:undefined);signal.throwIfAborted();
    const rows=this.rows(),match=rows.find(sameLogin);
    if(match?.id!==before?.id)fail('missing');
    if(rows.some(x=>x.host===r.host&&x.port===r.port&&x.key!==r.key))fail('changed');
    if(!match&&rows.length>=8)fail('limit');
-   const id=match?.id||randomUUID();this.save([...rows.filter(x=>x.id!==id),{id,...r}]);
+   const id=match?.id||randomUUID();
+   if(r.temporary)this.sessions.set(id,{row:{id,...r},password:request.password});
+   else{
+    this.save([...this.persistent().filter(x=>x.id!==id),{id,...r}]);
+    this.sessions.delete(id);
+   }
+   this.blocked.delete(id);
+   this.indicatorPolls.delete(id);
    this.active.get(id)?.ac.abort(Error('ssh_missing'));
-   this.cache.set(id,{at:this.now(),sample});this.releaseKey(keyRef,signal);return {id,sample};
+   this.cache.set(id,{at:this.now(),sample});if(keyRef)this.releaseKey(keyRef,signal);return {id,sample};
   },keyRef);
  }
  async read(id,selected=false){const row=this.rows().find(r=>r.id===id);if(!row)fail('missing');
+  if(this.blocked.has(id))throw Error(this.blocked.get(id));
   if(selected&&this.selectedPoll?.id!==id)this.selectedPoll={id,next:0,running:false,error:''};
-  const old=this.cache.get(id);if(old&&this.now()-old.at<7000)return old.sample;
+  const old=this.cache.get(id);if(old&&this.now()>=old.at&&this.now()-old.at<7000)return old.sample;
   const pending=this.reads.get(id);
   if(pending)return pending;
   const job=this.operate(id,async signal=>{const sample=await this.sample(row,signal);
    signal.throwIfAborted();if(!this.rows().some(r=>r.id===id))fail('missing');this.cache.set(id,{at:this.now(),sample});return sample});
   this.reads.set(id,job);
   try{return await job}catch(error){
-   if(['ssh_changed','ssh_auth','ssh_key'].includes(error.message))this.cache.delete(id);
+   if(['ssh_changed','ssh_auth','ssh_key','ssh_secure_store'].includes(error.message)){
+    this.cache.delete(id);
+    // Do not burn through a server's login attempts in a background loop.
+    if(row.method==='password')this.blocked.set(id,error.message);
+   }
    throw error;
   }finally{this.reads.delete(id)}
  }
@@ -192,7 +234,24 @@ class SshStatus{
   const {cpu,memory,disks}=cached.sample;
   return {...summary,sample:{at:cached.at,cpu,memory,disks:disks.slice(0,2)}};
  }
+ indicators(){
+  if(this.closed)return [];
+  let rows;
+  try{rows=this.rows();}catch{return [];}
+  const now=this.now(),percent=n=>Number.isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):null;
+  const usage=space=>space?.total>0?percent(100*space.used/space.total):null;
+  for(const id of this.indicatorPolls.keys())if(!rows.some(row=>row.id===id))this.indicatorPolls.delete(id);
+  return rows.map(({id,host,port})=>{
+    if(!this.indicatorPolls.has(id))this.indicatorPolls.set(id,{id,next:0,running:false,error:''});
+    if(this.active.size<2&&id!==this.overviewPoll?.id&&id!==this.selectedPoll?.id)this.refreshSnapshot(this.indicatorPolls.get(id));
+    const cached=this.cache.get(id);
+    const sample=cached&&now>=cached.at&&now-cached.at<SNAPSHOT_MAX_AGE?cached.sample:null;
+    const root=sample?.disks?.find(d=>d.mount==='/')||sample?.disks?.[0];
+    return {name:port===22?host:host+':'+port,cpu:percent(sample?.cpu),ram:usage(sample?.memory),disk:usage(root)};
+  });
+ }
  refreshSnapshot(poll){
+  if(this.blocked.has(poll.id))return;
   const now=this.now(),cached=this.cache.get(poll.id);
   if(!poll.running&&now>=poll.next&&(!cached||now-cached.at>=30000||now<cached.at)){
    poll.running=true;
@@ -205,7 +264,8 @@ class SshStatus{
    ).finally(()=>{poll.running=false});
   }
  }
- remove(id){const rows=this.rows();if(!rows.some(r=>r.id===id))fail('missing');this.save(rows.filter(r=>r.id!==id));this.active.get(id)?.ac.abort(Error('ssh_missing'));this.cache.delete(id);if(this.selectedPoll?.id===id)this.selectedPoll=null;return true}
- close(){this.closed=true;for(const {ac} of this.active.values())ac.abort(Error('ssh_missing'));this.keys.clear();this.tickets.clear();this.cache.clear()}
+ remove(id){const rows=this.rows();if(!rows.some(r=>r.id===id))fail('missing');if(!this.sessions.delete(id))this.save(this.persistent().filter(r=>r.id!==id));
+ this.indicatorPolls.delete(id);this.blocked.delete(id);this.active.get(id)?.ac.abort(Error('ssh_missing'));this.cache.delete(id);if(this.selectedPoll?.id===id)this.selectedPoll=null;return true}
+ close(){this.closed=true;for(const {ac} of this.active.values())ac.abort(Error('ssh_missing'));this.keys.clear();this.tickets.clear();this.cache.clear();this.sessions.clear();this.blocked.clear();this.indicatorPolls.clear()}
 }
 module.exports={SshStatus,address,parseHostKey,sshCommandError};

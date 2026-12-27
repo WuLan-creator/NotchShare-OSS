@@ -1,0 +1,162 @@
+/* Keep the bar and capsule dimensions in sync with dock-geometry.cjs. */
+/* The first expansion is measured while the old viewport is still 76 / 132 px. */
+.live .island:not(.small) {max-width:var(--ns-work-width,100vw)}
+.live .island.small[data-dock] {
+  width:min(132px,100vw);
+  height:12px;
+  border-radius:999px;
+}
+.live .island.small[data-dock="top"][data-auto-hide="true"] {
+  height:6px;
+}
+.live .island.small:is([data-dock="left"],[data-dock="right"]) {
+  width:min(76px,100vw);
+  height:min(270px,100vh);
+}
+.live .island.small[data-dock] .strip {
+  width:100%;
+  height:100%;
+  position:relative;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:0;
+}
+.live .island.small:is([data-dock="left"],[data-dock="right"]) .strip b {display:none}
+.live .island.small[data-dock] .strip i {
+  position:absolute;
+  width:4px;
+  height:4px;
+  right:12px;
+  top:calc(50% - 2px);
+  pointer-events:none;
+}
+.live .island.small:is([data-dock="left"],[data-dock="right"]) .strip i {
+  left:calc(50% - 3px);
+  top:10px;
+  width:6px;
+  height:6px;
+  z-index:1;
+}
+.live .island.small[data-dock] .strip b {
+  width:64%;
+  background:var(--ns-latency);
+  pointer-events:none;
+}
+.live .island.small[data-dock] .strip, .ns-preview-bar {
+  --ns-latency:#92a0b0;
+}
+.live .island.small[data-dock] .strip[data-quality="good"], .ns-preview-bar[data-quality="good"] {
+  --ns-latency:#37d69c;
+}
+.live .island.small[data-dock] .strip[data-quality="slow"], .ns-preview-bar[data-quality="slow"] {
+  --ns-latency:#ff686c;
+}
+.live .island.dawn.small[data-dock] .strip[data-quality="good"] {--ns-latency:#0a9567}
+.live .island.dawn.small[data-dock] .strip[data-quality="slow"] {--ns-latency:#cf3845}
+.ns-capsule {
+  --ns-stroke:#d7e9ff26;
+  --ns-shell-ink:#f6faff;
+  --ns-shell-sub:#afc1d6;
+  --ns-cpu:#64e4bd;
+  --ns-ram:#81bafe;
+  --ns-disk:#f8c17f;
+  display:grid;
+  box-sizing:border-box;
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  border-radius:999px;
+  padding:21px 6px 18px;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:16px repeat(3,minmax(0,1fr)) 14px;
+  gap:4px;
+  place-items:center;
+  line-height:1.12;
+  font-size:12px;
+  text-align:center;
+  font-variant-numeric:tabular-nums;
+  background:linear-gradient(164deg,#233143 0%,#101b26 58%,#142331 100%);
+  color:var(--ns-shell-ink);
+  box-shadow:inset 0 0 0 1px #d6e9ff25;
+  pointer-events:none;
+}
+.dawn .ns-capsule, :root:not([data-mode="night"]) .ns-preview-device .ns-capsule {
+  --ns-stroke:#4936221c;
+  --ns-shell-ink:#34291f;
+  --ns-shell-sub:#6a5e54;
+  --ns-cpu:#118469;
+  --ns-ram:#3373c5;
+  --ns-disk:#b26418;
+  background:linear-gradient(164deg,#fffcf6 2%,#fff4e3 96%);
+  box-shadow:inset 0 0 0 1px #795d3f24;
+}
+.ns-capsule .ns-capsule-name {
+  display:block;
+  width:100%;
+  max-width:62px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:11px;
+  font-weight:670;
+  line-height:16px;
+}
+.ns-capsule .ns-capsule-count {
+  min-width:0;
+  color:var(--ns-shell-sub);
+  font-size:10px;
+  letter-spacing:.04em;
+}
+.ns-capsule .ns-capsule-count:empty {
+  width:18px;
+  height:3px;
+  border-radius:3px;
+  background:var(--ns-shell-sub);
+  opacity:.45;
+}
+.ns-capsule .ns-ring {
+  display:flex;
+  position:relative;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  gap:2px;
+  height:100%;
+  max-width:100%;
+  max-height:60px;
+  aspect-ratio:1;
+}
+.ns-capsule .ns-ring svg.no-filter {
+  filter:none;
+  opacity:1;
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  fill:none;
+  stroke-width:3.6;
+  transform:rotate(-90deg);
+}
+.ns-ring .ns-track {stroke:var(--ns-stroke)}
+.ns-ring .ns-progress {stroke:var(--ns-color);stroke-linecap:round}
+.ns-ring-cpu {--ns-color:var(--ns-cpu)}
+.ns-ring-ram {--ns-color:var(--ns-ram)}
+.ns-ring-disk {--ns-color:var(--ns-disk)}
+.ns-capsule .ns-ring-label {
+  color:var(--ns-shell-sub);
+  font-size:10px;
+  font-weight:570;
+}
+.ns-capsule .ns-ring-value {
+  font-size:14px;
+  font-weight:680;
+  letter-spacing:-.025em;
+}
+@keyframes ns-strip-in {
+  from {opacity:.82}
+  to {opacity:1}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .live .island.small[data-reduce="false"] .strip {animation:ns-strip-in .16s ease-out}
+}

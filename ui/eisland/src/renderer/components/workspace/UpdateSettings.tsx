@@ -16,7 +16,7 @@ export default function UpdateSettings({data,setAutomatic}:{data:Data;setAutomat
   const working=!!state.kvm?.active||!!state.pairs.length||state.transfers.some(v=>!terminal(v.state));
   const automatic=pref.autoUpdate&&!update?.auto_blocked;
   const source=update?.source==='peer'?t('releasePeer'):update?.source==='github'?'GitHub':'';
-  const when=update?.checked_at?new Date(update.checked_at).toLocaleString(undefined,{
+  const when=update?.checked_at?new Date(update.checked_at).toLocaleString(pref.language,{
     month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'
   }):'';
   const checkState=update?.state==='current'
@@ -37,12 +37,12 @@ export default function UpdateSettings({data,setAutomatic}:{data:Data;setAutomat
   const next=token.trim()||confirm?t('updateDraft'):working?t('updateWorking'):automatic?t('updateAuto'):t('updateManual');
   return <div data-updates="">
     <div className="box">
-      <Row title={'NotchShare  v'+(update?.version||'—')} icon="reset"
+      <Row title={'NotchShare '+(update?.product||'—')} icon="reset"
         detail={<span role="status">{checkState}</span>}>
         {!staged&&<Button label="updateCheck" disabled={busy||update?.state==='development'}
           onClick={()=>void run('update_check')}/>}
       </Row>
-      {staged&&<Row title={<>{t('updateAvailable')} v{update.available_version} <span className="pill good">{t('updateVerified')}</span></>}
+      {staged&&<Row title={<>{t('updateAvailable')} {update.available_product} <span className="pill good">{t('updateVerified')}</span></>}
         detail={[source,next].filter(Boolean).join(' · ')}>
         <Button kind="primary" label="updateStart" disabled={busy||working||confirm||!!token.trim()}
           onClick={()=>void run('update_apply')}/>
@@ -77,10 +77,13 @@ export default function UpdateSettings({data,setAutomatic}:{data:Data;setAutomat
       {!!update?.mirror_version&&<Row title="Intel Mac" detail={t('forMac')+' v'+update.mirror_version}/>}
     </div>
     {update?.mirror_error&&<p role="alert" className="note bad">{t('macMirrorError')} {errorText(update.mirror_error)}</p>}
-    <Section title="credits"/>
-    <div className="box"><Row title="eIsland" detail={t('upstream')} icon="info"/>
-      <div className="note">Copyright (C) 2026-present JNTMTMTM<br/>Copyright (C) 2026-present pyisland.com<br/>
-        Original author: JNTMTMTM (https://github.com/JNTMTMTM)<br/>GPL-3.0-or-later · § 7(b)</div>
-    </div>
+    <footer className="creditsLine">
+      <strong>{t('credits')}</strong>
+      <button type="button" onClick={()=>void act('workspace_support',{target:'upstream'})}>{t('upstream')}</button>
+      <button type="button" onClick={()=>void act('workspace_support',{target:'license'})}>GPL-3.0-or-later · § 7(b)</button>
+      <span>Copyright (C) 2026-present JNTMTMTM</span>
+      <span>Copyright (C) 2026-present pyisland.com</span>
+      <span>Original author: JNTMTMTM (https://github.com/JNTMTMTM)</span>
+    </footer>
   </div>;
 }

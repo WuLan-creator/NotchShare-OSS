@@ -11,7 +11,7 @@ import subprocess
 import tarfile
 import zipfile
 
-from desktop import OUTPUTS, ROOT, RUNTIME, sha
+from desktop import OUTPUTS, ROOT, RUNTIME, sha, product_version, deb_version
 
 
 def assert_manifest(directory):
@@ -54,7 +54,7 @@ def verify_linux(directory, manifest):
     assert list(members)==['debian-binary','control.tar.gz','data.tar.gz'] and members['debian-binary']==b'2.0\n'
     with tarfile.open(fileobj=io.BytesIO(members['control.tar.gz']),mode='r:gz') as t:
         control=t.extractfile('control').read().decode()
-        assert '\nArchitecture: amd64\n' in control and f"\nVersion: {manifest['version']}.0.0\n" in control
+        assert '\nArchitecture: amd64\n' in control and f"\nVersion: {deb_version(manifest)}\n" in control
     with tarfile.open(fileobj=io.BytesIO(members['data.tar.gz']),mode='r:gz') as t:
         for entry in t:
             name=PurePosixPath(entry.name)
@@ -94,8 +94,8 @@ def verify_mac(directory, manifest):
         assert stat.S_ISLNK(z.getinfo(base+'Frameworks/Electron Framework.framework/Versions/Current').external_attr>>16)
         main=plistlib.loads(z.read(base+'Info.plist'))
         assert main['CFBundleIdentifier']=='io.notchshare.desktop.public'
-        assert main['CFBundleShortVersionString']==str(manifest['version'])+'.0.0'
-        assert main['CFBundleVersion']==RUNTIME
+        assert main['CFBundleShortVersionString']==product_version(manifest)
+        assert main['CFBundleVersion']==(str(manifest['version']) if 'product_version' in manifest else RUNTIME)
         assert base+'_CodeSignature/CodeResources' in names
         kit=base+'Resources/app/distribution/'
         assert z.read(kit+'manifest.json')==(directory/'manifest.json').read_bytes()
@@ -162,7 +162,7 @@ def main():
         for row in sums.read_text(encoding='ascii').splitlines():
             expected,filename=row.split('  ',1)
             assert filename==Path(filename).name and sha(directory/filename)==expected
-    print('Verified v'+str(manifest['version']),manifest['source_commit'])
+    print('Verified v'+product_version(manifest),manifest['source_commit'])
 
 
 if __name__=='__main__':

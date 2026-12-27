@@ -195,3 +195,91 @@ test('a late read cannot overwrite a newly saved sample for the same login',asyn
  assert(login.signal.aborted);login.resume();await assert.rejects(old,/ssh_missing/);
  assert.equal(await a.read(id),fresh.sample);
 });
+
+const {parseSample,script}=require('../ui/app/ssh-sample.cjs');
+const passwords=require('../ui/app/ssh-password.cjs');
+const login={host:'srv.example',user:'reader',port:22,method:'password'};
+const storage={
+  isAsyncEncryptionAvailable:async()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',
+  encryptStringAsync:async text=>Buffer.from(text).reverse(),
+  decryptStringAsync:async data=>({result:Buffer.from(data).reverse().toString()}),
+};
+test('SSH password login pins the reviewed host, uses only the fixed sample and never sends the password in a command',async()=>{
+  const {EventEmitter}=require('node:events');
+  const row={...login,key:parseHostKey(scan(1)).key};
+  const used=[];
+  function client(seed){
+    const c=new EventEmitter();
+    c.connect=options=>{
+      assert.equal(options.host,login.host);
+      assert.equal(options.username,login.user);
+      assert.equal(options.password,'local-test');
+      assert.deepEqual(options.authHandler,['password']);
+      const valid=options.hostVerifier(Buffer.from(scan(seed).split(' ')[2],'base64'));
+      queueMicrotask(()=>valid?c.emit('ready'):c.emit('error',Error('mismatch')));
+    };
+    c.exec=(command,options,done)=>{
+      used.push(command);
+      const s=new EventEmitter();s.stderr=new EventEmitter();
+      s.end=content=>{
+        assert.equal(content,script);
+        assert(!content.includes('local-test'));
+        s.emit('data',Buffer.from(frame));s.emit('close',0);
+      };
+      done(null,s);
+    };
+    c.destroy=()=>{};return c;
+  }
+  await assert.rejects(passwords.passwordSample(row,'local-test',undefined,()=>client(2)),/ssh_changed/);
+  assert.deepEqual(used,[]);
+  const sample=await passwords.passwordSample(row,'local-test',undefined,()=>client(1));
+  assert.equal(sample.cpu,50);
+  assert.deepEqual(used,['sh -s']);
+});
+
+test('session-only passwords never enter a profile, history or the indicator payload',async t=>{
+  const {a,d,calls,advance}=fixture(t);let reads=0;
+  a.withPassword=async(row,secret)=>{assert.equal(secret,'session-only');reads++;return parseSample(frame);};
+  const review=await a.inspect(login);
+  assert.deepEqual(calls,['ssh-keyscan']);
+  assert.equal(reads,0);
+  const request={ticket:review.ticket,password:'session-only',remember:false};
+  const {id}=await a.connect(request);
+  await assert.rejects(a.connect(request),/ssh_expired/);
+  assert.deepEqual(a.indicators(),[{name:login.host,cpu:50,ram:50,disk:50}]);
+  assert(!JSON.stringify(a.view()).includes('session-only'));
+  assert(!fs.existsSync(path.join(d,'ssh-status-v1.json')));
+  advance(3000);a.indicators();assert.equal(reads,1);
+  advance(28000);a.indicators();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,2);
+  a.remove(id);
+  assert.equal(a.sessions.size,0);assert.deepEqual(a.indicators(),[]);
+});
+
+test('remember is opt-in and bound to the reviewed username, endpoint and key',async t=>{
+  const {a,d,advance}=fixture(t);
+  assert.equal(await passwords.available({...storage,getSelectedStorageBackend:()=> 'basic_text'},'linux'),false);
+  const request={password:'sealed-value',remember:true};
+  a.withPassword=async()=>parseSample(frame);
+  await assert.rejects(a.connect({...request,ticket:(await a.inspect(login)).ticket}),/ssh_secure_store/);
+  a.storage=storage;
+  const {id}=await a.connect({...request,ticket:(await a.inspect(login)).ticket});
+  const raw=fs.readFileSync(path.join(d,'ssh-status-v1.json'),'utf8');
+  assert(!raw.includes(request.password));
+  const [row]=JSON.parse(raw).hosts;
+  assert.equal(await passwords.unlock(storage,row),request.password);
+  assert(!JSON.stringify(a.view()).includes(row.encrypted));
+  for(const patch of [{host:'other.example'},{port:23},{key:parseHostKey(scan(2)).key},{user:'other'}]){
+    await assert.rejects(passwords.unlock(storage,{...row,...patch}),/ssh_secure_store/);
+  }
+  await assert.rejects(a.connect({...request,ticket:(await a.inspect(login)).ticket,remember:false}),/ssh_profile_exists/);
+  let attempts=0;
+  a.withPassword=async()=>{attempts++;throw Error('ssh_auth');};
+  advance(32000);
+  await assert.rejects(a.read(id),/ssh_auth/);
+  for(let n=0;n<3;n++){advance(31000);a.overview();a.indicators();}
+  await assert.rejects(a.read(id),/ssh_auth/);
+  assert.equal(attempts,1);
+  assert.equal(a.indicators()[0].cpu,null);
+  a.remove(id);assert.deepEqual(a.view().hosts,[]);
+});

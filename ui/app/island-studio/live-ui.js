@@ -1,18 +1,18 @@
 'use strict'
 
-function createSiteV2({api,esc,icon,change}) {
+function createSiteV2({api,esc,icon,change,t={}}) {
+  const tr=key=>t.siteWords?.[key]||key
   const kinds = new Set(['approval','text','captcha'])
   const receiptText = new Map([
-    ['accepted','网站已确认'], ['rejected','网站已拒绝'], ['refreshed','已更换验证码'],
-    ['expired','任务已过期'], ['handled_elsewhere','任务已在别处处理']
+    ['accepted','accepted'], ['rejected','rejected'], ['refreshed','refreshed'],
+    ['expired','expired'], ['handled_elsewhere','elsewhere']
   ])
-  const pendingText = '已提交，等待网站确认'
   const recoveryTime = 6500
   const errors = new Map([
-    ['task_expired','任务已过期'], ['handled_elsewhere','任务已在别处处理'],
-    ['site_busy','网站正在处理，请稍后再试'], ['action_unconfirmed','暂未收到网站确认'],
-    ['confirmation_required','此操作需要二次确认'], ['credential_locked','网站凭据已锁定'],
-    ['clipboard_locked','灵动岛已锁定'], ['site_unavailable','暂时无法连接网站']
+    ['task_expired','expired'], ['handled_elsewhere','elsewhere'],
+    ['site_busy','busy'], ['action_unconfirmed','noReceipt'],
+    ['confirmation_required','confirmRequired'], ['credential_locked','credentials'],
+    ['clipboard_locked','locked'], ['site_unavailable','offline']
   ])
   let state={locked:true,sources:[]}, shelf, editor, selected, timer, feedback='', feedbackUntil=0
   let incidentKeys=new Set(), taskKeys=new Set()
@@ -20,9 +20,9 @@ function createSiteV2({api,esc,icon,change}) {
   const requested = new Map()
   const key = (source,id,revision) => JSON.stringify([source.id,id,revision])
   const expiry = task => Date.parse(task.expires_at)
-  const terminal = (source,task) => receiptText.get(task.result) ||
+  const terminal = (source,task) => tr(receiptText.get(task.result) ||
     (source.receipt?.task_id===task.id && source.receipt.revision===task.revision ?
-      receiptText.get(source.receipt.state) : '')
+      receiptText.get(source.receipt.state) : ''))
   const tasks = (now=Date.now()) => state.sources.flatMap(source=>source.tasks
     .filter(task=>kinds.has(task.kind) && expiry(task)>now && !terminal(source,task))
     .map(task=>({source,task,key:key(source,task.id,task.revision)})))
@@ -40,7 +40,7 @@ function createSiteV2({api,esc,icon,change}) {
 
   function tick() {
     const now=Date.now()
-    if (editor && expiry(editor.row.task)<=now && !state.locked) status('任务已过期',now)
+    if (editor && expiry(editor.row.task)<=now && !state.locked) status(tr('expired'),now)
     if (feedbackUntil<=now) feedback=''
     change()
     schedule()
@@ -70,7 +70,7 @@ function createSiteV2({api,esc,icon,change}) {
       const task=source?.tasks.find(item=>item.id===row.task.id && item.revision===row.task.revision)
       const result=source && terminal(source,task || row.task)
       if (result) status(result)
-      else if (expiry(row.task)<=Date.now() && !task) status('任务已过期')
+      else if (expiry(row.task)<=Date.now() && !task) status(tr('expired'))
     }
     const pending=tasks()
     const keys=new Set(pending.map(row=>row.key))
@@ -122,7 +122,7 @@ function createSiteV2({api,esc,icon,change}) {
     const retry=view.retry
     view.imageStarted=true
     retry.hidden=true
-    caption.textContent='正在读取验证码…'
+    caption.textContent=tr('loading')
     let decoder,frame
     try {
       const reply=await api.image(fields(view.row))
@@ -146,7 +146,7 @@ function createSiteV2({api,esc,icon,change}) {
       canvas.hidden=false
       caption.textContent=''
     } catch {
-      if (valid()) { caption.textContent='暂时无法读取验证码';retry.hidden=false }
+      if (valid()) { caption.textContent=tr('imageError');retry.hidden=false }
     } finally {
       frame?.close()
       if (decoder && view.decoder===decoder) {
@@ -174,7 +174,7 @@ function createSiteV2({api,esc,icon,change}) {
       if (editor===view && view.input) view.input.value=''
     } catch (error) {
       if (requested.get(row.key)!==request) return
-      const message=errors.get(error.message) || '未能提交，请稍后重试'
+      const message=tr(errors.get(error.message)) || tr('failed')
       if (['task_expired','handled_elsewhere','action_unconfirmed'].includes(error.message)) {
         request.state='settled'
         request.message=message
@@ -190,9 +190,9 @@ function createSiteV2({api,esc,icon,change}) {
     try {
       const reply=await api.snooze({sourceId:source.id,noticeId:notice.id,choice})
       if (reply?.error) throw Error(reply.error)
-      if (!state.locked && shelf) status(choice==='ack'?'已移到网站详情':choice==='tomorrow'?'明早 9 点再提醒':'1 小时后再提醒')
+      if (!state.locked && shelf) status(choice==='ack'?tr('archived'):choice==='tomorrow'?tr('tomorrow'):tr('hour'))
     } catch {
-      if (!state.locked && shelf) status('未能暂缓，请稍后重试')
+      if (!state.locked && shelf) status(tr('snoozeError'))
     } finally { change();schedule() }
   }
 
@@ -211,16 +211,16 @@ function createSiteV2({api,esc,icon,change}) {
     if (!eligible(row)) return view
     const {task}=row
     if (task.needs_image) {
-      view.settings.append(button('获取验证码','primary',()=>void send(view,{refresh:true})))
+      view.settings.append(button(tr('getImage'),'primary',()=>void send(view,{refresh:true})))
       return view
     }
     if (task.kind==='approval') {
       const actions=document.createElement('div')
       actions.className='actions'
       const prompt=document.createElement('p')
-      view.confirm.append(prompt,button('确认操作','primary',()=>{
+      view.confirm.append(prompt,button(tr('confirm'),'primary',()=>{
         if (view.confirmation) void send(view,{option:view.confirmation,confirmed:true})
-      }),button('取消','secondary',()=>{
+      }),button(tr('cancel'),'secondary',()=>{
         view.confirm.hidden=true
         view.confirmation=null
       }))
@@ -229,7 +229,7 @@ function createSiteV2({api,esc,icon,change}) {
           if (running(view.row)) return
           if (option.confirm || option.style==='danger') {
             view.confirmation=option.id
-            prompt.textContent='确认'+option.label+'？'
+            prompt.textContent=tr('question').replace('{choice}',()=>option.label)
             view.confirm.hidden=false
             view.confirm.lastElementChild.focus({preventScroll:true})
           } else void send(view,{option:option.id})
@@ -240,11 +240,11 @@ function createSiteV2({api,esc,icon,change}) {
     } else {
       if (task.kind==='captcha') {
         view.settings.insertAdjacentHTML('beforeend',
-          '<div class="site-captcha"><canvas role="img" aria-label="验证码" width="0" height="0" hidden></canvas>'+
+          '<div class="site-captcha"><canvas role="img" aria-label="'+tr('captcha')+'" width="0" height="0" hidden></canvas>'+
           '<p role="status"></p></div>')
         view.canvas=find('canvas')
         view.imageState=find('.site-captcha p')
-        view.retry=button('重新读取图片','secondary',()=>void image(view))
+        view.retry=button(tr('retry'),'secondary',()=>void image(view))
         view.retry.hidden=true
         view.settings.append(view.retry)
       }
@@ -257,7 +257,7 @@ function createSiteV2({api,esc,icon,change}) {
       input.spellcheck=false
       input.required=true
       if (Number.isInteger(task.input?.max_length) && task.input.max_length>0) input.maxLength=task.input.max_length
-      input.setAttribute('aria-label',task.kind==='captcha'?'验证码':'答复')
+      input.setAttribute('aria-label',task.kind==='captcha'?tr('captcha'):tr('reply'))
       input.placeholder=input.getAttribute('aria-label')
       input.addEventListener('compositionstart',()=>{view.composing=true})
       input.addEventListener('compositionend',()=>{view.composing=false})
@@ -270,12 +270,12 @@ function createSiteV2({api,esc,icon,change}) {
       })
       const submit=document.createElement('button')
       submit.type='submit'
-      submit.textContent='提交'
+      submit.textContent=tr('submit')
       submit.className='primary'
       form.append(input,submit)
       view.input=input
       if (task.kind==='captcha' && task.refreshable)
-        form.append(button('换一张','secondary',()=>void send(view,{refresh:true})))
+        form.append(button(tr('refresh'),'secondary',()=>void send(view,{refresh:true})))
       view.settings.append(form)
     }
     return view
@@ -294,7 +294,7 @@ function createSiteV2({api,esc,icon,change}) {
     selected=row?.key
     if (!row) clearEditor()
     else {
-      const controls=JSON.stringify([eligible(row),row.task.kind,row.task.options,row.task.input,row.task.refreshable,row.task.needs_image])
+      const controls=JSON.stringify([t.language,eligible(row),row.task.kind,row.task.options,row.task.input,row.task.refreshable,row.task.needs_image])
       if (editor?.row.key!==row.key || editor.controls!==controls) {
         clearEditor()
         editor=editorFor(el.querySelector('.site-task-slot'),row,controls)
@@ -302,28 +302,28 @@ function createSiteV2({api,esc,icon,change}) {
       const view=editor, {source,task}=row
       view.row=row
       view.source.textContent=source.name
-      view.source.title=source.endpoint || ''
+      view.source.title=source.name
       view.title.textContent=task.title
       view.body.textContent=task.body || ''
       view.body.hidden=!task.body
-      view.time.textContent=task.needs_image?'需要获取一张新的验证码':
-        '截止 '+new Date(expiry(task)).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+      view.time.textContent=task.needs_image?tr('imageNeeded'):
+        tr('deadline')+' '+new Date(expiry(task)).toLocaleString(t.language,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
       const busy=running(row)
       if (view.canvas && !view.imageStarted && !busy) void image(view)
       for (const control of view.settings.querySelectorAll('button')) control.disabled=busy
       if (view.input) view.input.readOnly=busy
       const request=requested.get(row.key)
-      view.message.textContent=busy?(request?.message || (request?.state==='sending'?'正在提交…':pendingText)):
-        view.error || (!source.canAct?'只读':source.availability==='auth'?'需要重新授权':
-          source.availability!=='online'?'连接待确认':'')
+      view.message.textContent=busy?(request?.message || (request?.state==='sending'?tr('sending'):tr('submitted'))):
+        view.error || (!source.canAct?tr('readonly'):source.availability==='auth'?tr('reauth'):
+          source.availability!=='online'?tr('unavailable'):'')
       view.message.hidden=!view.message.textContent
       if (rows.length>1 && !view.queue.firstChild) view.queue.append(
-        button('下一项','secondary',()=>{
+        button(tr('next'),'secondary',()=>{
           const latest=tasks()
           selected=latest[(latest.findIndex(item=>item.key===view.row.key)+1)%latest.length]?.key
           change()
         }))
-      if (rows.length>1) view.queue.firstChild.textContent='下一项 · 还有 '+(rows.length-1)+' 项'
+      if (rows.length>1) view.queue.firstChild.textContent=tr('remaining').replace('{n}',String(rows.length-1))
       view.queue.hidden=rows.length<2
     }
     const report=el.querySelector('.site-reports')
@@ -351,19 +351,19 @@ function createSiteV2({api,esc,icon,change}) {
         groups.get(source).push(notice)
       }
       return [...groups].map(([source,notices])=>{
-        const label=incident?notices.length+' 项异常':'已恢复'+(notices.length>1?' '+notices.length+' 项':'')
+        const label=incident?tr('issues').replace('{n}',String(notices.length)):tr('recovered')+(notices.length>1?' · '+notices.length:'')
         return '<section class="card site-report" data-report-state="'+kind+'">'+
           '<header class="site-report-head">'+icon('web')+'<h3>'+esc(source.name)+'</h3>'+
           '<span class="site-report-state">'+label+'</span></header>'+
           '<ul class="site-report-list" role="list">'+notices.map(notice=>{
-            const detail=[notice.reason,notice.related>1 ? '共 '+notice.related+' 个来源' : ''].filter(Boolean).join(' · ')
+            const detail=[notice.reason,notice.related>1 ? tr('sources').replace('{n}',String(notice.related)) : ''].filter(Boolean).join(' · ')
             const control=(choice,text)=>'<button type="button" class="site-report-action" data-site-source="'+esc(source.id)+
               '" data-choice="'+choice+'" '+(choice==='open'?'data-site-open':'data-site-snooze')+'="'+esc(notice.id)+
               '" aria-label="'+text+' '+esc(notice.name)+'">'+text+'</button>'
             const action=incident?'<div class="site-report-buttons">'+
-              (notice.hasAction?control('open','网页处理'):'')+control('ack','已知悉')+
-              '<details><summary aria-label="稍后提醒">稍后</summary><div>'+control('hour','1 小时后')+
-              control('tomorrow','明早 9 点')+'</div></details></div>':''
+              (notice.hasAction?control('open',tr('open')):'')+control('ack',tr('ack'))+
+              '<details><summary aria-label="'+tr('snooze')+'">'+tr('later')+'</summary><div>'+control('hour',tr('inHour'))+
+              control('tomorrow',tr('inMorning'))+'</div></details></div>':''
             return '<li class="site-report-row"><div class="site-report-copy"><strong>'+esc(notice.name)+'</strong>'+
               (detail?'<p>'+esc(detail)+'</p>':'')+'</div>'+action+'</li>'
           }).join('')+'</ul></section>'
@@ -371,10 +371,10 @@ function createSiteV2({api,esc,icon,change}) {
     }
     const unavailable=state.sources.filter(source=>source.availability!=='online')
     const availability=unavailable.map(source=>esc(source.name)+' · '+
-      (source.availability==='auth'?'需要重新授权':'连接待确认')).join('<br>')
+      (source.availability==='auth'?tr('reauth'):tr('unavailable'))).join('<br>')
     const muted=mutedCount()
     return cards('incident')+cards('recovery')+
-      (muted?'<p class="linked-info">'+muted+' 项异常已暂缓</p>':'')+
+      (muted?'<p class="linked-info">'+tr('muted').replace('{n}',String(muted))+'</p>':'')+
       (availability?'<p class="linked-info">'+availability+'</p>':'')
   }
   function mutedCount(now=Date.now()) {
@@ -392,7 +392,7 @@ function createSiteV2({api,esc,icon,change}) {
       const reply=await api.open({sourceId:source.id,noticeId:notice.id})
       if (reply?.error) throw Error()
     } catch {
-      if (!state.locked && shelf) { status('暂时无法打开网页');change();schedule() }
+      if (!state.locked && shelf) { status(tr('openError'));change();schedule() }
     }
   }
   return {ingest,render,hide,
@@ -417,7 +417,7 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     set.add(key)
     if(set.size>512)set.delete(set.values().next().value)
   }
-  const siteV2=createSiteV2({api:bridge.sites,esc,icon,change})
+  const siteV2=createSiteV2({api:bridge.sites,esc,icon,change,t})
   const epoch=site=>site.id+'-'+site.since+'-'+site.kind
   const incoming=item=>item.direction==='receive' && item.state==='offered'
   const visibleSites=()=>data.sites.alerts.filter(s=>!acknowledged.has(epoch(s)))
@@ -427,9 +427,9 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
   const secondary=(id,label)=>btn(id,label,'','secondary')
   const notice=()=>feedback?'<p class="linked-info" role="status">'+esc(feedback)+'</p>':''
   const amount=item=>{
-    const n=item.count>1 ? item.count+t.itemCount+' · ' : ''
+    const n=item.count>1 ? item.count+(item.count===1?t.oneItem:t.itemCount)+' · ' : ''
     const b=item.bytes
-    if (item.folder) return item.count+t.itemCount
+    if (item.folder) return item.count+(item.count===1?t.oneItem:t.itemCount)
     return n+(b>1048576?(b/1048576).toFixed(1)+' MB':b>=1024?Math.ceil(b/1024)+' KB':b+' B')
   }
   function ingest(next) {
@@ -447,27 +447,51 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     if(!next.peers.some(x=>x.id===peer&&x.online)) peer=''
     change(focus)
   }
-  function siteCards(el,tasks) {
-    if (el.dataset.pane!=='alerts') {
+  function siteList() {
+    if(data.workspace?.locked)return '<div class="empty">'+t.locked+'</div>'
+    const row=(name,level,label)=>'<li data-health="'+level+'">'+icon('web')+
+      '<bdi title="'+esc(name)+'">'+esc(name)+'</bdi><span>'+esc(label)+'</span></li>'
+    const connectors=(data.siteV2?.sources||[]).map(source=>{
+      const active=source.availability==='online'
+      const issue=active&&source.notices.some(n=>n.kind==='incident'&&!n.archived&&(n.expiresAt??Infinity)>Date.now())
+      const detail=!active?source.availability==='auth'?t.siteWords.reauth:t.siteChecking:
+        issue?t.siteIssue:source.diagnosticCount?t.siteOnline+' · '+t.siteChecking+' '+source.diagnosticCount:t.siteOnline
+      return row(source.name,active?issue?'issue':'online':'waiting',detail)
+    })
+    const sites=(data.publicStatus||[]).map(site=>row(site.name,site.state,
+      site.state==='healthy'?t.siteHealthy:site.state==='issue'?t.siteIssue:t.siteChecking))
+    return connectors.length||sites.length?'<ul class="site-status">'+[...connectors,...sites].join('')+'</ul>':''
+  }
+  function legacy(text) {
+    if(Object.hasOwn(t.siteLegacy,text))return t.siteLegacy[text]
+    const http=/^(.+ HTTP) (\d{3})$/.exec(text)
+    return http&&Object.hasOwn(t.siteLegacy,http[1])?t.siteLegacy[http[1]]+' '+http[2]:text
+  }
+  function siteCards(el,tasks,page='alerts') {
+    if (!['site','alerts'].includes(el.dataset.pane)) {
       el.innerHTML='<div class="cards"><div class="site-v2"></div><div class="linked-alert-rows"></div></div>'+
         '<div class="linked-alert-foot"></div>'
-      el.dataset.pane='alerts'
     }
+    el.dataset.pane=page
     siteV2.render(el.querySelector('.site-v2'))
     const rows=visibleSites().map(s=>{
       const title=s.kind==='recovered'?t.siteRecovered:s.kind==='login'?t.siteLogin:t.web
-      return card('web',title,s.name,s.detail,
+      return card('web',title,legacy(s.name),legacy(s.detail),
         (s.publicId?secondary('live-recheck',t.siteRetry):primary('live-sites',t.siteAll))+
         secondary('live-ack',s.kind==='recovered'?t.ok:t.ack),s.id)
     }).join('')
+    const total=data.sites.total+(data.siteV2?.sources.length||0)
+    const isSite=page==='site'
     const empty='<div class="empty dropbox">'+icon('web')+
-      ((data.sites.online||data.siteV2?.sources.some(source=>source.availability==='online'))?t.siteNone:t.siteWaiting)+'</div>'
+      (!total?(isSite?t.noSites:t.noAlerts):
+      ((data.sites.online||data.siteV2?.sources.some(source=>source.availability==='online'))?t.siteNone:t.siteWaiting))+'</div>'
     const body=el.querySelector('.linked-alert-rows')
-    const html=tasks+rows || (siteV2.hasContent?'':empty)
+    const html=tasks+rows+(isSite?siteList():'') || (siteV2.hasContent?'':empty)
     if (body.innerHTML!==html) body.innerHTML=html
     const footer=el.querySelector('.linked-alert-foot')
-    const total=data.sites.total+(data.siteV2?.sources.length||0)
-    const tools=notice()+btn('live-sites',t.siteAll+' · '+total+t.siteCount,'right','simulate')
+    const tools=notice()+(data.workspace?.locked?'':
+      isSite?btn('live-site-setup',total?t.manageSites:t.addSites,'right','simulate'):
+        total?btn('live-sites',t.siteAll+' · '+total+(total===1?t.oneSite:t.siteCount),'right','simulate'):'')
     if (footer.innerHTML!==tools) footer.innerHTML=tools
   }
   function files() {
@@ -495,11 +519,11 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     feedback=text
     if (text) toastTimer=setTimeout(()=>{ feedback=''; change() },5500)
   }
-  const errors={
+  const errors=()=>({
     invalid_task_state:t.failOffer, task_missing:t.failOffer, receive_choosing:t.failPick, core_unavailable:t.coreDown,
     peer_offline:t.failPeer, not_authorized:t.failPeer,selection_expired:t.failSelection,
     files_only:t.invalidFile,too_many_files:t.invalidFile,invalid_selection:t.invalidFile
-  }
+  })
   async function perform(action,id,dropped) {
     if (processing) return
     if (action==='live-peer'){peer=id;change();return}
@@ -528,16 +552,18 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       } else if(action==='live-accept'||action==='live-decline') await run(bridge.decide(id,action==='live-accept'))
       else if(action==='live-open') await run(bridge.open(id))
       else if(action==='live-recheck') {await run(bridge.recheck(id));message(t.checkSent)}
+      else if(action==='live-site-setup')await run(bridge.desktop('site'))
       else if(action==='live-sites'||action==='live-history'||action==='live-desktop')
         await run(bridge.desktop(action==='live-sites'?'server':action==='live-history'?'files':'devices'))
     } catch (error) {
       if (action==='live-send' && error.message!=='peer_offline') {selection=null;peer=''}
-      message(errors[error.message] || (action==='live-send'?t.failTransfer:t.failedAction))
+      message(errors()[error.message] || (action==='live-send'?t.failTransfer:t.failedAction))
     } finally {processing=false;change()}
   }
   return {siteCards,files,count,offers,perform,
     hideSite:siteV2.hide,
-    get siteHeadline(){return siteV2.hasTasks?'网站待处理':t.web},
+    get workspace(){return data.workspace},
+    get siteHeadline(){return siteV2.hasTasks?t.sitePending:t.web},
     get editingSite(){return siteV2.editing},
     get busy(){return processing},
     get allowTodo(){return data.todoNotices!==false},

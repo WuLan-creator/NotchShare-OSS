@@ -53,27 +53,69 @@ struct Grant {
     deadline: Instant,
 }
 
+// An add request intentionally omits both top-level fields. A previous
+// generation of the core must reject it instead of interpreting it as a switch.
+pub(super) fn code_fields(msg: &Value) -> Result<(&str, &str, bool, Option<&str>)> {
+    let add = msg.get("add");
+    if add.is_some()
+        && (msg.get("device_id").is_some()
+            || msg.get("code").is_some()
+            || msg.get("replace_peer").is_some())
+    {
+        return Err("pair_code_invalid".into());
+    }
+    let fields = add.unwrap_or(msg);
+    Ok((
+        fields["device_id"].as_str().ok_or("pair_code_invalid")?,
+        fields["code"].as_str().ok_or("pair_code_invalid")?,
+        add.is_some(),
+        msg.get("replace_peer")
+            .map(|value| value.as_str().ok_or("pair_code_invalid"))
+            .transpose()?,
+    ))
+}
+
+const ADD_PROTOCOL: u64 = 2;
+
 pub(super) struct SwitchPlan {
     epoch: u64,
     previous: Option<(String, String)>,
+    add_only: bool,
+    needs_consent: bool,
 }
 
 impl SwitchPlan {
-    pub(super) fn capture(m: &Model, peer: EndpointId) -> Result<Self> {
-        if m.saved.peers.len() > 1 {
+    pub(super) fn capture(m: &Model, peer: EndpointId, add_only: bool) -> Result<Self> {
+        Self::from_peers(m.peer_epoch, &m.saved.peers, peer, add_only)
+    }
+    fn from_peers(
+        epoch: u64,
+        peers: &BTreeMap<String, Peer>,
+        peer: EndpointId,
+        add_only: bool,
+    ) -> Result<Self> {
+        if !add_only && peers.len() > 1 {
             return Err("pair_code_ambiguous".into());
         }
-        let previous = m
-            .saved
-            .peers
-            .values()
-            .next()
-            .filter(|p| p.addr.id != peer)
-            .map(|p| (p.id.clone(), p.name.clone()));
+        let other = peers.values().find(|p| p.addr.id != peer);
         Ok(Self {
-            epoch: m.peer_epoch,
-            previous,
+            epoch,
+            previous: other
+                .filter(|_| !add_only)
+                .map(|p| (p.id.clone(), p.name.clone())),
+            add_only,
+            // The target still explicitly approves an additional computer.
+            // No previous device ID may reach the revocation path in add mode.
+            needs_consent: other.is_some(),
         })
+    }
+    // Reject a stale switch selection before starting any network operation.
+    // Older explicit switch callers omit the optional precondition.
+    pub(super) fn check_replacement(&self, expected: Option<&str>) -> Result<()> {
+        if expected.is_some_and(|id| self.previous.as_ref().map(|p| p.0.as_str()) != Some(id)) {
+            return Err("pair_code_changed".into());
+        }
+        Ok(())
     }
     fn check(&self, m: &Model) -> Result<()> {
         if self.epoch != m.peer_epoch {
@@ -209,9 +251,14 @@ impl Core {
         deadline: Instant,
     ) -> Result<()> {
         let (send, recv) = streams;
-        let Some((_, previous_name)) = &plan.previous else {
+        if !plan.needs_consent {
             return Ok(());
-        };
+        }
+        let previous_name = plan
+            .previous
+            .as_ref()
+            .map(|(_, name)| name.clone())
+            .unwrap_or_default();
         let id = random_id();
         let (decision, mut choice) = tokio::sync::oneshot::channel();
         {
@@ -223,7 +270,7 @@ impl Core {
             m.pair_code_request = Some(CodeRequest {
                 id: id.clone(),
                 name: name.into(),
-                previous_name: previous_name.clone(),
+                previous_name,
                 epoch: plan.epoch,
                 expires,
                 deadline,
@@ -270,7 +317,7 @@ impl Core {
                 deadline: Instant::now() + GRANT_LIFETIME,
             });
         }
-        let mut view = json!({"id":device_id(self.ep.id())});
+        let mut view = json!({"id":device_id(self.ep.id()),"canAdd":true});
         if let Some(grant) = &grants.current {
             view["expires"] = json!(grant.expires);
             if reveal {
@@ -295,7 +342,10 @@ impl Core {
         let peer = addr.id.to_string();
         let (mut send, mut recv, name, switching) = timeout(Duration::from_secs(6), async {
             let (mut send, mut recv) = conn.open_bi().await?;
-            let hello = json!({"name":self.name,"switchProtocol":1,"replace":plan.previous.is_some(),
+            // Generation 1 requires switchProtocol=1 before replacing an
+            // existing peer. Generation 2 explicitly permits additions only.
+            let protocol = if plan.add_only { ADD_PROTOCOL } else { 1 };
+            let hello = json!({"name":self.name,"switchProtocol":protocol,"replace":plan.previous.is_some(),
                 "proof":proof(conn, code, b"initiator")?.to_hex().as_str()});
             wire::write(&mut send, &hello).await?;
             let reply = code_reply(&mut recv).await?;
@@ -305,6 +355,9 @@ impl Core {
             let name = clean_name(reply["name"].as_str().ok_or("pair_code_invalid")?)?;
             let switching = reply["challenge"].is_string();
             if let Some(nonce) = reply["challenge"].as_str() {
+                if plan.add_only && reply["addOnly"] != true {
+                    return Err("pair_code_upgrade_required".into());
+                }
                 if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
                     return Err("pair_code_invalid".into());
                 }
@@ -419,14 +472,19 @@ impl Core {
                     g.deadline.min(Instant::now() + APPROVAL_WAIT),
                 )
             };
-            let plan = SwitchPlan::capture(&*self.model.lock().await, addr.id)?;
-            let switching = plan.previous.is_some() || hello["replace"] == true;
+            let add_only = hello["switchProtocol"] == ADD_PROTOCOL;
+            if add_only && hello["replace"] != false {
+                return Err("pair_code_invalid".into());
+            }
+            let plan = SwitchPlan::capture(&*self.model.lock().await, addr.id, add_only)?;
+            let switching = plan.needs_consent || hello["replace"] == true;
             let mut reply = json!({"name":self.name,"proof":target.to_hex().as_str()});
             if switching {
-                if hello["switchProtocol"] != 1 {
+                if !add_only && hello["switchProtocol"] != 1 {
                     return Err("pair_code_upgrade_required".into());
                 }
                 reply["challenge"] = json!(nonce);
+                reply["addOnly"] = json!(add_only);
             }
             wire::write(&mut send, &reply).await?;
             if switching {
@@ -805,6 +863,65 @@ fn restore_peer(m: &mut Model, peer: String, previous: Option<Peer>) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn numeric_add_commands_do_not_fit_the_legacy_switch_shape() -> Result<()> {
+        let fields = json!({"device_id":"001234567","code":"000010"});
+        let add = json!({"add":fields});
+        assert!(add.get("device_id").is_none() && add.get("code").is_none());
+        assert_eq!(code_fields(&add)?, ("001234567", "000010", true, None));
+        assert_eq!(code_fields(&fields)?, ("001234567", "000010", false, None));
+        assert!(code_fields(&json!({"add":fields,"device_id":"000000000"})).is_err());
+        assert!(code_fields(&json!({"add":fields,"code":"111111"})).is_err());
+        assert!(code_fields(&json!({"add":fields,"replace_peer":"peer"})).is_err());
+        assert!(code_fields(&json!({"add":null})).is_err());
+        assert!(code_fields(&json!({"add":{"device_id":"001234567","code":10}})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn numeric_add_never_schedules_revocation_and_preserves_receiver_consent() -> Result<()> {
+        let mut peers = BTreeMap::new();
+        let peer = SecretKey::from_bytes(&rand::random()).public();
+        for n in 0..=3 {
+            let add = SwitchPlan::from_peers(19, &peers, peer, true)?;
+            assert!(add.add_only);
+            assert_eq!(add.epoch, 19);
+            assert!(add.previous.is_none());
+            assert_eq!(add.needs_consent, n != 0);
+            let switch = SwitchPlan::from_peers(19, &peers, peer, false);
+            if n > 1 {
+                assert!(switch.is_err());
+            } else {
+                let switch = switch?;
+                assert_eq!(switch.previous.is_some(), n == 1);
+                assert_eq!(switch.needs_consent, n == 1);
+                assert!(switch.check_replacement(Some("stale")).is_err());
+                if let Some((id, _)) = &switch.previous {
+                    switch.check_replacement(Some(id))?;
+                }
+            }
+            let id = SecretKey::from_bytes(&rand::random()).public();
+            peers.insert(
+                id.to_string(),
+                Peer {
+                    id: id.to_string(),
+                    name: format!("old {n}"),
+                    addr: EndpointAddr::new(id),
+                    system: None,
+                    online: true,
+                    path: "direct".into(),
+                    rtt_ms: 1,
+                    host: None,
+                },
+            );
+            if n == 0 {
+                let same = SwitchPlan::from_peers(20, &peers, id, true)?;
+                assert!(!same.needs_consent && same.previous.is_none());
+            }
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn lost_final_confirmation_keeps_the_former_local_pairing() -> Result<()> {
         let root = std::env::temp_dir().join(format!("notch-pair-switch-{}", random_id()));
@@ -832,7 +949,7 @@ mod tests {
                 "former device".into(),
                 EndpointAddr::new(former),
             )?;
-            SwitchPlan::capture(&model, target.id())?
+            SwitchPlan::capture(&model, target.id(), false)?
         };
         let code = "000000";
         let result = timeout(Duration::from_secs(15), async {

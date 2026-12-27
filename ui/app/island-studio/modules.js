@@ -1,0 +1,277 @@
+'use strict'
+;(() => {
+  const tabs = {todo:'tasks',alerts:'alerts',clip:'clip',files:'files',ai:'ai',site:'site',ssh:'ssh',tools:'tools'}
+  function layout(ids) {
+    const pages=Array.isArray(ids) ? [...new Set(ids)].filter(id=>Object.hasOwn(tabs,id)) : ['todo','alerts','clip','files']
+    return {panes:pages.length ? pages.map(id=>tabs[id]) : ['tasks'],width:408+Math.max(0,pages.length-4)*96}
+  }
+
+  // Only arithmetic, including unary signs and grouping. Never evaluate browser code.
+  function calculate(input) {
+    if(typeof input!=='string'||input.length>160)return null
+    const text=input.replaceAll('×','*').replaceAll('÷','/').replaceAll('−','-')
+    let pos=0
+    const skip=()=>{while(/\s/.test(text[pos]||''))pos++}
+    function eat(char){skip();if(text[pos]!==char)return false;pos++;return true}
+    function atom() {
+      if(eat('-'))return -atom()
+      if(eat('+'))return atom()
+      if(eat('(')) {
+        const value=sum()
+        return eat(')')?value:NaN
+      }
+      const number=/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(text.slice(pos))?.[0]
+      if(!number)return NaN
+      pos+=number.length
+      return Number(number)
+    }
+    function product() {
+      let value=atom()
+      while(true) {
+        if(eat('*'))value*=atom()
+        else if(eat('/'))value/=atom()
+        else return value
+      }
+    }
+    function sum() {
+      let value=product()
+      while(true) {
+        if(eat('+'))value+=product()
+        else if(eat('-'))value-=product()
+        else return value
+      }
+    }
+    const result=sum()
+    skip()
+    if(pos!==text.length||!Number.isFinite(result))return null
+    return String(Number(result.toPrecision(14)))
+  }
+
+  function mount({el,api,t,btn,icon,esc,resize}) {
+    const find=s=>el.querySelector(s)
+    let visible='',lang='',stamp='',calcValue='',calcError=false
+    let session=null,history=[],draft='',inFlight=false,epoch=0
+    const cursorEnd=()=>{const list=find('.conversation');if(list)list.scrollTop=list.scrollHeight}
+    function open(name) {
+      const current=visible
+      api?.desktop(name).then(response=>{
+        if(response?.error&&visible===current)notice(t.failedAction)
+      }).catch(()=>{if(visible===current)notice(t.failedAction)})
+    }
+    function notice(text) {
+      const n=find('.module-status')
+      if(n){n.textContent=text;n.hidden=!text;resize()}
+    }
+    function resetChat() {
+      epoch++
+      if(session||inFlight)void api?.ai?.clear().catch(()=>{})
+      session=null;history=[];draft='';inFlight=false
+    }
+    function cancel() {
+      if(!inFlight)return
+      epoch++
+      inFlight=false
+      void api.ai.cancel().catch(()=>{})
+    }
+    function line(role,text) {
+      const row=document.createElement('p')
+      row.className=role
+      row.dir='auto'
+      row.textContent=text
+      find('.conversation').append(row)
+      return row
+    }
+    function compose() {
+      const messages=find('.conversation')
+      const send=find('[data-module="send"]')
+      const box=find('.ask-text')
+      messages.replaceChildren()
+      for(const turn of history)line(turn.role,turn.text)
+      if(!history.length&&!inFlight)line('conversation-note',session?t.quickChatHint:t.noModel)
+      box.disabled=!session||inFlight
+      box.placeholder=t.ask
+      box.value=inFlight?'':draft
+      send.disabled=!session
+      send.classList.toggle('cancel',inFlight)
+      send.textContent=inFlight?t.stop:t.sendChat
+      find('[data-module="reset"]').disabled=!history.length&&!draft&&!inFlight
+      const status=find('.model-label')
+      status.textContent=session?[session.name,session.model].filter(Boolean).join(' · '):t.noModelLabel
+      status.title=status.textContent
+      cursorEnd();resize()
+    }
+    async function load(refresh=false) {
+      const ticket=++epoch
+      try{
+        const result=await api.ai.profile()
+        if(ticket!==epoch||visible!=='ai')return
+        if(result.error)throw Error(result.error)
+        if(refresh && session && session.revision===result.result?.revision &&
+          session.name===result.result.name && session.model===result.result.model)return
+        if(session&&session.revision!==result.result?.revision){
+          history=[]
+          if(draft)notice(t.modelChanged)
+        }
+        session=result.result
+        compose()
+      }catch {
+        if(ticket!==epoch)return
+        resetChat();compose();notice(t.modelLoadError)
+      }
+    }
+    async function send() {
+      if(inFlight){cancel();compose();notice(t.stopped);return}
+      const input=find('.ask-text')
+      draft=input.value
+      if(!session || !draft.trim()){input.focus();return}
+      const ticket=++epoch, text=draft.trim()
+      inFlight=true
+      notice('')
+      compose()
+      line('user',text)
+      line('assistant waiting',t.thinking)
+      cursorEnd();resize()
+      try{
+        const reply=await api.ai.send(text,session.revision)
+        if(epoch!==ticket)return
+        if(reply.error)throw Error(reply.error)
+        if(reply.result?.revision!==session.revision || !reply.result?.text)throw Error('model_empty')
+        history=[...history,{role:'user',text},{role:'assistant',text:reply.result.text}].slice(-12)
+        draft=''
+      }catch(error){
+        if(epoch!==ticket)return
+        if(error.message==='model_changed'){
+          history=[];session=null;inFlight=false
+          notice(t.modelChanged)
+          await load()
+          return
+        }
+        notice(error.message==='model_busy'?t.modelBusy:error.message==='model_timeout'?t.modelTimeout:t.modelFailed)
+      }finally{
+        if(epoch===ticket&&visible==='ai'){
+          inFlight=false
+          compose()
+          if(document.hasFocus())input.focus({preventScroll:true})
+        }
+      }
+    }
+    const refreshModel=()=>{if(visible==='ai'&&!inFlight)void load(true)}
+    api?.ai?.onProfileChanged?.(refreshModel)
+    api?.ai?.onText?.(event=>{
+      if(visible!=='ai' || !inFlight || event.revision!==session?.revision)return
+      const reply=find('.assistant:last-child')
+      if(!reply)return
+      const list=find('.conversation')
+      const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<48
+      if(reply.classList.contains('waiting')){
+        reply.classList.remove('waiting')
+        reply.textContent=''
+      }
+      reply.append(document.createTextNode(event.text))
+      if(atBottom)cursorEnd()
+    })
+    function chat() {
+      el.innerHTML='<section class="module-card chat-card">'+
+        '<header class="module-head"><button type="button" data-module="models" class="model-label">'+t.loading+'</button>'+
+        '<button type="button" class="minor" data-module="reset" disabled>'+t.newChat+'</button></header>'+
+        '<div class="conversation" role="log" aria-label="'+t.aiTitle+'"></div>'+
+        '<div class="ask-bar"><input class="ask-text" type="text" aria-label="'+t.ask+'" placeholder="'+t.ask+
+        '" maxlength="8000" autocomplete="off" spellcheck="false" disabled>'+
+        '<button type="button" class="primary" data-module="send" disabled>'+t.sendChat+'</button></div></section>'+
+        '<p class="module-status" role="status" hidden></p>'+
+        '<button type="button" data-module="models" class="simulate">'+icon('right')+t.models+'</button>'
+      const input=find('.ask-text')
+      input.value=draft
+      input.addEventListener('input',()=>{draft=input.value;find('[data-module="reset"]').disabled=!history.length&&!draft})
+      input.addEventListener('keydown',e=>{
+        if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();void send()}
+      })
+      void load()
+    }
+    function ssh(servers) {
+      const scroll=find('.server-list')?.scrollTop||0
+      const rows=servers.map((server,i)=>{
+        const name=server.name || t.serverName.replace('{n}',String(i+1))
+        const metrics=[['CPU',server.cpu],[t.ram,server.ram],[t.disk,server.disk]]
+        const known=metrics.some(([,v])=>Number.isFinite(v))
+        return '<section class="module-card server-card"><header class="module-head">'+icon('ssh')+
+          '<strong dir="auto" title="'+esc(name)+'">'+esc(name)+'</strong>'+
+          (!known?'<small>'+t.noSample+'</small>':'')+'</header><div class="usage">'+
+          metrics.map(([label,value])=>{
+            const valid=Number.isFinite(value)
+            return '<div class="usage-item"><span>'+label+'</span><b>'+(valid?value+'%':'—')+
+              '</b>'+(valid?'<meter min="0" max="100" low="70" high="90" optimum="10" aria-label="'+label+
+              '" value="'+value+'"></meter>':'<i></i>')+'</div>'
+          }).join('')+'</div></section>'
+      }).join('')
+      el.innerHTML='<div class="server-list cards">'+(rows||'<div class="empty dropbox">'+icon('ssh')+t.noServers+'</div>')+
+        '</div><p class="module-status" role="status" hidden></p><button class="simulate" type="button" data-module="ssh">'+
+        icon('right')+(rows?t.manageSsh:t.connectSsh)+'</button>'
+      find('.server-list').scrollTop=scroll
+    }
+    function tools() {
+      const symbols=['C','(',')','⌫','7','8','9','÷','4','5','6','×','1','2','3','−','0','.','=','+']
+      el.innerHTML='<section class="module-card math"><input class="formula" type="text" inputmode="decimal" maxlength="160" '+
+        'aria-label="'+t.calculate+'" placeholder="0" autocomplete="off" spellcheck="false">'+
+        '<div class="keys">'+symbols.map((symbol,i)=>'<button type="button" data-key="'+symbol+'" class="'+
+          (symbol==='='?'primary':i<4||i%4===3?'operator':'')+'" aria-label="'+
+          (symbol==='C'?t.clearAll:symbol==='⌫'?t.backspace:symbol)+'">'+symbol+'</button>').join('')+'</div></section>'+
+        '<p class="module-status" role="status" hidden></p><button type="button" data-module="tools" class="simulate">'+
+        icon('right')+t.moreTools+'</button>'
+      const input=find('.formula')
+      input.value=calcValue
+      if(calcError)notice(t.mathError)
+      input.addEventListener('input',()=>{calcValue=input.value;calcError=false;notice('')})
+      input.addEventListener('keydown',e=>{
+        if(!e.isComposing&&e.keyCode!==229&&(e.key==='Enter'||e.key==='=')){e.preventDefault();key('=')}
+      })
+    }
+    function key(symbol) {
+      const input=find('.formula')
+      let start=input.selectionStart,end=input.selectionEnd
+      calcError=false
+      if(symbol==='='){
+        const result=calculate(input.value)
+        if(result===null)calcError=true
+        else input.value=result
+      } else if(symbol==='C')input.value=''
+      else{
+        if(symbol==='⌫'&&start===end)start=Math.max(0,start-1)
+        if(symbol==='⌫'||input.value.length-(end-start)<160)input.setRangeText(symbol==='⌫'?'':symbol,start,end,'end')
+      }
+      calcValue=input.value
+      input.focus({preventScroll:true})
+      notice(calcError?t.mathError:'')
+    }
+    el.addEventListener('click',event=>{
+      const control=event.target.closest('button')
+      if(!control)return
+      if(control.dataset.key&&visible==='tools'){key(control.dataset.key);return}
+      const action=control.dataset.module
+      if(action==='reset'){resetChat();chat()}
+      else if(action==='send')void send()
+      else if(['models','tools','ssh'].includes(action))open(action)
+    })
+    return {
+      update(pane,workspace,compact){
+        const {locked,language,servers=[],pages=[]}=workspace
+        const next=compact||locked||!['ai','ssh','tools'].includes(pane)?'':pane
+        if((locked||!pages.includes('ai')) && (session||history.length||draft||inFlight))resetChat()
+        if(locked||!pages.includes('tools')){calcValue='';calcError=false}
+        if(next===visible&&lang===language&&(next!=='ssh'||stamp===JSON.stringify(servers)))return
+        if(visible==='ai'){cancel();epoch++}
+        visible=next
+        lang=language
+        el.hidden=!next
+        if(next==='ssh'){stamp=JSON.stringify(servers);ssh(servers)}
+        else if(next==='ai')chat()
+        else if(next==='tools')tools()
+        else el.replaceChildren()
+      },
+      refreshModel,
+      get editing(){return visible==='ai'&&(inFlight||!!draft)},
+    }
+  }
+  if(typeof window!=='undefined')window.StudioModules={layout,mount}
+  if(typeof module!=='undefined')module.exports={layout,calculate}
+})()

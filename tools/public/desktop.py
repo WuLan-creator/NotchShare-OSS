@@ -11,6 +11,7 @@ import io
 import os
 from pathlib import Path, PurePosixPath
 import plistlib
+import re
 import shutil
 import stat
 import struct
@@ -21,6 +22,19 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+def product_version(manifest):
+    # Historical releases had only an integer update sequence.
+    version=manifest.get("product_version",str(manifest["version"])+".0.0")
+    if not isinstance(version,str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}",version):
+        raise ValueError("invalid product version")
+    return version
+
+
+def deb_version(manifest):
+    # Epoch 1 ensures 1.1.0 upgrades installations of 108.0.0 and 109.0.0.
+    return ("1:" if "product_version" in manifest else "")+product_version(manifest)
+
+
 RUNTIME = '45.2.1'
 RUNTIME_SHA256 = {
     'win32':'7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727',
@@ -84,7 +98,7 @@ def provision(platform, base, assets):
     if platform=='darwin':
         shutil.copyfile(common/'mac-entry.cjs',base/'main.cjs')
         (base/'package.json').write_text(json.dumps({'name':'notchshare-desktop','main':'main.cjs',
-            'productName':'NotchShare','version':str(assets.version)+'.0.0'}),encoding='utf8')
+            'productName':'NotchShare','version':assets.product}),encoding='utf8')
     else:
         shutil.copyfile(common/'desktop.cjs',base/'desktop.cjs')
     kit=base/'distribution'
@@ -149,6 +163,10 @@ Type=Application
 Name=NotchShare
 Comment=Connect personal computers, files and website alerts
 Comment[zh_CN]=连接个人设备，收发文件，处理网站提醒
+Comment[zh_TW]=連線個人裝置，收發檔案，處理網站提醒
+Comment[ja]=端末を接続し、ファイルやサイトの通知を管理
+Keywords=UOS;NotchShare;Remote Desktop;SSH;Tailscale;Website management;
+Keywords[zh_CN]=UOS;联想开天;远程桌面;SSH;Tailscale;网站管理;灵动岛;
 Icon=io.notchshare.Desktop
 Exec=/usr/bin/notchshare-desktop %f
 TryExec=/usr/bin/notchshare-desktop
@@ -157,18 +175,22 @@ StartupNotify=true
 Categories=Network;Utility;
 MimeType=application/x-notchshare-connection;
 """.encode())
-        tar_file(tar,'usr/share/mime/packages/io.notchshare.Desktop.xml',b"""<?xml version="1.0" encoding="UTF-8"?>
+        tar_file(tar,'usr/share/mime/packages/io.notchshare.Desktop.xml',"""<?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-notchshare-connection"><comment>NotchShare website invitation</comment><glob pattern="*.notchshare"/></mime-type>
+  <mime-type type="application/x-notchshare-connection"><comment>NotchShare website invitation</comment>
+    <comment xml:lang="zh_CN">NotchShare 网站邀请</comment>
+    <comment xml:lang="zh_TW">NotchShare 網站邀請</comment>
+    <comment xml:lang="ja">NotchShare サイト招待</comment>
+    <glob pattern="*.notchshare"/></mime-type>
 </mime-info>
-""")
+""".encode())
         tar_file(tar,'usr/share/icons/hicolor/256x256/apps/io.notchshare.Desktop.png',make_icon(256))
         tar_file(tar,'usr/share/doc/notchshare-desktop/copyright',
             (ROOT/'LICENSE').read_bytes()+b'\n'+(ROOT/'ui/eisland/LICENSE').read_bytes())
     control=work/'control.tar.gz'
     with tarfile.open(control,'w:gz',format=tarfile.GNU_FORMAT) as tar:
         tar_file(tar,'control',f"""Package: notchshare-desktop
-Version: {assets.version}.0.0
+Version: {assets.debversion}
 Section: net
 Priority: optional
 Architecture: amd64
@@ -191,7 +213,7 @@ def windows(work,out,archive,assets):
     (work/'notchshare.ico').write_bytes(windows_icon())
     shutil.copyfile(ROOT/'ui/eisland/LICENSE',work/'LICENSE.txt')
     shutil.copyfile(HERE/'windows.nsi',work/'windows.nsi')
-    subprocess.run([assets.nsis,'/V2','/DVERSION='+str(assets.version),'windows.nsi'],cwd=work,check=True)
+    subprocess.run([assets.nsis,'/V2','/DVERSION='+assets.product,'windows.nsi'],cwd=work,check=True)
     shutil.copyfile(work/'NotchShareDesktop.exe',out)
 
 
@@ -225,7 +247,7 @@ def mac(work,out,archive,assets):
             if target.parent.parent==app:
                 if plist['CFBundleVersion']!=RUNTIME:raise ValueError('runtime does not match')
                 plist.update(CFBundleIdentifier='io.notchshare.desktop.public',CFBundleIconFile='NotchShare.icns',
-                    CFBundleShortVersionString=f'{assets.version}.0.0',
+                    CFBundleShortVersionString=assets.product,CFBundleVersion=assets.bundle,
                     NSLocalNetworkUsageDescription='Find and pair computers on your local network.',
                     CFBundleDocumentTypes=[{'CFBundleTypeName':'NotchShare website invitation',
                         'CFBundleTypeExtensions':['notchshare'],'CFBundleTypeRole':'Viewer','LSHandlerRank':'Alternate',
@@ -252,6 +274,15 @@ def mac(work,out,archive,assets):
     for name in ('LICENSE','LICENSES.chromium.html'):
         (resources/name).write_bytes(archive.read(name))
     (resources/'NotchShare.icns').write_bytes(mac_icon())
+    for locale,reason in {
+        'en':'Find and pair computers on your local network.',
+        'zh-Hans':'在局域网中发现电脑并进行配对。',
+        'zh-Hant':'在區域網路中尋找電腦並配對。',
+        'ja':'ローカルネットワーク上でコンピュータを検出してペアリングします。',
+    }.items():
+        folder=resources/(locale+'.lproj')
+        folder.mkdir(exist_ok=True)
+        (folder/'InfoPlist.strings').write_bytes(('"NSLocalNetworkUsageDescription" = "'+reason+'";\n').encode('utf-16'))
     provision('darwin',resources/'app',assets)
     if assets.signer:
         subprocess.run([assets.signer,'sign','--timestamp-url','none',str(app)],check=True)
@@ -298,6 +329,9 @@ if(manifest.channel!=='desktop')throw Error('wrong release channel');
     subprocess.run(['node','-e',verify,str(a.release/'manifest.json'),a.platform,RUNTIME],cwd=ROOT,check=True)
     manifest=json.loads(base64.b64decode(envelope['payload']))
     a.version=manifest['version']
+    a.product=product_version(manifest)
+    a.bundle=str(a.version) if 'product_version' in manifest else RUNTIME
+    a.debversion=deb_version(manifest)
     a.targets=manifest['targets']
     runtime=a.runtime/f'electron-v{RUNTIME}-{a.platform}-x64.zip'
     if sha(runtime)!=RUNTIME_SHA256[a.platform]:raise ValueError('wrong runtime')
