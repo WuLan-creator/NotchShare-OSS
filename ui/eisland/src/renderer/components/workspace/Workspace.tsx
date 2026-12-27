@@ -1,3 +1,4 @@
+import {reminders} from './reminder-data';
 import {Component,lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {errorText} from '@notchshare/candidate-text';
@@ -23,7 +24,12 @@ const Remote=lazy(()=>import('./Applications').then(m=>({default:m.Remote})));
 const sdk=window.notchCandidate;
 const fixed=['devices','transfer','clip'];
 const readyPages=new Set([...fixed,'todo','alerts','ai','site','ssh','tools']);
-const routes:Record<string,string>={updates:'updates',layout:'layout',pages:'layout',models:'models',site:'siteSettings',sites:'siteSettings',ssh:'sshSettings',help:'help',island:'island'};
+const routes:Record<string,string>={bell:'bell',todoSettings:'todoSettings',sharing:'sharing',updates:'updates',layout:'layout',pages:'layout',models:'models',site:'siteSettings',sites:'siteSettings',ssh:'sshSettings',help:'help',island:'island'};
+const pageSettings:Record<string,[string,string]>={
+  todo:['todoSettings','todoSettings'],alerts:['bell','alertSettings'],ssh:['sshSettings','monitorSettings'],
+  site:['siteSettings','siteSettings'],ai:['models','models'],devices:['sharing','deviceSettings'],
+  clip:['sharing','clipboardSettings'],transfer:['bell','transferSettings'],tools:['layout','toolSettings']
+};
 function Loading(){return <div className="wait" role="status">{t('loading')}</div>;}
 class Boundary extends Component<{children:ReactNode},{error:boolean}>{
   state={error:false};
@@ -193,11 +199,13 @@ function Workspace(){
   const requests=state.transfers.filter(v=>v.direction==='receive'&&v.state==='offered').length;
   const actions=!!state.pairs.length||!!state.pairCodeRequest;
   const remoteRequest=!!state.remote?.incoming.some(v=>v.state==='waiting')||!!state.remote?.host?.pending.length||!!state.remote?.credential;
+  const alertCount=reminders(state,preferences).total;
+  const jump=pageSettings[page];
   const needs=state.desktop?.todos.filter(v=>!v.done).length||0;
   const alerts=!!state.modules?.urgent||state.websiteManualTasks?.some(task=>task.attention);
   const nav=(key:string)=>{
     const chosen=section?section===key:page===key;
-    const count=key==='transfer'?requests:key==='todo'?needs:key==='alerts'?state.desktop?.prompts.length??0:0;
+    const count=key==='transfer'?requests:key==='todo'?needs:key==='alerts'?alertCount:0;
     return <button type="button" data-nav={key} key={key} className={'nav'+(chosen?' chosen':'')} aria-current={chosen?'page':undefined}
       onClick={()=>{if(section||key==='settings'){settings(key==='settings'?'general':key);}else go(key);}}>
       <Icon id={navigation[key]||key}/><span>{t(key)}</span>
@@ -226,8 +234,7 @@ function Workspace(){
           <Button kind={state.peers.length?'btn':'primary'} icon="devices" label={state.peers.length?'pairs':'firstPair'} onClick={()=>setOverlay('pairs')}/>
           {(state.peers.length>0||remoteRequest)&&<Button kind="primary" icon="remote" label="remote" onClick={()=>setOverlay('remote')}/>}
         </>}
-        {!section&&preferences.pages.includes(page)&&['todo','ssh','site','ai'].includes(page)&&
-          <Button icon="settings" label={page==='ai'?'models':page+'Settings'} onClick={()=>settings(page==='ai'?'models':page+'Settings')}/>}
+        {!section&&jump&&<Button data-page-settings={jump[0]} icon="settings" label={jump[1]} onClick={()=>settings(jump[0])}/>}
         {!mac&&<><span className="line"/><div className="windowButtons">
           <IconButton label="minimize" icon="minus" onClick={()=>void sdk.action('workspace_minimize')}/>
           <IconButton label="zoom" icon="fold" onClick={()=>void sdk.action('workspace_zoom')}/>

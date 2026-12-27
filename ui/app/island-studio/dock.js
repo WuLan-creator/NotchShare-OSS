@@ -35,8 +35,10 @@
       state=value
       view.dataset.dock=state.dock
       screenWidth(value.workWidth)
+      if(value.workHeight>0)view.style.setProperty('--ns-work-height',value.workHeight+'px')
       view.dataset.autoHide=String(state.autoHide)
       view.dataset.reduce=String(state.reduce)
+      view.dataset.economy=String(state.economy)
       sync()
     })
     // Arm the listener before asking the window for its initial placement.

@@ -19,7 +19,7 @@ test('the desktop and island share the same order and four default pages',()=>{
     const workspace=workspaceView(presentation(prefs,{},'en-US'),false)
     assert.deepEqual(workspace.pages,expected)
     assert.deepEqual(layout(workspace.pages).panes,expected.map(id=>id==='todo'?'tasks':id))
-    assert.equal(layout(workspace.pages).width,408+Math.max(0,n-4)*96)
+    assert.equal(layout(workspace.pages).width,408+Math.max(0,n-4)*44)
   }
   assert.deepEqual(layout(['__proto__','invalid','ai','ai','clip']).panes,['ai','clip'])
   assert.deepEqual(layout([]).panes,['tasks'])

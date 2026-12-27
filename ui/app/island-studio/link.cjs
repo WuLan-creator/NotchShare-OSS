@@ -17,7 +17,7 @@ function siteView(state) {
     id:source.id,name:source.name,canAct:source.canAct,
     diagnosticCount:source.diagnostics?.length || 0,
     availability:source.availability,
-    notices:source.notices.map(({id,kind,name,reason,count,at,mutedUntil,action_path,archived,silent,related,expiresAt})=>({id,kind,name,reason,count,at,mutedUntil,archived,silent,related,expiresAt,
+    notices:source.notices.map(({id,kind,name,reason,count,at,mutedUntil,action_path,acknowledged,archived,silent,related,expiresAt})=>({id,kind,name,reason,count,at,mutedUntil,acknowledged,archived,silent,related,expiresAt,
       hasAction:!!action_path})),
     tasks:source.tasks.map(task=>({
       id:task.id,revision:task.revision,kind:task.kind,title:task.title,body:task.body,
@@ -29,7 +29,7 @@ function siteView(state) {
   }))}
 }
 
-function createLive({open,allowed,qa,preferences,onMove}) {
+function createLive({open,allowed,qa,preview=false,preferences,onMove}) {
   let settings=preferences
   const profile = path.join(app.getPath(qa?'userData':'appData'),'notchshare-island-studio')
   fs.mkdirSync(profile,{recursive:true,mode:0o700})
@@ -67,7 +67,9 @@ function createLive({open,allowed,qa,preferences,onMove}) {
   const active = page => !!currentPages?.includes(page)
   const websites = () => active('alerts') || active('site')
   const siteSnapshot = () => siteLocked() || !websites() ? {locked:true,sources:[]} : siteView(siteState)
+  const local=require('./local-chat.cjs').createLocalChat({context:()=>snapshot?.workspace,discover:!qa||preview})
   const chat = createQuickChat({
+    local,
     models:()=>handler?.models,allowed:()=>active('ai') && siteAllowed(),
     emit:data=>win.webContents.send('studio:ai-text',data)
   })
@@ -88,7 +90,7 @@ function createLive({open,allowed,qa,preferences,onMove}) {
         protected:history.persistent,error:handler.clip.historyError?'clipboard_history_storage':handler.clip.state.error||'',
         count:handler.clip.state.enabled?handler.clip.state.peers?.length||0:0},
       sites:hasSites ? (siteState?.readOnly || sites.snapshot(state,handler.isMuted)) : {total:0,online:false,alerts:[]},
-      publicStatus:hasSites && workspace.pages.includes('site')?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
+      publicStatus:hasSites?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
       siteV2:hasSites ? siteView(siteState) : {locked:true,sources:[]},siteNotices:hasSites && allowed('siteNotices'),
       fileNotices:allowed('fileNotices'),todoNotices:allowed('todoNotices')}
     const key=JSON.stringify(next)
@@ -102,7 +104,11 @@ function createLive({open,allowed,qa,preferences,onMove}) {
   }
   async function invoke(action,a,b) {
     if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
-    if(action==='ai-profile')return chat.profile()
+    if(action==='ai-profile'){
+      if(!active('ai')||!siteAllowed())throw Error('chat_locked')
+      if(!handler?.models?.status()?.selected)await local.prepare()
+      return chat.profile()
+    }
     if(action==='ai-send')return chat.send(a,b)
     if(action==='ai-cancel')return chat.cancel()
     if(action==='ai-clear')return chat.clear()
@@ -137,8 +143,8 @@ function createLive({open,allowed,qa,preferences,onMove}) {
       throw Error('invalid_request')
     }
     if (action==='desktop') {
-      if(['layout','models','site','ssh'].includes(a)) {
-        if(a!=='layout' && !active(a==='models'?'ai':a))throw Error('invalid_request')
+      if(['layout','models','site','ssh','bell','todoSettings','sharing'].includes(a)) {
+        if(!['layout','sharing','bell'].includes(a) && !active(a==='models'?'ai':a==='todoSettings'?'todo':a))throw Error('invalid_request')
         open({page:'settings',view:a,activate:true})
         return true
       }
@@ -218,12 +224,17 @@ function createLive({open,allowed,qa,preferences,onMove}) {
       win.on('hide',()=>chat.clear())
       win.once('closed',()=>{chat.clear();enabled=false;ipcMain.removeHandler('studio:request')})
     },
-    async start(){ hosted=createWindow({profile,qa,live:api,preferences:settings,onMove}); await hosted.ready },
-    peek(){
+    async start(){ hosted=createWindow({profile,qa:qa&&!preview,live:api,preferences:settings,onMove}); await hosted.ready },
+    get canOpenChat(){return !!hosted && !siteLocked()},
+    peek(mode,state){
+      if(mode==='ai'){
+        if(!api.canOpenChat||!active('ai'))return
+        if(state)push(state) // publish newly enabled pages before the focus command
+      }
       if (hosted?.win.isDestroyed()) {
         previous=undefined
-        void api.start().catch(()=>console.warn('studio_reopen_failed'))
-      } else hosted?.peek()
+        void api.start().then(()=>hosted?.peek(mode)).catch(()=>console.warn('studio_reopen_failed'))
+      } else hosted?.peek(mode)
     },
     close(){ chat.clear();clearImmediate(pending);hosted?.close() }
   }

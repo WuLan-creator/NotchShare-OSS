@@ -35,7 +35,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   const ses = live ? session.fromPath(path.join(profile,'linked')) : qa ? session.fromPartition('studio-qa') : session.defaultSession;
   const assets = new Set([
     'index.html','style.css','dock.css','dock.js','dock-model.mjs','tasks.js','locale.js',
-    'art.js','cat.js','cat.css','live-ui.js','clip-view.css','clip-view.js','modules.js','studio.js'
+    'glass.css','cat.js','surface.css','live-ui.js','clip-view.css','clip-view.js','modules.js','studio.js'
   ].map(name => pathToFileURL(path.join(dir, name)).href));
   ses.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !assets.has(details.url) }));
   ses.on('will-download', event => event.preventDefault());
@@ -85,7 +85,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   let prefs=geometry.preferences(preferences??readAnchor(locationFile));
   let data=geometry.telemetry(),sent='',dockReady=false;
   let waitingForCompact=startCompact, pendingCollapse=false, pendingPeek=false;
-  let size,drag,displayId,workWidth,painted=false,shown=false;
+  let size,drag,displayId,workWidth,workHeight,painted=false,shown=false;
   const alive=()=>!win.isDestroyed()&&!wc.isDestroyed();
   const send=event=>{ if(alive()) wc.send(event); };
   function reveal(){
@@ -114,7 +114,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
     }
     if(!size)return;
     const area=display().workArea;
-    if(workWidth!==area.width){workWidth=area.width;publish();}
+    if(workWidth!==area.width||workHeight!==area.height){workWidth=area.width;workHeight=area.height;publish();}
     const rect=geometry.frame(area,prefs,size);
     win.setBounds(rect,false);
     // Limit hit-testing even when a window manager enforces larger bounds.
@@ -123,8 +123,8 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   }
   function publish(){
     if(!dockReady||!alive())return;
-    const {dock,hover,autoHide,reduce}=prefs;
-    const next={dock,hover,autoHide,reduce,workWidth,locale:data.locale,
+    const {dock,hover,autoHide,reduce,economy}=prefs;
+    const next={dock,hover,autoHide,reduce,economy,workWidth,workHeight,locale:data.locale,
       delay:!geometry.side(dock)&&dock!=='off'?data.delay:null,
       servers:geometry.side(dock)?data.servers:[]};
     const key=JSON.stringify(next);
@@ -164,16 +164,21 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
       configure(saved??{...prefs,...patch});
     }catch{console.warn('studio_position_write_failed');}
   }
-  function peek(){
+  function peek(mode){
     if(!alive())return;
     if(prefs.dock==='off')savePosition({dock:'top',placement:null});
     if(prefs.dock==='off')return;
-    if(!dockReady){pendingPeek=true;return;}
+    if(!dockReady){pendingPeek=mode==='ai'?'ai':true;return;}
     waitingForCompact=false;
     if(prefs.monitor==='current')displayId=undefined;
     place();
     if(!qa)win.moveTop();
-    send('studio:peek');
+    if(mode==='ai'&&!qa){
+      win.show();
+      win.focus();
+      wc.focus();
+    }
+    wc.send('studio:peek',mode==='ai'?'ai':undefined);
   }
   if(!live)app.on('second-instance',peek);
 
@@ -221,7 +226,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
       sent='';
       publish();
       if(pendingCollapse){pendingCollapse=false;send('studio:collapse');}
-      if(pendingPeek){pendingPeek=false;peek();}
+      if(pendingPeek){const mode=pendingPeek;pendingPeek=false;peek(mode);}
     }else if (action === 'resize') {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
       width = clamp(Math.ceil(width), 64, 900);
@@ -230,6 +235,8 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
       size = { width, height };
       if(geometry.compact(size))waitingForCompact=false;
       place();
+    } else if(action==='toggle-pin'&&!drag&&prefs.dock!=='off'){
+      savePosition({dock:prefs.dock==='top'?'floating':'top',placement:null});
     } else if (action === 'start') begin();
     else if (action === 'end') end(true);
     else if (action === 'quit' && !live) app.quit();
@@ -251,7 +258,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   return {
     win,peek,configure,telemetry,ready:win.loadFile(page),
     // Do not install an unattended update while the island is in use.
-    get busy(){return alive()&&prefs.dock!=='off'&&(!!drag||!!size&&!geometry.compact(size));},
+    get busy(){return alive()&&prefs.dock!=='off'&&(!!drag||!!size&&!geometry.compact(size)&&size.height!==124);},
     close(){ if(!win.isDestroyed()) win.destroy(); }
   };
 }

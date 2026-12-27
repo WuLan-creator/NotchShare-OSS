@@ -1,7 +1,6 @@
 'use strict'
 ;(() => {
   const host = window.studio
-  const lite = host?.lite || (!host && /linux/i.test(navigator.platform))
   const t = {...window.StudioLocale['zh-CN']}
   let layout=window.StudioModules.layout(), workspace={pages:[],language:t.language}
   let hoverEnabled=true
@@ -31,6 +30,7 @@
     upload:'M12 15V3m-5 5 5-5 5 5M4 16v3q0 2 2 2h12q2 0 2-2v-3',
     local:'M12 3 4 6v5q0 6 8 10 8-4 8-10V6ZM8 11l3 3 5-5',
     bar:'M5 9h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6',
+    pin:'M9 4h9l-2 2v5l3 3v1H6v-1l3-3V6L7 4h2M12.5 15v6',
     screen:'M3 5h18v12H3zM9 21h6m-3-4v4',
     mark:'M4 17V7q0-3 2-1l12 12q2 2 2-1V7M4 14l4-4m8 4 4-4'
   }
@@ -38,6 +38,7 @@
     return '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name==='site'?'web':name]+'"/></svg>'
   }
   function btn(action, text, symbol='', css='', label=text) {
+    if(['primary','secondary'].includes(css))css+=' capsule-btn'
     return '<button type="button" data-act="'+action+'" class="'+css+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
       (symbol ? icon(symbol) : '')+esc(text)+'</button>'
   }
@@ -52,13 +53,22 @@
   function remember(key,value) { try { storage?.setItem(pref+key,value) } catch { warn(t.temporary) } }
   const dark = window.matchMedia('(prefers-color-scheme: dark)')
   let preference = ['night','dawn'].includes(read('theme')) ? read('theme') : 'auto'
-  const resolveTheme = () => preference==='auto' ? dark.matches?'night':'dawn' : preference
+  const resolveTheme = () => preference==='auto' ?
+    workspace.theme==='light'?'dawn':workspace.theme==='night'?'night':dark.matches?'night':'dawn' : preference
   let theme=resolveTheme()
-  const scene=name=>lite?'':window.StudioArt.scene(name)
   let pane = 'tasks', mode = 'tabQuick', preset = 'none', history = false, compact = false
   let site = '', siteWake = 0, offer = '', upload = '', target = '', demoDue = false
   let timer, hide, hover, isComposing = false, dragging = null, lastSize = '', over = false
   let previousDue = new Set(), blockHover = false
+  let peek=null, reading=null, liftTimer, stowTimer, stowed=false, dock='top', autoHide=true
+  let lastSensors=new Set()
+  const sensors=()=>workspace.locked?[]:workspace.sensors||[]
+  const sensorId=row=>JSON.stringify([row.metric,row.name,row.index])
+  const sensorTitle=row=>row.metric==='latency'?t.highLatency:
+    [row.metric==='cpu'?'CPU':t[row.metric],t.resourceHigh].join(' ')
+  const sensorText=row=>[row.metric==='latency'?row.name||t.deviceNumber.replace('{n}',row.index):
+    [t.monitorName.replace('{n}',row.index),row.name].filter(Boolean).join(' · '),row.value+(row.metric==='latency'?' ms':'%')].filter(Boolean).join(' · ')
+  const dueRows=()=>workspace.todoNotices===false||workspace.locked?[]:tasks.due()
   const eventKey = item => item.id+'@'+item.nextPrompt
   const midnight = ms => { const d=new Date(ms); return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime() }
   const tomorrow = () => { const d=new Date(); d.setDate(d.getDate()+1); return d.setHours(9,0,0,0) }
@@ -160,24 +170,32 @@
     tasks.add(t.sample3)
     remember('seeded','1')
   }
+  function tabs(){
+    return '<span class="dock-lens" aria-hidden="true"></span>'+layout.panes.map(p=>btn(p,t[p],p,'tab-btn',t[p+'Title']||t[p])).join('')
+  }
   function panel(name) {
     const grip = host ? t.grip : t.collapse
-    return '<section class="island '+name+'" aria-label="'+t[name]+'">'+
-      '<button class="strip" aria-label="'+(host?t.show:t.expand)+'" hidden><b></b><i hidden></i></button>'+
-      '<div class="shell"><div class="art">'+scene(name)+'</div>'+
-      '<header class="hero"><button class="grip" aria-label="'+grip+'" title="'+grip+'"></button>'+
-      '<h1></h1><p></p><div class="opts">'+(host ? btn('theme','','dawn','',t.change) : '')+
-      btn('small','','up','',t.collapse)+(host?.live ? btn('live-desktop','','screen','',t.desk) : host ? btn('quit','','close','',t.quit) : '')+'</div>'+
-      (host?'<div class="palette" hidden>'+btn('auto',t.themeAuto,'screen')+btn('night',t.night,'night')+btn('dawn',t.dawn,'dawn')+'</div>':'')+'</header>'+
-      '<div class="pane">'+
-      '<div class="todo"><div class="quick">'+icon('add')+
+    return '<section class="island '+name+(name==='dawn'?' light':'')+'" aria-label="'+t[name]+'">'+
+      '<button class="strip pill-view" aria-label="'+(host?t.show:t.expand)+'" hidden><b></b>'+
+      '<canvas id="pillCatCanvas" aria-hidden="true"></canvas><span class="pill-info"></span>'+
+      '<span class="signal" aria-hidden="true"><em></em><em></em><em></em></span><i hidden></i></button>'+
+      '<button class="peek-body" hidden><span class="peek-title"></span><strong role="status"></strong><span class="pull-bar"></span></button>'+
+      '<canvas id="catSpriteCanvas" aria-hidden="true"></canvas><button type="button" class="cat-hit" id="catHit" aria-label="🐈"></button>'+
+      '<span class="cat-bubble" id="catBubble"></span>'+
+      '<div class="shell shell-body"><button class="grip grabber-wrap" aria-label="'+grip+'"><span class="grabber"></span><span class="grab-tip">'+grip+'</span></button>'+
+      '<div class="opts win-ctrls">'+(host ? btn('theme','','dawn','wbtn',t.change) : '')+
+      (host?btn('pin','','pin','wbtn',t.pinTop):'')+btn('small','','up','wbtn',t.collapse)+(host?.live ? btn('live-desktop','','screen','wbtn is-on',t.desk) : host ? btn('quit','','close','wbtn',t.quit) : '')+'</div>'+
+      (host?'<div class="palette platter" hidden>'+btn('auto',t.themeAuto,'screen')+btn('night',t.night,'night')+btn('dawn',t.dawn,'dawn')+'</div>':'')+
+      '<header class="hero hdr"><h1></h1><p></p></header>'+
+      '<div class="pane pages"><section class="todo page active"><div class="top-shelf"><div class="quick composer">'+icon('add')+
       '<input class="text" maxlength="2000" autocomplete="off" aria-label="'+t.quick+'" placeholder="'+t.quick+'">'+
-      btn('save','','arrow','primary',t.save+' · '+t.send)+'</div>'+
-      '<div class="times">'+['none','min1','min10','tomorrow','custom'].map(p=>btn(p,t[p],p==='custom'?'date':'')).join('')+
-      '</div><label class="datebar" hidden>'+t.choose+'<input aria-label="'+t.choose+'" type="datetime-local"></label>'+
-      '<div class="notice msg" aria-live="polite" hidden></div><div class="meta"></div>'+
-      '<div class="items" aria-label="'+t.list+'"></div></div><div class="events" hidden></div><div class="clip-pocket" hidden></div><div class="utility" hidden></div><div class="warning msg" role="alert" hidden></div></div>'+
-      '<nav class="nav">'+layout.panes.map(p=>btn(p,t[p],p)).join('')+'</nav></div></section>'
+      btn('save','','arrow','enter-btn',t.save+' · '+t.send)+'</div>'+
+      '<div class="times seg"></div><label class="datebar" hidden>'+t.choose+'<input aria-label="'+t.choose+'" type="datetime-local"></label>'+
+      '<div class="notice msg alert-banner" aria-live="polite" hidden></div><div class="meta sec-bar"></div></div>'+
+      '<div class="items list-scroll" aria-label="'+t.list+'"></div><div class="bottom-shelf"></div></section>'+
+      '<div class="events page" hidden></div><div class="clip-pocket page" hidden></div><div class="utility page" hidden></div>'+
+      '<div class="warning msg" role="alert" hidden></div></div>'+
+      '<nav class="nav tab-dock">'+tabs()+'</nav></div></section>'
   }
   document.body.className = host ? 'live' : 'review'
   const modes = {tabQuick:'tasks',taskDue:'time',web:'web',fileDemo:'files',bar:'bar'}
@@ -189,7 +207,7 @@
     '</div><div class="modes" aria-label="'+t.select+'">'+Object.keys(modes).map(n=>btn(n,t[n],modes[n])).join('')+
     '</div><footer class="foot"><span>'+t.hint+'</span><span>'+t.hint2+'</span></footer>'
   const views = all(root,'.island')
-  const cats = lite ? [] : views.map(view=>window.StudioCat.mount(view))
+  const cats = views.map(view=>window.StudioCat.mount(view))
   const palette=find(root,'.palette')
   const linked=host?.live ? window.createLinkedUI({bridge:host.live,t,btn,esc,card,icon,change:refreshLive}) : null
   // Share the same enabled, ordered page list with Settings. Avoid recreating active
@@ -201,21 +219,33 @@
     const updated=window.StudioModules.layout(next.pages)
     const pagesChanged=layout.panes.join()!==updated.panes.join()
     const first=!workspace.pages.length
-    const timingChanged=next.todoPreset!==workspace.todoPreset
+    const timingChanged=next.todoPreset!==workspace.todoPreset || JSON.stringify(next.todoOptions)!==JSON.stringify(workspace.todoOptions)
     workspace=next
+    if(languageChanged)Object.assign(t,window.StudioLocale[next.language])
+    for(const view of views)view.dataset.quiet=String(!!workspace.quiet)
+    if(host && theme!==resolveTheme()){
+      theme=resolveTheme()
+      views[0].classList.toggle('dawn',theme==='dawn')
+      views[0].classList.toggle('light',theme==='dawn')
+      views[0].classList.toggle('night',theme==='night')
+    }
     // Changing preferences must never retime a task while the user is editing it.
-    if(timingChanged&&!inputs.some(input=>input.value)&&preset!=='custom')showPreset(next.todoPreset||'none')
+    if(timingChanged||languageChanged||first){
+      const editing=inputs.some(input=>input.value)||dates.some(input=>input.value)
+      if(!editing) preset=next.todoPreset||'none'
+      renderTimes(editing)
+    }
     if(!languageChanged&&!pagesChanged)return
     layout=updated
     if(first || compact || !enabled(pane)){pane=layout.panes[0];history=false}
     if(languageChanged){
-      Object.assign(t,window.StudioLocale[next.language])
+      showPin()
       document.documentElement.lang=t.language
       document.title=t.appTitle
     }
     for(const view of views) {
       view.style.setProperty('--island-width',layout.width+'px')
-      find(view,'.nav').innerHTML=layout.panes.map(p=>btn(p,t[p],p)).join('')
+      find(view,'.nav').innerHTML=tabs()
       if(!languageChanged)continue
       clippings.get(view).language(t.clipWords)
       view.setAttribute('aria-label',t[theme])
@@ -235,7 +265,7 @@
       find(view,'.items').setAttribute('aria-label',t.list)
       find(view,'.datebar').firstChild.nodeValue=t.choose
       describe('.datebar input',t.choose)
-      for(const el of all(view,'.times button,.palette button')) {
+      for(const el of all(view,'.palette button')) {
         const key=el.dataset.act
         const label=key==='auto'?t.themeAuto:t[key]
         if(el.lastChild?.nodeType===Node.TEXT_NODE)el.lastChild.nodeValue=label
@@ -246,17 +276,45 @@
   }
   function refreshLive(focus) {
     syncWorkspace()
+    const readings=sensors()
+    const added=readings.find(row=>!lastSensors.has(sensorId(row)))
+    if(!workspace.locked)lastSensors=new Set(readings.map(sensorId))
+    if(workspace.locked){
+      reading=null
+      if(!compact||peek)shrink(true)
+      return
+    }
+    if(peek&&!currentPeek(peek))shrink(true)
+    if(focus==='alerts'&&linked?.newIncident && !workspace.quiet){
+      const item=linked.newIncident
+      if(preview({type:'site',target:enabled('alerts')?'alerts':'site',item,title:t.web,text:[item.name,item.detail].filter(Boolean).join(' · ')}))return
+    }
+    if(added && focus!=='interaction' && focus!=='files' && preview({
+      type:'sensor',target:'alerts',id:sensorId(added),title:sensorTitle(added),text:sensorText(added)}))return
+    const shown=peek||reading
+    if(shown?.type==='sensor'){
+      const active=readings.find(row=>sensorId(row)===shown.id)
+      if(active){
+        shown.title=sensorTitle(active)
+        shown.text=sensorText(active)
+        if(peek)for(const view of views){
+          find(view,'.peek-title').textContent=shown.title
+          find(view,'.peek-body strong').textContent=shown.text
+        }
+      }
+    }
+    // Background site refreshes and recoveries do not expand the whole island.
+    if(focus==='alerts')focus=null
     const interaction=focus==='interaction'
     const typing=document.activeElement?.matches('input,textarea,[contenteditable]')
-    const target=interaction||focus==='alerts'?
-      (enabled('site')&&(interaction||!enabled('alerts'))?'site':'alerts'):focus
+    const target=interaction?(enabled('site')?'site':'alerts'):focus
     if (enabled(target) && (compact || (interaction && !typing && !linked?.editingSite && !utilityEditing())) && !dragging && !isComposing) {
       pane=target
       shrink(false)
       maybeHide(interaction?30000:8500)
     } else {
       paint()
-      if (!over && (pane==='alerts'||pane==='site') && (focus==='alerts' || !hide)) maybeHide(8500)
+      if (!over && (pane==='alerts'||pane==='site') && !hide) maybeHide(8500)
     }
   }
   function applyTheme(){
@@ -265,7 +323,7 @@
     const view=views[0]
     for(const name of ['night','dawn']) view.classList.toggle(name,theme===name)
     view.setAttribute('aria-label',t[theme])
-    find(view,'.art').innerHTML=scene(theme)
+    view.classList.toggle('light',theme==='dawn')
     paint()
   }
   dark.addEventListener('change',()=>{if(preference==='auto') applyTheme()})
@@ -281,7 +339,7 @@
   const utilityEditing=()=>utilities.get(views[0])?.editing
   function resize() {
     if (!host) return
-    const size = compact ? [132,12] : [layout.width,views[0].offsetHeight]
+    const size = peek ? [408,124] : compact ? stowed ? [132,12] : [266,38] : [layout.width,582]
     if (String(size) !== lastSize) { lastSize = String(size); host.resize(...size) }
   }
   function warn(message='') {
@@ -291,10 +349,32 @@
     }
     resize()
   }
+  function minutes(id){return /^min[1-9]\d{0,4}$/.test(id)?Number(id.slice(3)):0}
+  function renderTimes(editing=false){
+    const ids=workspace.todoOptions?.filter(item=>item.enabled).map(item=>item.id)||['none','min1','min10','tomorrow','custom']
+    if(!ids.includes(preset)){
+      if(editing)ids.push(preset)
+      else preset=ids[0]
+    }
+    for(const group of all(root,'.times')){
+      group.innerHTML='<span class="seg-thumb" aria-hidden="true"></span>'+ids.map(id=>
+        btn(id,t[id]||t.minutesAfter.replace('{n}',String(minutes(id))))).join('')
+    }
+    showPreset(preset)
+  }
+  function alignTime(){
+    for(const group of all(root,'.times')){
+      const current=find(group,'.on'),thumb=find(group,'.seg-thumb')
+      if(!current||!current.offsetWidth)continue
+      thumb.style.width=current.offsetWidth+'px'
+      thumb.style.transform='translate('+current.offsetLeft+'px,'+(current.offsetTop-2.5)+'px)'
+    }
+  }
   function showPreset(id) {
     preset = id
     for (const el of all(root,'.times button')) mark(el,el.dataset.act === id)
     for (const el of all(root,'.datebar')) el.hidden = id !== 'custom'
+    alignTime()
     resize()
   }
   async function save(view) {
@@ -302,7 +382,7 @@
     if (isComposing) return
     if (!input.value.trim()) { warn(t.blank); input.focus(); return }
     const now = Date.now()
-    const dueAt = {none:0,min1:now+60000,min10:now+600000,tomorrow:tomorrow(),
+    const dueAt = minutes(preset)?now+minutes(preset)*60000:{none:0,tomorrow:tomorrow(),
       custom:new Date(dates[0].value).getTime()}[preset]
     if (preset !== 'none' && !(dueAt > now)) { warn(t.invalid); return }
     const draft=input.value, selected=preset, date=dates[0].value
@@ -311,7 +391,9 @@
     if (input.value!==draft || preset!==selected || dates[0].value!==date) return
     for (const el of [...inputs,...dates]) el.value = ''
     history = false
-    showPreset(workspace.todoPreset||'none')
+    preset=workspace.todoPreset||'none'
+    renderTimes()
+    for(const cat of cats)cat.action('celebrate')
     paint()
     for (const slot of views) all(slot,'.entry').find(el=>el.dataset.id===task.id)?.scrollIntoView({block:'nearest'})
     if (!compact && pane==='tasks' && (!shared || document.hasFocus())) input.focus({preventScroll:true})
@@ -320,15 +402,16 @@
     const {text,id,done,dueAt,nextPrompt} = item
     const overdue = shared ? item.alert : dueAt && nextPrompt <= Date.now()
     const label = nextPrompt>dueAt ? t.snoozed+' '+format(nextPrompt)+' · '+t.deadline+' '+format(dueAt) : format(dueAt)
-    return '<div data-id="'+esc(id)+'" class="entry'+(done?' done':'')+'">'+
+    return '<div data-id="'+esc(id)+'" class="entry row'+(done?' done':'')+'">'+
       btn(done?'undo':'finish','',done?'done':'',done?'':'check',(done?t.undo:t.finish)+' '+text)+
-      '<span title="'+esc(text)+'">'+esc(text)+'</span>'+
-      (!done ? '<time title="'+esc(label)+'" class="'+(overdue?'late':'')+'">'+(overdue?t.overdue+' ':'')+format(nextPrompt||dueAt)+'</time>' : '')+
+      '<div class="r-body"><span class="r-title" title="'+esc(text)+'">'+esc(text)+'</span>'+
+      (!done&&dueAt?'<time title="'+esc(label)+'" class="r-sub due-tag'+(overdue?' late':'')+'">'+
+        (overdue?t.overdue+' ':'')+format(nextPrompt||dueAt)+'</time>':'')+'</div>'+
       (shared ? btn('copy-task',t.copyFull,'','task-copy') : '')+
       (done ? btn('remove','','close','',t.remove) : '')+'</div>'
   }
   function card(symbol,title,name,detail,actions,id='',demo=false) {
-    return '<section class="card" data-id="'+esc(id)+'"><div class="card-title">'+icon(symbol)+esc(title)+
+    return '<section class="card platter" data-id="'+esc(id)+'"><div class="card-title">'+icon(symbol)+esc(title)+
       (demo?'<small>'+t.demo+'</small>':'')+'</div><h3>'+esc(name)+'</h3><p>'+esc(detail)+'</p><div class="actions">'+actions+'</div></section>'
   }
   const primary = id => btn(id,t[id],'','primary')
@@ -336,7 +419,11 @@
   function alertView(due,events) {
     const dueCard = item => card('time',t.taskDue,item.text,t.deadline+' '+format(item.dueAt),
       primary('finish')+secondary('later')+(shared ? btn('copy-task',t.copyFull,'','secondary') : ''),item.id)
-    if(linked) return linked.siteCards(events,due.map(dueCard).join(''))
+    if(linked){
+      const resources=sensors().map(row=>card(row.metric==='latency'?'screen':'ssh',
+        sensorTitle(row),sensorText(row),'','',sensorId(row))).join('')
+      return linked.siteCards(events,due.map(dueCard).join('')+resources)
+    }
     const simulated = demoDue ? card('time',t.taskDue,t.dueDemo,t.demoDeadline,
       primary('finish')+btn('later',t.previewLater,'','secondary'),'example',true) : ''
     const web = site ? card('web',site==='down'?t.web:t.website,t.website,
@@ -357,12 +444,22 @@
   }
   function paint() {
     if (compact || !['alerts','site'].includes(pane)) linked?.hideSite()
-    const due = tasks.due(), rows = tasks.list(), active = rows.filter(x => !x.done)
+    const due = dueRows(), rows = tasks.list(), active = rows.filter(x => !x.done)
     const done = rows.length-active.length
-    const siteCount=canShowSites()?(linked?linked.count():Number(demoDue)+Number(site==='down')):0
-    const pending = ((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount
+    const siteCount=canShowSites()&&workspace.siteNotices!==false?(linked?linked.count():Number(demoDue)+Number(site==='down')):0
+    const resources=enabled('alerts')?sensors():[]
+    const pending=((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount+resources.length
+    const needsSummary=[due.length||demoDue,siteCount,resources.length].filter(Boolean).length>1||resources.length>1
     const incoming=enabled('files')?(linked?linked.offers():Number(offer==='offered')):0
-    previousDue = new Set(due.map(eventKey))
+    // Task IPC and workspace telemetry arrive independently on cold start.
+    // A repaint at the deadline can beat the timer. Consume the edge once,
+    // after notification preferences are known and before preview re-enters paint.
+    if(!linked||linked.ready){
+      const first=due.find(item=>!previousDue.has(eventKey(item)))
+      previousDue=new Set(due.map(eventKey))
+      if(first && linked?.allowTodo!==false && preview({type:'todo',id:first.id,key:eventKey(first),
+        target:enabled('alerts')?'alerts':'tasks',title:t.dueShort,text:first.text}))return
+    }
     const stamp = new Intl.DateTimeFormat(t.language,{month:'long',day:'numeric'}).format(new Date())+
       '  ·  '+new Intl.DateTimeFormat(t.language,{weekday:'short'}).format(new Date())
     if (history && !done) history=false
@@ -373,7 +470,9 @@
       find(view,'.hero p').textContent = pane==='tasks'?stamp+(host&&!host.release?'  ·  '+t.start:''):
         pane==='clip'?t.clipHint:pane==='alerts'?pending+' '+(pending===1?t.oneAlert:t.pending):
         pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:t[pane+'Hint']
-      find(view,'.strip i').hidden = !pending && !incoming
+      find(view,'.strip>i').hidden = !pending && !incoming
+      find(view,'.pill-info').innerHTML=esc(incoming?t.files+' '+incoming:t.alerts+' '+pending)+' <span>· '+esc(t.tasks)+' '+active.length+'</span>'
+      find(view,'.composer').classList.toggle('ready',!!find(view,'.text').value.trim())
       find(view,'.todo').hidden = pane!=='tasks'
       const hasEvents=!compact && ['alerts','files','site'].includes(pane)
       find(view,'.events').hidden=!hasEvents
@@ -384,14 +483,14 @@
         const message = find(view,'.notice')
         message.hidden = !pending && !incoming
         message.innerHTML = incoming ? icon('files')+t.fileDemo+' · '+incoming+btn('files',t.files,'right') :
-          pending ? icon('alerts')+esc(due.length||demoDue?t.taskDue:linked?.siteHeadline || t.web)+' · '+
+          pending ? icon('alerts')+esc(needsSummary?t.inbox:due.length||demoDue?t.taskDue:siteCount?linked?.siteHeadline || t.web:sensorTitle(resources[0]))+' · '+
             pending+' '+(pending===1?t.oneAlert:t.pending)+(enabled('alerts')?btn('alerts',t.tryAlert,'right'):
               siteCount?btn('site',t.site,'right'):'') : ''
         find(view,'.meta').innerHTML = '<span>'+(history?t.finished:t.active)+' · '+visible.length+'</span>'+
           (history ? btn('history',t.active,'right','',t.showTasks) : done ? btn('history',t.finished+' '+done,'right','',t.showDone) : '')
         find(view,'.items').innerHTML = (shared?.failed ?
           '<div class="msg" role="alert">'+t.todoUnavailable+btn('retry-todos',t.retry)+'</div>' : '')+
-          (visible.map(entry).join('') || (shared?.failed ? '' :
+          (visible.length?'<div class="platter">'+visible.map(entry).join('')+'</div>': (shared?.failed ? '' :
             '<div class="empty">'+icon('tasks')+(shared?.loading?t.todoLoading:done?t.doneHint:t.ready)+'</div>'))
       } else if (hasEvents) {
         const events=find(view,'.events')
@@ -403,6 +502,12 @@
           events.dataset.pane=pane
         }
       }
+      for(const section of all(view,'.page'))section.classList.toggle('active',!section.hidden)
+      view.dataset.page=pane
+      view.style.setProperty('--tab-count',layout.panes.length)
+      const lens=find(view,'.dock-lens')
+      if(!lens.dataset.bouncing)lens.style.transform='translateX('+Math.max(0,layout.panes.indexOf(pane))*100+'%)'
+      if(pane==='tasks'&&!compact)alignTime()
       const switching = find(view,'[data-act=theme]')
       if (switching) {
         switching.innerHTML=icon(theme)
@@ -412,10 +517,11 @@
       }
       for (const el of all(view,'.nav button')) {
         mark(el,el.dataset.act===pane)
+        el.classList.toggle('active',el.dataset.act===pane)
         const n = el.dataset.act==='alerts'?pending:el.dataset.act==='files'?incoming:
           el.dataset.act==='site'&&!enabled('alerts')?siteCount:0
         el.querySelector('b')?.remove()
-        if (n) el.insertAdjacentHTML('beforeend','<b>'+(n>99?'99+':n)+'</b>')
+        if (n) el.insertAdjacentHTML('beforeend','<b class="tab-badge">'+(n>99?'99+':n)+'</b>')
       }
     }
     for (const el of all(root,'.modes button')) mark(el,el.dataset.act===mode)
@@ -423,7 +529,75 @@
     warn()
     schedule()
   }
+  function currentPeek(item){
+    if(workspace.locked||workspace.quiet||!enabled(item.target))return false
+    if(item.type==='todo')return dueRows().some(task=>eventKey(task)===item.key)
+    if(item.type==='site')return workspace.siteNotices!==false && linked?.activeIncident(item.item)
+    return sensors().some(row=>sensorId(row)===item.id)
+  }
+  function frame(){
+    for(const view of views){
+      view.classList.toggle('small',compact&&!peek)
+      view.classList.toggle('collapsed',compact&&!peek)
+      view.classList.toggle('stowed',stowed&&compact&&!peek)
+      view.classList.toggle('peek',!!peek)
+      view.classList.toggle('lifting',!!liftTimer)
+      find(view,'.shell').hidden=compact
+      find(view,'.strip').hidden=!compact||!!peek
+      const bubble=find(view,'.peek-body')
+      bubble.hidden=!peek
+      find(bubble,'.peek-title').textContent=peek?.title||''
+      find(bubble,'strong').textContent=peek?.text||''
+      if(!host)find(view.parentNode,':scope > p').hidden=!compact
+    }
+    resize()
+  }
+  function settle(){
+    clearTimeout(stowTimer)
+    if(compact&&!peek&&host&&dock==='top'&&autoHide&&!over&&!dragging)
+      stowTimer=setTimeout(()=>{if(compact&&!peek&&!over&&!dragging){stowed=true;frame()}},2600)
+  }
+  function preview(item){
+    if(!host||!compact||dragging||!currentPeek(item))return false
+    clearTimeout(hide);clearTimeout(hover);clearTimeout(stowTimer);clearTimeout(liftTimer)
+    liftTimer=null
+    peek=item;reading=null
+    frame();paint()
+    return true
+  }
+  function readPeek(){
+    const event=peek
+    if(!event || liftTimer || !currentPeek(event))return
+    pane=event.target
+    reading=event
+    shrink(false)
+    requestAnimationFrame(()=>{
+      if(reading!==event)return
+      const active=find(root,'.page.active')
+      if(!active)return
+      const target=event.item?.source?all(active,'[data-incident]').find(el=>
+        el.dataset.incident===event.item.id&&el.dataset.origin===event.item.source):
+        all(active,'[data-id]').find(el=>el.dataset.id===String(event.item?.id??event.id))
+      if(!target)return
+      target.classList.add('reminder-focus')
+      target.tabIndex=-1
+      target.focus({preventScroll:true})
+      target.scrollIntoView({block:'center'})
+    })
+  }
+  function retract(){
+    if(!reading||!currentPeek(reading)||views[0].dataset.reduce==='true'){
+      reading=null;shrink(true);return
+    }
+    peek=reading;reading=null;compact=true
+    document.activeElement?.blur()
+    liftTimer=setTimeout(()=>{liftTimer=null;shrink(true)},420)
+    frame();paint()
+  }
   function shrink(yes) {
+    clearTimeout(liftTimer);liftTimer=null
+    clearTimeout(stowTimer);stowed=false;peek=null
+    if(yes)reading=null
     const reopening = compact && !yes
     clearTimeout(hide)
     hide=null
@@ -438,12 +612,8 @@
       pane = layout.panes[0]
       mode = 'bar'
     } else if (mode==='bar') mode='tabQuick'
-    for (const view of views) {
-      view.classList.toggle('small',yes)
-      find(view,'.shell').hidden = yes
-      find(view,'.strip').hidden = !yes
-      if (!host) find(view.parentNode,':scope > p').hidden = !yes
-    }
+    frame()
+    settle()
     paint()
     if (reopening && pane==='tasks') resetTaskScroll()
   }
@@ -457,7 +627,7 @@
       hide=null
       const el = document.activeElement
       const editing = el?.tagName==='INPUT' && (el.value || el.type==='datetime-local')
-      if (!over && !dragging && !isComposing && !editing && !utilityEditing() && !linked?.editingSite && !linked?.busy) shrink(true)
+      if (!over && !dragging && !isComposing && !editing && !utilityEditing() && !linked?.editingSite && !linked?.busy) retract()
     },ms)
   }
 
@@ -470,12 +640,9 @@
   function tick() {
     const newSite = siteWake && Date.now()>=siteWake
     if (newSite) { siteWake=0; site='down' }
-    if (compact && (enabled('alerts')||enabled('tasks')) && linked?.allowTodo!==false && (tasks.due().some(item=>!previousDue.has(eventKey(item))) || newSite)) {
-      pane=enabled('alerts')?'alerts':'tasks'
-      mode=site==='down'?'web':'taskDue'
-      shrink(false)
-      maybeHide(8000)
-    } else paint()
+    if(peek&&!currentPeek(peek))shrink(true)
+    if(compact&&newSite){pane='alerts';shrink(false);maybeHide(8000)}
+    else paint()
   }
   function scenario(name) {
     mode = name
@@ -498,7 +665,7 @@
     }
     if(linked && a.startsWith('live-')){void linked.perform(a,id);return}
     if (Object.hasOwn(modes,a)) { scenario(a); return }
-    if (['none','min1','min10','tomorrow','custom'].includes(a)) {
+    if (b.closest('.times') && (minutes(a)||['none','tomorrow','custom'].includes(a))) {
       showPreset(a)
       warn()
       find(view, a==='custom'?'.datebar input':'.text').focus({preventScroll:true})
@@ -514,10 +681,12 @@
         applyTheme()
         return
       case 'quit': host.quit(); return
+      case 'pin': host?.togglePin?.(); return
       case 'small': shrink(true); return
       case 'save': save(view); return
       case 'tasks': case 'alerts': case 'clip': case 'files': case 'site': case 'ai': case 'ssh': case 'tools':
         if(!enabled(a))return
+        reading=null
         if (a==='tasks') history=false
         pane=a
         mode=pane==='clip'?'clip':pane==='tasks'?'tabQuick':pane==='files'?'fileDemo':site?'web':'taskDue'
@@ -542,7 +711,7 @@
   })
 
   for (const group of [inputs,dates]) for (const el of group) {
-    el.addEventListener('input',()=>{ for (const other of group) if (el!==other) other.value=el.value; warn() })
+    el.addEventListener('input',()=>{ el.closest('.composer')?.classList.toggle('ready',!!el.value.trim()); for (const other of group) if (el!==other) other.value=el.value; warn() })
     el.addEventListener('compositionstart',()=>{ isComposing=true })
     el.addEventListener('compositionend',()=>{ isComposing=false })
     el.addEventListener('blur',()=>{ if (!over) maybeHide() })
@@ -556,6 +725,73 @@
   document.addEventListener('keydown',e=>{
     if (e.key==='Escape' && !e.isComposing && !isComposing) shrink(true)
   })
+  for (const view of views) {
+    let dockWheelAcc = 0;
+    let dockLastStepT = 0;
+    let dockLastEventT = 0;
+    let dockBounceT = null;
+
+    function nudgeDockEdge(idx, dir) {
+      const lens = find(view,'.dock-lens');
+      clearTimeout(dockBounceT);
+      lens.dataset.bouncing="true";
+      lens.style.transform = `translateX(calc(${idx * 100}% + ${dir * 4.5}px))`;
+      dockBounceT = setTimeout(() => {
+        delete lens.dataset.bouncing;
+        lens.style.transform = `translateX(${layout.panes.indexOf(pane) * 100}%)`;
+      }, 130);
+    }
+
+    find(view,'.tab-dock').addEventListener('wheel', e => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (raw === 0) return;
+
+      const now = performance.now();
+      if (now - dockLastEventT > 240 || (raw * dockWheelAcc < 0)) {
+        dockWheelAcc = 0;
+      }
+      dockLastEventT = now;
+
+      let step = 0;
+      // Physical mouse-wheel notch (deltaMode !== 0 or |delta| >= 80): 1 notch = 1 exact tab step
+      if (e.deltaMode !== 0 || Math.abs(raw) >= 80) {
+        step = raw > 0 ? 1 : -1;
+        dockWheelAcc = 0;
+      } else {
+        // Smooth precision touchpad swipe
+        dockWheelAcc += raw;
+        if (Math.abs(dockWheelAcc) >= 48 && now - dockLastStepT >= 115) {
+          step = dockWheelAcc > 0 ? 1 : -1;
+          dockWheelAcc = 0;
+        }
+      }
+
+      if (step === 0) return;
+      dockLastStepT = now;
+
+      const curIdx = layout.panes.indexOf(pane);
+      const nextIdx = curIdx + step;
+      if (nextIdx < 0 || nextIdx >= layout.panes.length) {
+        // Reached start (待办) or end (文件): clamp cleanly & give subtle Apple rubber-band feedback
+        nudgeDockEdge(curIdx, step);
+        return;
+      }
+      clearTimeout(dockBounceT);
+      find(view,'.dock-lens').removeAttribute('data-bouncing');
+      all(view,'.tab-btn')[nextIdx]?.click();
+    }, { passive: false });
+    view.addEventListener('wheel',e=>{
+      if(compact)return
+      if(e.target.closest('.tab-dock,.list-scroll'))return
+      const list=find(view,'.page.active .list-scroll')
+      if(!list)return
+      e.preventDefault()
+      list.scrollTop+=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?list.clientHeight:1)
+    },{passive:false})
+  }
   const moved = (e,start) => Math.hypot(e.screenX-start.x,e.screenY-start.y)>3
   for (const el of all(root,'.grip,.strip')) {
     const strip=el.classList.contains('strip')
@@ -582,6 +818,7 @@
     el.addEventListener('click',e=>{if (e.detail===0) shrink(!strip)})
     if (strip) {
       el.addEventListener('pointerenter',()=>{
+        if(stowed){stowed=false;frame()}
         clearTimeout(hover)
         if (hoverEnabled && !blockHover && !dragging && compact) hover=setTimeout(()=>{if (hoverEnabled && !dragging && compact) shrink(false)},210)
       })
@@ -589,8 +826,11 @@
     }
   }
   for (const el of views) {
-    el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null})
-    el.addEventListener('pointerleave',()=>{over=false;blockHover=false;maybeHide()})
+    const bubble=find(el,'.peek-body')
+    bubble.addEventListener('click',readPeek)
+    bubble.addEventListener('pointerenter',()=>{if(peek&&!liftTimer)readPeek()})
+    el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null;clearTimeout(stowTimer)})
+    el.addEventListener('pointerleave',()=>{over=false;blockHover=false;settle();maybeHide()})
   }
   window.addEventListener('focus',()=>{for(const utility of utilities.values())utility.refreshModel()})
   window.addEventListener('blur',()=>{
@@ -635,23 +875,52 @@
     else if (linked && ['alerts','site','ai'].includes(pane) && !compact) shrink(true)
   })
   host?.onResume(tick)
-  host?.onPeek(()=>{shrink(false);maybeHide(12000)})
+  host?.onPeek(mode=>{
+    if(workspace.locked)return
+    if(mode==='ai'){
+      if(!enabled('ai'))return
+      pane='ai'
+      reading=null
+      history=false
+      shrink(false)
+      requestAnimationFrame(()=>{
+        if(!compact&&pane==='ai'&&!workspace.locked)find(views[0],'.ask-text')?.focus({preventScroll:true})
+      })
+      return
+    }
+    shrink(false);maybeHide(12000)
+  })
   host?.onCollapse(()=>{
     if (!dragging) shrink(true)
   })
+  function showPin(){
+    for(const button of all(root,'[data-act=pin]')){
+      const fixed=dock==='top'
+      button.title=fixed?t.unpin:t.pinTop
+      button.setAttribute('aria-label',button.title)
+      button.setAttribute('aria-pressed',String(fixed))
+      button.classList.toggle('is-on',fixed)
+    }
+  }
   host?.onDock?.(options=>{
     if(typeof options.hover==='boolean')hoverEnabled=options.hover
+    if(dock!==options.dock||autoHide!==options.autoHide){
+      dock=options.dock;autoHide=options.autoHide
+      if(stowed){stowed=false;frame()}
+      settle()
+    }
+    showPin()
     if(!hoverEnabled)clearTimeout(hover)
     for(const el of all(root,'.strip'))el.setAttribute('aria-label',hoverEnabled?t.show:t.showClick)
   })
   if(host?.startCompact)shrink(true)
-  showPreset('none')
+  renderTimes()
   if (linked) void linked.start()
   if (tasks.due().length) { pane='alerts';mode='taskDue' }
   if (shared) void shared.start()
   else paint()
   if (host) {
-    new ResizeObserver(resize).observe(views[0])
+    new ResizeObserver(()=>{resize();alignTime()}).observe(views[0])
     maybeHide(12000)
     window.mountStudioDock?.(host,views)
   }

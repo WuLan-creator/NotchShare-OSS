@@ -16,7 +16,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
   ])
   let state={locked:true,sources:[]}, shelf, editor, selected, timer, feedback='', feedbackUntil=0
   let incidentKeys=new Set(), taskKeys=new Set()
-  let taskWake=false
+  let taskWake=false, incidentWake
   const requested = new Map()
   const key = (source,id,revision) => JSON.stringify([source.id,id,revision])
   const expiry = task => Date.parse(task.expires_at)
@@ -30,7 +30,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
   const currentNotices = () => state.sources.filter(source=>source.availability==='online')
     .flatMap(source=>source.notices.map(notice=>({source,notice})))
   const reports = (now=Date.now()) => currentNotices()
-    .filter(({notice})=>notice.kind==='incident' ? !notice.archived && (notice.mutedUntil??0)<=now && (notice.expiresAt??Infinity)>now : !notice.silent && notice.at+recoveryTime>now)
+    .filter(({notice})=>notice.kind==='incident' ? !notice.archived && !notice.acknowledged && (notice.mutedUntil??0)<=now && (notice.expiresAt??Infinity)>now : !notice.silent && notice.at+recoveryTime>now)
   const canAct = source => !state.locked && source.canAct===true && source.availability==='online'
   const running = row => !!(row.task.pending || requested.has(row.key))
   const eligible = row => canAct(row.source) && expiry(row.task)>Date.now() && !terminal(row.source,row.task)
@@ -84,8 +84,10 @@ function createSiteV2({api,esc,icon,change,t={}}) {
       !running(row) && !taskKeys.has(taskEvent(row)))
     taskWake=Boolean(newTask)
     if (newTask && !oldEditor) selected=newTask.key
-    const wake=taskWake || (notify && notifyIncidents && !state.locked && !previous.locked &&
-      found.some(({source,notice})=>!notice.silent && !incidentKeys.has(key(source,notice.id,notice.kind))))
+    incidentWake=notify && notifyIncidents && !state.locked && !previous.locked &&
+      found.find(({source,notice})=>notice.kind==='incident'&&!notice.silent&&!incidentKeys.has(key(source,notice.id,notice.kind)))
+    const wake=taskWake || !!incidentWake || (notify && notifyIncidents && !state.locked && !previous.locked &&
+      found.some(({source,notice})=>notice.kind==='recovery'&&!notice.silent&&!incidentKeys.has(key(source,notice.id,notice.kind))))
     if (!state.locked) { incidentKeys=nextIncidents;taskKeys=nextTasks }
     schedule()
     return wake
@@ -197,7 +199,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
   }
 
   function editorFor(el,row,controls) {
-    el.innerHTML='<section class="card site-task"><div class="card-title">'+icon('web')+
+    el.innerHTML='<section class="card platter site-task"><div class="card-title">'+icon('web')+
       '<span class="site-task-source"></span><small class="site-task-queue"></small></div>'+
       '<h3></h3><p class="site-task-body"></p><p class="site-task-time"></p>'+
       '<div class="site-task-controls"></div><p class="site-task-feedback" role="status"></p></section>'
@@ -352,7 +354,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
       }
       return [...groups].map(([source,notices])=>{
         const label=incident?tr('issues').replace('{n}',String(notices.length)):tr('recovered')+(notices.length>1?' · '+notices.length:'')
-        return '<section class="card site-report" data-report-state="'+kind+'">'+
+        return '<section class="card platter site-report" data-report-state="'+kind+'">'+
           '<header class="site-report-head">'+icon('web')+'<h3>'+esc(source.name)+'</h3>'+
           '<span class="site-report-state">'+label+'</span></header>'+
           '<ul class="site-report-list" role="list">'+notices.map(notice=>{
@@ -364,7 +366,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
               (notice.hasAction?control('open',tr('open')):'')+control('ack',tr('ack'))+
               '<details><summary aria-label="'+tr('snooze')+'">'+tr('later')+'</summary><div>'+control('hour',tr('inHour'))+
               control('tomorrow',tr('inMorning'))+'</div></details></div>':''
-            return '<li class="site-report-row"><div class="site-report-copy"><strong>'+esc(notice.name)+'</strong>'+
+            return '<li class="site-report-row" data-incident="'+esc(notice.id)+'" data-origin="'+esc(source.id)+'"><div class="site-report-copy"><strong>'+esc(notice.name)+'</strong>'+
               (detail?'<p>'+esc(detail)+'</p>':'')+'</div>'+action+'</li>'
           }).join('')+'</ul></section>'
       }).join('')
@@ -396,6 +398,8 @@ function createSiteV2({api,esc,icon,change,t={}}) {
     }
   }
   return {ingest,render,hide,
+    get newIncident(){return incidentWake && {id:incidentWake.notice.id,source:incidentWake.source.id,name:incidentWake.notice.name,detail:incidentWake.notice.reason}},
+    activeIncident:target=>reports().some(({source,notice})=>source.id===target.source && notice.id===target.id && notice.kind==='incident'),
     get taskWake(){return taskWake},
     count:()=>tasks().length+reports().filter(({notice})=>notice.kind==='incident').length,
     get hasTasks(){return tasks().length>0},
@@ -409,6 +413,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
 // Live trial renderer. The isolated comparison page never receives this bridge.
 window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
   let ready=false, selection, peer='', processing=false, feedback='', toastTimer
+  let lastIncident
   let data={peers:[],transfers:[],sites:{alerts:[],online:false,total:0}}
   // Legacy URL/metric observations have no producer-side snooze action. Acknowledge
   // the specific episode instead of starting a periodic wakeup for a known fault.
@@ -437,9 +442,10 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const known=new Set(data.transfers.map(x=>x.id+'-'+x.state))
     const file=next.fileNotices && next.transfers.some(x=>x.direction==='receive' &&
       ['offered','completed'].includes(x.state) && !known.has(x.id+'-'+x.state))
-    const site=next.siteNotices && next.sites.alerts.some(x=>!seen.has(epoch(x)) && !acknowledged.has(epoch(x)))
+    const site=next.siteNotices && next.sites.alerts.find(x=>!seen.has(epoch(x)) && !acknowledged.has(epoch(x)))
     for (const item of next.sites.alerts) remember(seen,epoch(item))
     const siteWake=siteV2.ingest(next.siteV2,!next.offline && next.siteNotices,ready)
+    lastIncident=siteV2.newIncident || (site && site.kind!=='recovered' ? {id:site.id,name:site.name,detail:site.detail}:null)
     // Existing actionable tasks can wake the island once after a restart.
     const focus=siteV2.taskWake?'interaction':siteWake?'alerts':ready && !next.offline ? file?'files':site?'alerts':null : null
     data=next
@@ -469,12 +475,14 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
   }
   function siteCards(el,tasks,page='alerts') {
     if (!['site','alerts'].includes(el.dataset.pane)) {
-      el.innerHTML='<div class="cards"><div class="site-v2"></div><div class="linked-alert-rows"></div></div>'+
-        '<div class="linked-alert-foot"></div>'
+      el.innerHTML='<div class="top-shelf platter row feed-summary"></div><div class="cards list-scroll"><div class="site-v2"></div><div class="linked-alert-rows"></div></div>'+
+        '<div class="linked-alert-foot bottom-shelf"></div>'
     }
     el.dataset.pane=page
-    siteV2.render(el.querySelector('.site-v2'))
-    const rows=visibleSites().map(s=>{
+    const enabled=page==='site'||data.workspace?.siteNotices!==false
+    if(enabled)siteV2.render(el.querySelector('.site-v2'))
+    else siteV2.hide()
+    const rows=(enabled?visibleSites():[]).map(s=>{
       const title=s.kind==='recovered'?t.siteRecovered:s.kind==='login'?t.siteLogin:t.web
       return card('web',title,legacy(s.name),legacy(s.detail),
         (s.publicId?secondary('live-recheck',t.siteRetry):primary('live-sites',t.siteAll))+
@@ -482,14 +490,24 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     }).join('')
     const total=data.sites.total+(data.siteV2?.sources.length||0)
     const isSite=page==='site'
+    const summary=el.querySelector('.feed-summary')
+    const pref=data.workspace||{}
+    const groups=[pref.todoNotices!==false&&t.tasks,pref.siteNotices!==false&&t.site,
+      ['cpu','ram','disk'].some(key=>pref[key+'Notices']!==false)&&t.ssh,pref.latencyNotices!==false&&t.latencyShort]
+    const caption=groups.filter(Boolean).join(' · ')||t.noticeOff
+    const summaryHTML='<span class="medallion m-blue">'+icon(isSite?'web':'alerts')+'</span><span class="r-body"><strong class="r-title">'+
+      esc(isSite?t.siteSources:pref.quiet?t.quietSummary:t.noticeSummary)+'</strong><small class="r-sub">'+esc(isSite?total+(total===1?t.oneSite:t.siteCount):caption)+'</small></span>'+
+      (isSite?'<span class="tag-pill tag-amber">'+count()+'</span>':btn('live-bell',t.alertSettings,'','capsule-btn'))
+    if(summary && summary.innerHTML!==summaryHTML)summary.innerHTML=summaryHTML
     const empty='<div class="empty dropbox">'+icon('web')+
       (!total?(isSite?t.noSites:t.noAlerts):
       ((data.sites.online||data.siteV2?.sources.some(source=>source.availability==='online'))?t.siteNone:t.siteWaiting))+'</div>'
     const body=el.querySelector('.linked-alert-rows')
-    const html=tasks+rows+(isSite?siteList():'') || (siteV2.hasContent?'':empty)
+    const html=tasks+rows+(isSite?siteList():'') || (enabled&&siteV2.hasContent?'':isSite?empty:
+      '<div class="empty">'+icon('alerts')+esc(t.reminderHint)+'</div>')
     if (body.innerHTML!==html) body.innerHTML=html
     const footer=el.querySelector('.linked-alert-foot')
-    const tools=notice()+(data.workspace?.locked?'':
+    const tools=notice()+(!enabled||data.workspace?.locked?'':
       isSite?btn('live-site-setup',total?t.manageSites:t.addSites,'right','simulate'):
         total?btn('live-sites',t.siteAll+' · '+total+(total===1?t.oneSite:t.siteCount),'right','simulate'):'')
     if (footer.innerHTML!==tools) footer.innerHTML=tools
@@ -497,7 +515,7 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
   function files() {
     const peers=data.peers.filter(x=>x.online)
     const chosen=peers.find(x=>x.id===peer)
-    const choose='<div class="dropbox drop-buttons"><span>'+icon('upload')+t.liveHint+'</span>'+
+    const choose='<div class="dropbox drop-buttons drop-shelf"><span>'+icon('upload')+t.liveHint+'</span>'+
       secondary('live-choose',t.fileSelect)+secondary('live-folder',t.folderSelect)+'</div>'
     const sending=selection?'<div class="card"><div class="card-title">'+icon('upload')+t.selection+' · '+amount(selection)+'</div>'+
       '<h3>'+esc(selection.name)+'</h3><p>'+ (peers.length?t.selectPeer:t.noPeers)+'</p><div class="targets">'+
@@ -510,9 +528,18 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       const progress=['sending','receiving','transferring','verifying'].includes(x.state)?' · '+x.progress+'%':''
       const actions=incoming(x)?primary('live-accept',t.pickup)+secondary('live-decline',t.decline):
         x.direction==='receive'&&x.state==='completed'?secondary('live-open',t.folderOpen):''
-      return card('files',title,x.name,amount(x)+progress,actions,x.id)
+      const percent=Number.isFinite(x.progress)?Math.min(100,Math.max(0,x.progress)):0
+      const ring=progress?'<svg class="prog-ring" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">'+
+        '<circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10" pathLength="100" stroke-dasharray="100" stroke-dashoffset="'+(100-percent)+'"/></svg>':''
+      return '<section class="file-transfer platter" data-id="'+esc(x.id)+'"><div class="row">'+
+        '<span class="medallion '+(x.state==='completed'?'m-green':'m-blue')+'">'+icon(x.state==='completed'?'done':'files')+'</span>'+
+        '<div class="r-body"><div class="r-title" title="'+esc(x.name)+'">'+esc(x.name)+'</div>'+
+        '<div class="r-sub">'+esc(title+' · '+amount(x)+progress)+'</div></div>'+ring+'</div>'+
+        (actions?'<div class="actions">'+actions+'</div>':'')+'</section>'
     }).join('')
-    return '<div class="cards">'+sending+rows+'</div>'+notice()+btn('live-history',t.transferAll,'right','simulate')
+    return '<div class="top-shelf">'+(selection?'':choose)+'</div><div class="cards list-scroll">'+
+      (selection?sending:'')+(rows||selection?'':'<div class="empty file-empty">'+icon('files')+'<strong>'+esc(t.fileEmpty)+
+        '</strong><span>'+esc(peers.length?t.fileReady:t.noPeers)+'</span></div>')+rows+'</div><div class="bottom-shelf">'+notice()+btn('live-history',t.transferAll,'right','simulate footer-action')+'</div>'
   }
   function message(text) {
     clearTimeout(toastTimer)
@@ -542,7 +569,8 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       return reply.result
     }
     try {
-      if (action==='live-choose'||action==='live-folder'||action==='live-drop'){
+      if (action==='live-bell')await run(bridge.desktop('bell'))
+      else if(action==='live-choose'||action==='live-folder'||action==='live-drop'){
         const result=await run(dropped?bridge.stage(dropped):bridge.choose(action==='live-folder'))
         if (result) {selection=result;peer=''}
       } else if (action==='live-send' && selection && peer) {
@@ -562,10 +590,13 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
   }
   return {siteCards,files,count,offers,perform,
     hideSite:siteV2.hide,
+    get ready(){return ready},
     get workspace(){return data.workspace},
     get siteHeadline(){return siteV2.hasTasks?t.sitePending:t.web},
     get editingSite(){return siteV2.editing},
     get busy(){return processing},
+    get newIncident(){return lastIncident},
+    activeIncident:target=>target.source?siteV2.activeIncident(target):visibleSites().some(row=>row.id===target.id && row.kind!=='recovered'),
     get allowTodo(){return data.todoNotices!==false},
     get down(){return data.offline},
     get hasSite(){return count()>0},

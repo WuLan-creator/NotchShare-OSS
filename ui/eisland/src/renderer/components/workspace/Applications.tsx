@@ -1,3 +1,4 @@
+import {reminders} from './reminder-data';
 import {lazy,Suspense,useEffect,useState} from 'react';
 import useIslandStore from '../../store/isLandStore';
 import {RemotePanel,windowsRemoteTarget} from '@notchshare/remote-panel';
@@ -100,14 +101,21 @@ function Widgets({data,tool}:{data:Data;tool:string}){
 function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?:(key:string)=>void}){
   const {state:s,act}=data;
   const [reminder,setReminder]=useState<number|null>(null);
-  const due=s.desktop?.todos.filter(item=>s.desktop?.prompts.includes(item.id))??[];
-  const now=Date.now();
-  const sites=alerts&&!s.siteV2?.locked?(s.siteV2?.sources??[]).filter(source=>
-    source.availability==='online'&&(source.tasks.length||source.notices.some(n=>!n.archived&&!n.acknowledged&&(n.mutedUntil??0)<=now&&(n.expiresAt??Infinity)>now))):[];
+  const {due,sites,sensors,total}=reminders(s,data.pref);
   return <div className="taskPane">
-    {alerts&&!due.length&&!sites.length&&<p className="note">{t('noReminders')}</p>}
-    {!!sites.length&&<div className="box">{sites.map(source=><Row key={source.id} title={source.name} icon="site">
-      <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
+    {alerts&&!total&&<p className="note">{t('noReminders')}</p>}
+    {alerts&&!!sites.length&&<div className="box"><Section title="siteNotices"/>
+      {sites.map(site=><Row key={site.id} title={site.name} detail={site.message} icon="site">
+        <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
+    {alerts&&!!sensors.length&&<div className="box">{sensors.map(({name,index,metric,value})=>{
+      const latency=metric==='latency';
+      const unit=latency?' ms':'%';
+      const target=latency?t('other')+' '+index:t('serverNumber').replace('%d',String(index));
+      return <Row key={metric+index} title={name&&data.pref.showName?target+' · '+name:target}
+        detail={t(metric+'Notices')+' · '+value+unit} icon={latency?'devices':'ssh'}>
+        <Button label={latency?'devices':'ssh'} onClick={()=>navigate?.(latency?'devices':'ssh')}/>
+      </Row>;
+    })}</div>}
     {!!due.length&&<div className="box">
       <Section title="due"/>{due.map(item=><Row key={item.id} title={item.text}><Button label="later" onClick={()=>setReminder(item.id)}/>
         <Button label="complete" kind="primary" onClick={()=>void act('todo_update',{id:item.id,operation:'done',done:true})}/></Row>)}

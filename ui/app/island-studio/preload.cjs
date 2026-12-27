@@ -74,8 +74,9 @@ contextBridge.exposeInMainWorld('studio', {
     return ()=>ipcRenderer.removeListener('studio:dock', listen);
   },
   dockReady:()=>ipcRenderer.send('studio:window','dock-ready'),
-  onPeek(fn){ipcRenderer.on('studio:peek',()=>fn());},
+  onPeek(fn){ipcRenderer.on('studio:peek',(_event,mode)=>fn(mode));},
   resize: (width, height) => ipcRenderer.send('studio:window', 'resize', width, height),
+  togglePin: () => ipcRenderer.send('studio:window', 'toggle-pin'),
   moveStart: () => ipcRenderer.send('studio:window', 'start'),
   moveEnd: () => ipcRenderer.send('studio:window', 'end'),
   quit: () => ipcRenderer.send('studio:window', 'quit'),

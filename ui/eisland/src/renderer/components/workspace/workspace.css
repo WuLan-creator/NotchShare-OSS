@@ -368,3 +368,17 @@ html[data-workspace] #window{border:0;box-shadow:none;border-radius:0;width:100%
 .tailMark{border-radius:12px;display:grid;grid-template-columns:repeat(3,6px);gap:3px;background:var(--ink);padding:11px}
 .tailMark i{height:6px;background:var(--paper);opacity:.28;border-radius:50%}
 .tailMark i:nth-child(n+4):nth-child(-n+6),.tailMark i:nth-child(8){opacity:1}
+
+/* The row and the keyboard controls share the same ordering operation. */
+#window .timeChoice{border-bottom:1px solid var(--hair);cursor:grab}
+#window .timeChoice.over{background:var(--fill);box-shadow:inset 3px 0 currentColor}
+#window .timeChoice .row{border:0;min-height:52px;padding-block:8px}
+#window .timeName,#window .addTime,#window .addTime label{display:flex;align-items:center;gap:12px}
+#window .timeGrip{font-size:19px;color:var(--muted);line-height:1}
+#window .addTime{padding:14px 0;justify-content:space-between;flex-wrap:wrap}
+#window .addTime label{font-size:13px;flex-wrap:wrap}
+#window .addTime input{width:92px;min-width:64px}
+#window .timeChoice[draggable] .row{user-select:none}
+#window .timeChoice .icon{height:30px;width:30px}
+#window [data-reminder-types] .copy small{white-space:normal}
+#window [data-page-settings]{flex-shrink:0}

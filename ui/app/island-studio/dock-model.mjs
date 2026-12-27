@@ -4,10 +4,10 @@
 export const PERIOD = 3000;
 export const THRESHOLD = 100;
 const labels={
-  'zh-CN':{ram:'内存',disk:'硬盘',missing:'暂无读数',none:'未连接 SSH 服务器'},
-  'zh-TW':{ram:'記憶體',disk:'硬碟',missing:'尚無讀數',none:'未連接 SSH 伺服器'},
-  'en-US':{ram:'RAM',disk:'Disk',missing:'No reading',none:'No SSH server connected'},
-  'ja-JP':{ram:'メモリ',disk:'ディスク',missing:'データなし',none:'SSH サーバー未接続'}
+  'zh-CN':{ram:'内存',disk:'硬盘',missing:'暂无读数',none:'未连接服务器'},
+  'zh-TW':{ram:'記憶體',disk:'硬碟',missing:'尚無讀數',none:'未連接伺服器'},
+  'en-US':{ram:'RAM',disk:'Disk',missing:'No reading',none:'No server connected'},
+  'ja-JP':{ram:'メモリ',disk:'ディスク',missing:'データなし',none:'サーバー未接続'}
 };
 
 export function model({delay,servers,locale},now=Date.now()){
@@ -22,7 +22,7 @@ export function model({delay,servers,locale},now=Date.now()){
     const label=['CPU',l.ram,l.disk][i];
     return {id,label,percent,value:percent===null?'—':percent+'%'};
   });
-  const tag=count?(name||'#'+(index+1)):'SSH';
+  const tag=count?(name||'#'+(index+1)):'—';
   const summary=!count?l.none:tag+' · '+readings.map(r=>r.label+' '+(r.percent===null?l.missing:r.value)).join(' · ');
   return {
     name:tag,count,index,summary,readings,

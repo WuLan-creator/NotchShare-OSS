@@ -60,9 +60,11 @@ function create({out,test,changed}){
   const dir=app.getPath('userData'),prefs=new Preferences(dir);
   const system=systemLocale(),language=()=>languageFor(prefs.value.locale,system);
   const label=()=>labels(language());
-  const stateView=()=>({...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
+  let chatKey;
+  const stateView=()=>({chatShortcutReady:chatKey?.ready,...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
   const hidden=test&&process.env.NOTCH_QA_HIDDEN==='1',mac=process.platform==='darwin';
   const testRelease=hidden&&process.env.NOTCH_QA_RELEASE==='1';
+  const preview=test&&!hidden&&isTrial()&&!process.env.NOTCH_INSTALL_ROOT&&process.env.NOTCH_ISLAND_PREVIEW==='1';
   const first=prefs.first,background=process.env.NOTCH_BACKGROUND==='1'||!!process.env.NOTCH_UPDATE_HEALTH_FILE||(!test&&!first&&mac&&app.getLoginItemSettings().wasOpenedAtLogin);
   if(first&&!test)try{prefs.save({});}catch{prefs.error='storage_error';}
   let win=null,tray,island,services,updateWindow=()=>{},isReady=false,disposed=false,quitting=false;
@@ -203,6 +205,7 @@ function create({out,test,changed}){
   // Never feed a drag back into configure(), which would interrupt the drag.
   const setIsland=(value)=>{
     const next=prefs.save(value);
+    chatKey?.configure(next);
     island?.configure(next);
     if(lastState){
       lastState.workspace=stateView();
@@ -245,6 +248,7 @@ function create({out,test,changed}){
           const previous=prefs.value,value=prefs.save(fields,action==='workspace_reset');
           const reposition=action==='workspace_reset'||Object.hasOwn(fields,'dock')||Object.hasOwn(fields,'monitor');
           if(reposition||value.autoHide!==previous.autoHide||value.placement!==previous.placement)island?.configure(value);
+          chatKey?.configure(value);
           workspace.studio?.configure(value,{collapse:reposition});
           if(previous.locale!==value.locale)rebuildMenu();
           if(lastState)lastState.workspace=stateView();
@@ -277,18 +281,32 @@ function create({out,test,changed}){
   }
   async function start(runtime){
     if(isStudio()&&['win32','darwin','linux'].includes(process.platform)){
-      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preferences:prefs.value,onMove:setIsland});
+      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preview,preferences:prefs.value,onMove:setIsland});
     }
     app.on('window-all-closed',()=>{});
     app.on('before-quit',()=>{quitting=true;});
     app.on('activate',restore);
     app.on('second-instance',restore);
     ipcMain.on('notchshare:workspace-ready',onReady);
-    if(!test){
+    if(!test||preview){
       tray=new Tray(image(mac?18:32));
       rebuildMenu();
       if(!mac)tray.on('click',restore);
-      globalShortcut.register('CommandOrControl+Alt+Shift+N',restore);
+      if(!test)globalShortcut.register('CommandOrControl+Alt+Shift+N',restore);
+      if(workspace.studio){
+        chatKey=require('./chat-shortcut.cjs').chatShortcut(globalShortcut,()=>{
+          if(quitting||disposed||!lastState||!workspace.studio.canOpenChat)return;
+          try{
+            // Only an explicit invocation enables a previously hidden tab.
+            if(prefs.value.hide.includes('ai')){
+              workspace.action('workspace_settings',{hide:prefs.value.hide.filter(page=>page!=='ai')});
+              send('candidate:update',lastState);
+            }
+            workspace.studio.peek('ai',lastState);
+          }catch{console.warn('island_shortcut_unavailable');}
+        });
+        chatKey.configure(prefs.value);
+      }
       if(!workspace.studio) island=new Island({move:setIsland,open:mode=>{
         if(mode==='files')open({page:'files',view:'incoming',activate:true});
         else if(mode==='remote')open({page:'devices',view:'remote',activate:true});
@@ -306,6 +324,7 @@ function create({out,test,changed}){
       hold:value=>{held=value;if(!value)releaseAfterIdle();},quit:()=>app.quit()});
     [services]=await Promise.all([starting,loading]);
     if(workspace.studio) await workspace.studio.start();
+    if(preview)workspace.studio?.peek();
     if(!background&&!hidden)restore();
     else if(!win)activity.hide();
     else if(!hidden&&!win.isVisible()&&!win.isMinimized()){activity.hide();releaseAfterIdle();}
@@ -314,6 +333,7 @@ function create({out,test,changed}){
     return {...services,stop:async()=>{
       disposed=true;quitting=true;clearTimeout(closeTimer);
       ipcMain.removeListener('notchshare:workspace-ready',onReady);
+      chatKey?.release();
       workspace.studio?.close();island?.close();tray?.destroy();if(!test)globalShortcut.unregister('CommandOrControl+Alt+Shift+N');
       await stop();
     }};

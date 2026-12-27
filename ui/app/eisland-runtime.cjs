@@ -203,8 +203,9 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
      server.allowed&&server.online&&server.telemetry?.sample&&['ok','partial'].includes(server.telemetry.status));
    const config=workspace?.preferences;
    const showServers=config&&(!config.hide.includes('ssh')||['left','right'].includes(config.dock));
+   const needSamples=config&&(showServers||config.cpuNotices||config.ramNotices||config.diskNotices);
    const sshOverview=(!workspace||showServers)&&locks.size===0?sshStatus.overview():null;
-   lastState.sshServers=showServers&&locks.size===0?sshStatus.indicators():[];
+   lastState.sshServers=needSamples&&locks.size===0?sshStatus.indicators():[];
    lastState.sshOverview=hasAgentMetrics?null:sshOverview;
    showPairCodeRequest(status.pairCodeRequest);
    workspace?.onState(lastState);
@@ -352,7 +353,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   desktop=new FocusedDesktop({manageWindow:false,todosChanged:rows=>awakeUI()&&win.webContents.send('settings:changed','store:todos',rows),directory,window:win,screen,setBounds,
    changed:state=>{workspace?.studio?.todosChanged?.();if(!state.prompts.length)holdReminder(false);if(lastState){lastState={...lastState,desktop:state};publish();}},
    attention:()=>{
-    if(workspace?.studio?.enabled)return;
+    if(workspace?.studio?.enabled||(workspace&&!workspace.allowed('todoNotices')))return;
     backgroundRoute(()=>{
      clearTimeout(reminderHoldTimer);
      holdReminder(true);

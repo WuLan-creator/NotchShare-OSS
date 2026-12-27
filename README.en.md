@@ -24,14 +24,24 @@ At my desk, I can move the pointer from Windows across UOS to a Mac and paste a 
 
 The Windows installer has no Authenticode signature. The macOS app is ad hoc signed and has not been notarized. Check the release and its detached signature before installing. The public distribution has a separate profile and signed GitHub release channel.
 
-### Getting started with V1.1
+### Getting started
 
 The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
+> Screenshots show the development build. The new island, editable time presets and global chat shortcut require a build containing these changes.
+
 - The Windows installer follows the display language. The app follows the system on all three platforms, with English as the fallback. Choose Simplified Chinese, Traditional Chinese, English or Japanese in **Settings → General → Language**. You can also enable **Launch at startup**.
-- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, SSH servers and Toolbox. The expanded panel grows to fit its tabs.
-- Set a default reminder in **Settings → To-do settings** or change the time for a single task on the island.
-- Enabling AI chat, Websites or SSH servers reveals the corresponding settings. Hiding a page preserves your data.
+- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, Server monitoring and Toolbox. The expanded panel grows to fit its tabs.
+- Scroll over the bottom bar to move one tab at a time. Scrolling stops at the first or last tab. Scroll over a header or the page to move its list. Use the pin to switch between floating and top docking.
+- In **Settings → To-do settings**, choose a default time, hide presets, add custom delays such as 15 or 30 minutes and reorder by dragging or using the arrows. Disabling the default selects the first active option. Existing tasks keep their deadlines.
+- Press **Ctrl + Alt + Space** or **⌘ + ⌥ + Space** on Mac to type directly into AI chat. First use enables the tab. Choose J or K with the same modifiers in **Settings → Island** if the default key is already in use. You can also turn the shortcut off.
+- Each desktop page links to its settings. Enabling AI chat, Websites or Server monitoring reveals the corresponding settings. Hiding a page preserves your data.
+
+### Choosing reminders
+
+Open **Alerts → Reminder settings** or **Settings → Notifications**. Unfinished tasks at their deadline, website incidents, high CPU, RAM or disk use and high peer latency are enabled by default and can be switched separately. Server alerts include the server number and measured usage at 90% or higher. A round-trip time of 300 ms or more shows the peer and reading.
+
+When the island is collapsed, the cat pulls down a small card. Hover to open the matching item and move away to collapse it. The same ongoing high reading won't reopen the card on each sample. Do not disturb keeps reminders available for review. Interactive website requests can still open their own form when notifications are enabled.
 
 ## Control Windows from UOS or an Intel Mac
 
@@ -61,21 +71,21 @@ Choose a position in **Settings → Island**. The preview follows the live islan
 - **Left or right** docks a vertical capsule at the center of the edge. It rotates through SSH hosts every three seconds, showing CPU, RAM and system disk use. Rotation reuses cached samples. An unavailable value is shown as a dash.
 - **Floating** starts just below the top edge. Drag to reposition the island, or use **Reset to top** to recenter it.
 
-Enable **SSH servers** in **Settings → Manage pages** to view hosts from the island. This V1.1 screenshot shows all eight tabs, with sample host names and readings.
+Enable **Server monitoring** in **Settings → Manage pages** to view hosts from the island. This development screenshot shows all eight tabs, with sample host names and readings.
 
 ![Expanded island with eight tabs and CPU, RAM and disk usage for four sample servers](docs/images/servers-en-US.png)
 
 ## What you can do
 
-- **Desktop island** moves, tucks into the top edge and opens on hover. Use light, dark or system appearance. Follow the lynx's gaze or hover between its eyes for a second.
+- **Desktop island** moves, tucks into the top edge and opens on hover. Use light, dark or system appearance. The cat follows your pointer and typing. Hover between its eyes, stroke its head, click or double-click.
 - **Files** supports file and folder transfers, incoming requests, progress and recent activity.
 - **Clipboard** shares text and images between authorized machines. Review up to three days of bounded local history, click to copy again and double-click a thumbnail to enlarge.
 - **Keyboard and mouse** follows a draggable layout of nearby computers. Enable sharing on trusted devices.
 - **Remote control** supports console sessions and Windows RDP. RDP can lock the local console and requires an eligible Windows host, separate credentials and host configuration. On UOS, console hosting uses system x11vnc and RDP uses the user-installed FreeRDP Flatpak.
 - **Tasks and reminders** share the same local list in the desktop app and the island. Set a deadline, priority and effort, then review upcoming work on the calendar.
 - **Website monitoring** checks public URLs or connects to an authenticated business endpoint for incident details, approvals, short answers and manually entered image challenges. Acknowledge, snooze for one hour or revisit tomorrow morning. Persistent problems move to details instead of occupying the island indefinitely.
-- **SSH servers** measure Linux hosts. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
-- **AI chat** uses the provider and model selected in Models & accounts. External services may require an account or charge fees.
+- **Server monitoring** reads Linux metrics over SSH. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
+- **AI chat** uses your configured provider first. Without one, opening chat checks for a small [Ollama model](https://docs.ollama.com/api/tags) on this computer. If none is available, a rule-based offline helper handles arithmetic, conversions, dates and local alerts. It does not download models or send prompts to a public service. External providers you select may charge fees.
 - **Toolbox** includes a calculator, world clock, bookmarks, wallpapers, notes and a timer.
 - **Preferences** include startup, appearance, notifications, security and updates. Interface languages include Simplified Chinese, Traditional Chinese, English and Japanese.
 

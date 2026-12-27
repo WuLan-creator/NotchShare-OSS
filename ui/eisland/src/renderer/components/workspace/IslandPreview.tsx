@@ -8,28 +8,28 @@ const translations={
   'zh-CN':{
     latency:'连接延迟',good:'良好',slow:'较慢',unknown:'暂无读数',
     detail:'优先显示所选设备的往返延迟。该设备暂无读数时，显示在线设备中的最高延迟。',
-    ssh:'SSH 服务器',empty:'连接 SSH 服务器后，可查看 CPU、内存和硬盘使用率。',
+    ssh:'服务器',empty:'连接 服务器后，可查看 CPU、内存和硬盘使用率。',
     usage:'圆环显示这台服务器的资源使用率，横线表示暂无读数。',cycle:'每 {n} 秒切换一台服务器。',
     off:'灵动岛已关闭',show:'选择停靠位置即可重新显示灵动岛。'
   },
   'zh-TW':{
     latency:'連線延遲',good:'良好',slow:'較慢',unknown:'尚無讀數',
     detail:'優先顯示所選裝置的往返延遲。該裝置尚無讀數時，顯示線上裝置中的最高延遲。',
-    ssh:'SSH 伺服器',empty:'連接 SSH 伺服器後，可查看 CPU、記憶體和硬碟使用率。',
+    ssh:'伺服器',empty:'連接 伺服器後，可查看 CPU、記憶體和硬碟使用率。',
     usage:'圓環顯示這台伺服器的資源使用率，橫線表示尚無讀數。',cycle:'每 {n} 秒切換一台伺服器。',
     off:'靈動島已關閉',show:'選擇停駐位置即可重新顯示靈動島。'
   },
   'en-US':{
     latency:'Connection latency',good:'Good',slow:'Slow',unknown:'No reading',
     detail:'Shows the selected device’s round-trip time. If unavailable, the highest reading among online devices is shown.',
-    ssh:'SSH servers',empty:'Connect an SSH server to see CPU, RAM and disk usage.',
+    ssh:'Servers',empty:'Connect a server to see CPU, RAM and disk usage.',
     usage:'Rings show resource usage on this server. A dash means no reading is available.',cycle:'Switches servers every {n} seconds.',
     off:'Island is off',show:'Select a position to show the island again.'
   },
   'ja-JP':{
     latency:'接続遅延',good:'良好',slow:'遅い',unknown:'データなし',
     detail:'選択したデバイスの往復時間を表示します。測定値がない場合は、オンラインのデバイスで最も高い値を表示します。',
-    ssh:'SSH サーバー',empty:'SSH サーバーに接続すると、CPU、メモリ、ディスクの使用率を表示します。',
+    ssh:'サーバー',empty:'サーバーに接続すると、CPU、メモリ、ディスクの使用率を表示します。',
     usage:'各リングはサーバーの使用率を示します。「—」は測定値がない状態です。',cycle:'{n} 秒ごとにサーバーが切り替わります。',
     off:'アイランドはオフです',show:'配置を選ぶとアイランドを再表示できます。'
   }

@@ -8,7 +8,10 @@ export interface Preferences {
   showName:boolean;metric:string;workload:string;monitor:string;autoUpdate:boolean;quiet:boolean;wallpaper:boolean;
   fileNotices:boolean;todoNotices:boolean;siteNotices:boolean;updateNotices:boolean;remoteNotices:boolean;
   order:string[];hide:string[];pages:string[];
-  todoPreset:'none'|'min1'|'min10'|'tomorrow';
+  todoPreset:string;todoOptions:Array<{id:string;enabled:boolean}>;
+  chatKey:'Space'|'J'|'K'|'off';chatShortcutReady?:boolean;
+  cpuNotices:boolean;ramNotices:boolean;diskNotices:boolean;latencyNotices:boolean;
+  sensors:{name:string;index:number;metric:'cpu'|'ram'|'disk'|'latency';value:number}[];
   locale:'system'|'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
   language:'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
   delay:number|null;servers:Array<{name:string;cpu:number|null;ram:number|null;disk:number|null}>;

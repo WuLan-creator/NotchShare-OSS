@@ -119,9 +119,9 @@
       preview = row.id
       scrollBefore = el.querySelector('.clip-list').scrollTop
       el.innerHTML = '<section class="clip-sheet clip-preview" aria-label="'+msg.preview+'">'+
-        '<div class="clip-tools"><span>'+glyph('image')+'<bdi>'+esc(row.source)+'</bdi> · '+when(row.at,msg)+'</span>'+
+        '<div class="clip-tools top-shelf"><span>'+glyph('image')+'<bdi>'+esc(row.source)+'</bdi> · '+when(row.at,msg)+'</span>'+
         '<button type="button" data-clip-action="close-image" aria-label="'+msg.closeImage+'">'+icon('close')+'</button></div>'+
-        '<div class="clip-stage"><canvas class="clip-large" width="0" height="0" role="img" aria-label="'+msg.preview+'" hidden></canvas>'+
+        '<div class="clip-stage list-scroll"><canvas class="clip-large" width="0" height="0" role="img" aria-label="'+msg.preview+'" hidden></canvas>'+
         '<span class="clip-image-state" role="status">'+msg.loadingImage+'</span></div></section>'
       el.querySelector('button').focus({preventScroll:true})
       resize()
@@ -147,7 +147,7 @@
         '<span aria-hidden="true">Aa</span>'
       const disabled = api ? '' : ' disabled'
       // Only the numeric position is present in the DOM. The host supplies a bounded preview.
-      return '<li class="clip-row'+(active?' clip-copied':'')+'" data-clip-row="'+i+'">'+
+      return '<li class="clip-row row'+(active?' clip-copied':'')+'" data-clip-row="'+i+'">'+
         '<button type="button" class="clip-pick" data-clip-action="copy"'+disabled+
           ' title="'+(!api ? msg.demoHint : image ? msg.imageHint : msg.copy)+'"'+
           (image && api ? ' aria-keyshortcuts="ArrowRight"' : '')+'>'+
@@ -192,12 +192,12 @@
         (!api ? '<b>'+msg.demo+'</b>' : rows.length ?
           '<button type="button" data-clip-action="clear">'+glyph('trash')+msg.clear+'</button>' : '')
       const content = failure ?
-        '<div class="clip-empty">'+glyph('board')+failure+'<button type="button" data-clip-action="retry">'+msg.retry+'</button></div>' :
-        rows.length ? '<ul class="clip-list" aria-label="'+msg.list+'">'+rows.map(rowHTML).join('')+'</ul>' :
-          '<div class="clip-empty">'+glyph('board')+msg.empty+'<small>'+(paused?msg.pausedHint:msg.emptyHint)+'</small></div>'
+        '<div class="clip-empty list-scroll">'+glyph('board')+failure+'<button type="button" data-clip-action="retry">'+msg.retry+'</button></div>' :
+        rows.length ? '<ul class="clip-list list-scroll" aria-label="'+msg.list+'">'+rows.map(rowHTML).join('')+'</ul>' :
+          '<div class="clip-empty list-scroll">'+glyph('board')+msg.empty+'<small>'+(paused?msg.pausedHint:msg.emptyHint)+'</small></div>'
       const hint = !api ? msg.demoHint : notice || (rows.some(row => row.mime==='image/png') ? msg.viewHint : '')
-      el.innerHTML = '<div class="clip-sheet"><div class="clip-tools">'+header+'</div>'+status+content+'</div>'+
-        (failure ? '' : '<div class="clip-foot"><span>'+icon(mode===msg.secure || !api?'local':'time')+mode+'</span>'+
+      el.innerHTML = '<div class="clip-sheet platter"><div class="clip-tools top-shelf">'+header+'</div>'+status+content+'</div>'+
+        (failure ? '' : '<div class="clip-foot bottom-shelf"><span>'+icon(mode===msg.secure || !api?'local':'time')+mode+'</span>'+
         '<span role="status" class="'+(notice?'clip-result':'')+'">'+hint+'</span></div>')
       const list = el.querySelector('.clip-list')
       if (list) list.scrollTop = scroll

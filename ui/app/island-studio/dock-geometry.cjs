@@ -3,7 +3,8 @@
 const {validPlace}=require('../island-geometry.cjs');
 const clamp=(n,max)=>Math.max(0,Math.min(max,n));
 const side=dock=>dock==='left'||dock==='right';
-const compact=size=>size?.width===132&&size.height===12;
+const pill=size=>size?.width===266&&size.height===38;
+const compact=size=>pill(size)||(size?.width===132&&size.height===12);
 
 function preferences(value={}) {
   const {dock,placement,monitor,hover,autoHide,reduce,workload}=value;
@@ -11,7 +12,7 @@ function preferences(value={}) {
     dock:['top','left','right','floating','off'].includes(dock)?dock:'top',
     placement:validPlace(placement)?placement:null,
     monitor:monitor==='current'?'current':'primary',
-    hover:hover!==false,autoHide:autoHide!==false,reduce:!!reduce||workload==='economy'
+    hover:hover!==false,autoHide:autoHide!==false,reduce:!!reduce,economy:workload==='economy'
   };
 }
 
@@ -24,7 +25,7 @@ function frame(area,prefs,requested){
   const vertical=collapsed&&side(dock);
   const width=Math.min(area.width,vertical?76:requested.width);
   const stripHeight=dock==='top'&&prefs.autoHide?6:12;
-  const height=Math.min(area.height,vertical?270:collapsed?stripHeight:requested.height);
+  const height=Math.min(area.height,vertical?270:collapsed&&!pill(requested)?stripHeight:requested.height);
   const dx=area.width-width,dy=area.height-height;
   let x=dx/2,y=0;
   if(side(dock)){
@@ -65,7 +66,7 @@ function dropped(rect,display,fromCapsule=false){
 // Clip the native input region to the painted outline. A visual transparent
 // corner alone would still steal clicks in the application underneath.
 function shape({width,height},isCapsule=false){
-  const r=Math.min(isCapsule?38:24,Math.floor(height/2),Math.floor(width/2));
+  const r=Math.min(isCapsule?38:32,Math.floor(height/2),Math.floor(width/2));
   const strips=[];
   if(height>2*r)strips.push({x:0,y:r,width,height:height-2*r});
   for(let row=0;row<r;row++){

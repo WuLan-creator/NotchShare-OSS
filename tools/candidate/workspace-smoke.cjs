@@ -135,7 +135,7 @@ async function run(){
       log.positions={area};
       // Windows clamps the outer HWND height. The native hit area is the part
       // that can actually intercept browser tabs behind the transparent window.
-      const assertStrip=height=>{
+      const assertStrip=(height,width=132)=>{
         if(process.platform!=='win32')return;
         const handle=island.getNativeWindowHandle().readBigUInt64LE().toString();
         const powershell=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
@@ -144,16 +144,16 @@ async function run(){
         ],{encoding:'utf8',windowsHide:true,timeout:12000});
         const [w,h]=result.trim().split(',').map(Number),scale=screen.getPrimaryDisplay().scaleFactor;
         log.positions['hit'+height]=[w,h];
-        check(Math.abs(w/scale-132)<2&&Math.abs(h/scale-height)<2,'input_region_'+height);
+        check(Math.abs(w/scale-width)<2&&Math.abs(h/scale-height)<2,'input_region_'+height);
       };
       const fits=async (name,predicate)=>until(()=>{
         const current=island.getContentBounds();
         log.positions[name]=current;
         return predicate(current);
-      },'island_position_'+name,3000);
+      },'island_position_'+name,5000);
       await click(dockButton(2));await fits('left',r=>edge(r,true));await capture('24-left');
       await click(dockButton(3));await fits('right',r=>edge(r,false));
-      await click(dockButton(4));await fits('floating',r=>centered(r)&&r.y>area.y+2&&Math.abs(r.width-132)<=2);assertStrip(12);
+      await click(dockButton(4));await fits('floating',r=>centered(r)&&r.y>area.y+2&&Math.abs(r.width-266)<=2);assertStrip(38,266);
       await click('#main[data-page=island] .box .row:nth-child(2) .btn');
       await fits('restore',r=>centered(r)&&Math.abs(r.y-area.y)<=1&&Math.abs(r.width-132)<=2);assertStrip(6);
       check(await query(dockButton(1)+'[aria-pressed=true]'),'restore_top_not_selected');
@@ -172,6 +172,31 @@ async function run(){
   await nav('todoSettings');await capture('01-task-settings');
   await evaluate("(()=>{const m=document.querySelector('[data-todo-default]');m.value='min10';m.dispatchEvent(new Event('change',{bubbles:true}));})()");
   if(expectIsland)await until(()=>island.webContents.executeJavaScript("document.querySelector('.times [data-act=min10]')?.getAttribute('aria-pressed')==='true'"),'reminder_not_synced',4000);
+  if(expectIsland){
+    const peek=code=>island.webContents.executeJavaScript(code);
+    const includes=id=>peek("!!document.querySelector('.times [data-act="+id+"]')");
+    const add=async minutes=>{
+      await fill('.addTime input',String(minutes));await click('.addTime button');
+      await until(()=>includes('min'+minutes),'preset_not_added_'+minutes,3500);
+    };
+    await add(15);await add(30);
+    await click('[data-time-option=none] [role=switch]');
+    await until(async()=>!await includes('none'),'preset_not_hidden',3500);
+    // Separate drag events, as in Chromium, so React can render the insertion target.
+    await evaluate("window.dragTime=new DataTransfer();document.querySelector('[data-time-option=min30]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dragTime}))");
+    await delay(90);
+    for(const ev of ['dragover','drop']){
+      await evaluate("document.querySelector('[data-time-option=min10]').dispatchEvent(new DragEvent('"+ev+"',{bubbles:true,cancelable:true,dataTransfer:dragTime}))");
+      await delay(90);
+    }
+    await until(()=>peek("Array.from(document.querySelectorAll('.times button'),e=>e.dataset.act).join(',')==='min1,min30,min10,tomorrow,custom,min15'"),'preset_order_not_synced',3500);
+    await capture('01-task-custom');
+    await click('[data-time-option=min10] [role=switch]');
+    await until(()=>peek("!!document.querySelector('.times .on[data-act=min1]')"),'preset_default_not_recovered',3500);
+    await click('[data-time-option=min30] [aria-label^=移除]');
+    await until(async()=>!await includes('min30'),'custom_preset_not_removed',3500);
+    check(!await query('.timeChoices [aria-label=到点未完成的待办]'),'duplicate_todo_alert_setting');
+  }
   await nav('layout');
   check(!await query('[data-nav=models],[data-nav=siteSettings],[data-nav=sshSettings]'),'disabled_settings');
   check(await evaluate("document.querySelectorAll('[data-module][data-enabled=true]').length===4"),'initial_module_count');
@@ -205,6 +230,15 @@ async function run(){
   await click('#page .choices button:nth-child(2)');await capture('06-incoming');
   await click('#page .choices button:nth-child(3)');await capture('07-history');
   await nav('clip');await capture('08-clipboard');
+  await nav('alerts');await capture('09-alerts');
+  await click('[data-page-settings=bell]');
+  await until(()=>query('[data-reminder-types]'),'notification_settings_shortcut',3500);
+  check(await evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=true]').length===6"),'missing_default_switch');
+  for(let i=1;i<=6;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
+  await until(()=>evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=false]').length===6"),'notification_switch_not_saved',3500);
+  await capture('09-alerts-off');
+  for(let i=1;i<=6;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
+  await click('#rail .settingsBrand button');
   await nav('todo');await capture('09-todo');
   await fill('input.expand-todo-input','测试提醒');
   await click('button.expand-todo-add');await until(()=>query('[data-deadline-picker]'),'deadline',4000);

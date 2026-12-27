@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto')
 
 // Keep a short conversation in main-process memory. Neither profile credentials
 // nor provider URLs, tool calls or private reasoning are forwarded to the island.
-function createQuickChat({models,allowed,emit}) {
+function createQuickChat({models,allowed,emit,local}) {
   let selected, request, turns=[]
   function cancel() {
     const prev=request
@@ -24,7 +24,8 @@ function createQuickChat({models,allowed,emit}) {
   }
   function profile() {
     authorize()
-    const status=models()?.status()
+    let service=models(),status=service?.status()
+    if(!status?.selected&&local){service=local;status=service.status()}
     const picked=status?.selected
     const provider=picked && status.profiles.find(item=>item.id===picked.profileId)
     if(!provider) {clear();return null}
@@ -32,9 +33,9 @@ function createQuickChat({models,allowed,emit}) {
     const key=JSON.stringify([picked.profileId,picked.model,provider.url,provider.protocol])
     if(selected?.key!==key) {
       clear()
-      selected={key,revision:randomUUID(),selection:{profileId:picked.profileId,model:picked.model}}
+      selected={key,service,revision:randomUUID(),selection:{profileId:picked.profileId,model:picked.model}}
     }
-    return {revision:selected.revision,name:String(provider.name||'').slice(0,80),model:picked.model.slice(0,96)}
+    return {...(service===local?{mode:picked.profileId}:{}),revision:selected.revision,name:String(provider.name||'').slice(0,80),model:picked.model.slice(0,96)}
   }
   async function send(text,revision) {
     authorize()
@@ -42,7 +43,7 @@ function createQuickChat({models,allowed,emit}) {
     if(typeof text!=='string'||!text.trim()||text.length>8000)throw Error('invalid_request')
     if(!profile() || revision!==selected.revision)throw Error('model_changed')
     const input={role:'user',content:text.trim()}
-    const job=request={service:models(),id:randomUUID(),timer:null}
+    const job=request={service:selected.service,id:randomUUID(),timer:null}
     let output='',sent=0
     function flush(){
       job.timer=null

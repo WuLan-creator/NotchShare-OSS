@@ -1,3 +1,4 @@
+import {ChatKey,TodoTimes} from './TodoTimes';
 import {lazy,Suspense,useEffect,useState} from 'react';
 import {labels as original,errorText} from '@notchshare/candidate-text';
 import {Button,Choices,Icon,IconButton,Modal,Row,Section,Toggle,route,selected,tName,type Data,type Preferences} from './shared';
@@ -103,6 +104,7 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
         {toggle('autoHide','autoHideHint',p.dock!=='top')}
         {pick('monitor',['primary','current'],undefined,'screen')}
         {toggle('hover','hoverHint')}</div>
+      <ChatKey pref={p} save={save}/>
       {p.error&&<p role="alert">{t(p.error==='storage_error'?'savingError':p.error==='island_drag_unavailable'?'dragUnavailable':'fallback')}</p>}
     </>}
     {section==='layout'&&<>
@@ -122,20 +124,23 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
       <p className="note below">{t('layoutLimit')}</p>
     </>}
     {section==='sharing'&&<Sharing data={data}/>}
-    {section==='todoSettings'&&enabled.has('todo')&&<>
-      <div className="box">
-        <Row title={t('defaultTime')} detail={t('defaultTimeHint')}>
-          <select data-todo-default aria-label={t('defaultTime')} value={p.todoPreset} onChange={e=>void save({todoPreset:e.target.value as Preferences['todoPreset']})}>
-            {['none','min1','min10','tomorrow'].map(id=><option key={id} value={id}>{t('preset_'+id)}</option>)}
-          </select>
-        </Row>
-        {toggle('todoNotices',p.quiet?'quietActive':undefined,p.quiet)}
-      </div>
-    </>}
+    {section==='todoSettings'&&enabled.has('todo')&&<TodoTimes pref={p} save={save}/>}
     {section==='bell'&&<>
       <div className="box">{toggle('quiet','quietHint')}</div>
-      <Section title="notifications"/><div className="box">{(['fileNotices','siteNotices','remoteNotices','updateNotices'] as const).filter(key=>key!=='fileNotices'||enabled.has('files'))
-        .filter(key=>key!=='siteNotices'||enabled.has('site')).map(key=>toggle(key,undefined,p.quiet))}</div>
+      <Section title="islandEvents"/>
+      <p className="note">{t('islandEventsHint')}</p>
+      <div className="box" data-reminder-types>
+        {toggle('todoNotices','dueEvent')}
+        {toggle('siteNotices','siteEvent')}
+        {toggle('cpuNotices','serverEvent')}
+        {toggle('ramNotices','serverEvent')}
+        {toggle('diskNotices','serverEvent')}
+        {toggle('latencyNotices','latencyEvent')}
+      </div>
+      <Section title="notifications"/><div className="box">
+        {enabled.has('files')&&toggle('fileNotices',undefined,p.quiet)}
+        {toggle('remoteNotices',undefined,p.quiet)}{toggle('updateNotices',undefined,p.quiet)}
+      </div>
       {enabled.has('site')&&<><Section title="muted"/><div className="box">{s.mutedSites?.length?s.mutedSites.map(site=><Row key={site.key} title={site.name}><Button label="unmute" onClick={()=>void act('website_unmute',{key:site.key})}/></Row>):<Row title={t('noneMuted')}/>}</div></>}
     </>}
     {section==='siteSettings'&&enabled.has('site')&&<>
@@ -146,7 +151,7 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
       </details>
     </>}
     {section==='sshSettings'&&enabled.has('ssh')&&<div className="legacy notchshare-native"><Ssh mode="settings"/></div>}
-    {section==='models'&&enabled.has('ai')&&<Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/>}
+    {section==='models'&&enabled.has('ai')&&<><ChatKey pref={p} save={save}/><Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/></>}
     {section==='help'&&<Support data={data}/>}
     {section==='updates'&&<UpdateSettings data={data} setAutomatic={autoUpdate=>void save({autoUpdate})}/>}
   </Suspense>;
