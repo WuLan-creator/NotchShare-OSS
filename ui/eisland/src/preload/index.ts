@@ -787,6 +787,19 @@ const api = {
   extractVideoTrack: (options: ExtractVideoTrackOptions): Promise<ExtractVideoTrackResult> => {
     return ipcRenderer.invoke('format-factory:extract-track', options);
   },
+  /** Scoped toolbox operations. The renderer never chooses a launch path. */
+  toolVideoAvailable: () => ipcRenderer.invoke('format-factory:available'),
+  toolPickImage: () => ipcRenderer.invoke('notch:utility','pickImage',{}),
+  toolSaveImage: (fileName:string,bytes:Uint8Array) => ipcRenderer.invoke('notch:utility','saveImage',{fileName,bytes}),
+  onToolAppsChanged: (callback: () => void) => {
+    const listener = (): void => callback();
+    ipcRenderer.on('notch:apps-changed', listener);
+    return () => { ipcRenderer.removeListener('notch:apps-changed', listener); };
+  },
+  toolApps: (operation: string, id?: string) => ipcRenderer.invoke('notch:utility','apps',{operation,id}),
+  toolTranslate: (text: string, from: string, to: string) => ipcRenderer.invoke('notch:utility','translate',{text,from,to}),
+  toolLookup: (ip: string) => ipcRenderer.invoke('notch:utility','ip',{ip}),
+  toolWebsite: (id: string) => ipcRenderer.invoke('notch:utility','website',{id}),
   /** ===== HTTP 代理 API（绕过 CORS） ===== */
   /**
    * 通过主进程代理 HTTP 请求（绕过浏览器 CORS 限制）

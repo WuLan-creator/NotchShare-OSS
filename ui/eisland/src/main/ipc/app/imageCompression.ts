@@ -24,10 +24,12 @@
  * @author 鸡哥
  */
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { toolWindow } from './toolWindow';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron';
 import { spawn } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, extname, join } from 'path';
+import { readFile, unlink, writeFile } from 'fs/promises';
 import { getFfmpegBinary } from '../../utils/ffmpegPath';
 import type { ImageCompressionStartPayload, ImageCompressionTaskResult, ImageCompressionStartResult } from './types';
 import { IMAGE_EXTENSIONS, MAX_PERSISTED_TASKS, PERSIST_DEBOUNCE_MS } from './config/imageCompression';
@@ -45,7 +47,7 @@ function toPersistableTask(raw: unknown): ImageCompressionTaskResult | null {
     || typeof row.inputPath !== 'string'
     || typeof row.outputPath !== 'string'
     || typeof row.quality !== 'number'
-    || (row.status !== 'completed' && row.status !== 'failed')
+    || (row.status !== 'completed' && row.status !== 'skipped' && row.status !== 'failed')
     || typeof row.success !== 'boolean'
     || typeof row.originalBytes !== 'number'
     || typeof row.compressedBytes !== 'number'
@@ -178,12 +180,12 @@ function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
 
 async function compressImage(inputPath: string, outputPath: string, quality: number): Promise<{ success: boolean; error?: string }> {
   const ext = extname(inputPath).toLowerCase().replace('.', '');
-  const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', inputPath];
+  const args: string[] = ['-n', '-hide_banner', '-loglevel', 'error', '-i', inputPath];
 
   if (ext === 'jpg' || ext === 'jpeg') {
     args.push('-q:v', String(mapQualityToJpegQscale(quality)));
   } else if (ext === 'png') {
-    args.push('-compression_level', String(mapQualityToPngCompressionLevel(quality)));
+    args.push('-pred', 'mixed', '-compression_level', String(mapQualityToPngCompressionLevel(quality)));
   } else if (ext === 'webp') {
     args.push('-quality', String(quality));
   } else if (ext === 'bmp') {
@@ -204,7 +206,19 @@ async function compressImage(inputPath: string, outputPath: string, quality: num
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes('ENOENT')) {
-      return { success: false, error: 'ffmpeg not found. Please install ffmpeg and add it to your PATH.' };
+      if (['png','jpg','jpeg'].includes(ext)) {
+        try {
+          // System installations may have no FFmpeg. Keep the original intact.
+          if (statSync(inputPath).size > 24*1024*1024) return {success:false,error:'image too large'};
+          const image = nativeImage.createFromBuffer(await readFile(inputPath));
+          if (image.isEmpty()) return {success:false,error:'invalid image'};
+          const output = ext==='png' ? image.toPNG() : image.toJPEG(quality);
+          if (!output.length) return {success:false,error:'invalid image'};
+          await writeFile(outputPath,output,{flag:'wx'});
+          return {success:true};
+        } catch { return {success:false,error:'image compression failed'}; }
+      }
+      return { success: false, error: 'FFmpeg required for BMP / WebP' };
     }
     return { success: false, error: message };
   }
@@ -251,6 +265,14 @@ export function registerImageCompressionIpcHandlers(): void {
       if (win.isDestroyed()) return;
       try {
         win.webContents.send('image-compression:task-updated', task);
+        // An island tool is a child view, not a separate BrowserWindow.
+        for(const view of win.contentView?.children ?? []){
+          if(!('webContents' in view))continue;
+          const wc=view.webContents as Electron.WebContents;
+          if(!wc.isDestroyed()&&wc.getURL().includes('/html/IslandTools.html?tool=fileCompression&')){
+            wc.send('image-compression:task-updated',task);
+          }
+        }
       } catch {
         // ignore
       }
@@ -259,7 +281,7 @@ export function registerImageCompressionIpcHandlers(): void {
 
   ipcMain.handle('image-compression:pick-images', async (event) => {
     try {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) return [];
       const result = await dialog.showOpenDialog(win, {
         title: '选择图片文件',
@@ -279,7 +301,7 @@ export function registerImageCompressionIpcHandlers(): void {
 
   ipcMain.handle('image-compression:pick-output-dir', async (event) => {
     try {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) return null;
       const result = await dialog.showOpenDialog(win, {
         title: '选择输出目录',
@@ -411,7 +433,23 @@ export function registerImageCompressionIpcHandlers(): void {
         return;
       }
 
-      const ratio = originalBytes > 0 ? (originalBytes - compressedBytes) / originalBytes : 0;
+      // Both encoders create a new file exclusively. Only retire this job's
+      // output, never use the input as a replacement or as a deletion target.
+      if (compressedBytes <= 0 || compressedBytes >= originalBytes) {
+        let removed = false;
+        try { await unlink(outputPath); removed = true; } catch { /* keep a record */ }
+        const skipped = compressedBytes > 0 && removed;
+        const task: ImageCompressionTaskResult = {
+          id, fileName, inputPath, outputPath: removed ? '' : outputPath, quality,
+          status: skipped ? 'skipped' : 'failed', success: false, originalBytes,
+          compressedBytes: 0, ratio: 0, createdAt, updatedAt: Date.now(),
+          error: !removed ? 'cleanup_failed' : skipped ? undefined : 'empty_output',
+        };
+        results.push(task);
+        emitToRenderer(task);
+        return;
+      }
+      const ratio = (originalBytes - compressedBytes) / originalBytes;
       const successTask: ImageCompressionTaskResult = {
         id,
         fileName,

@@ -12,14 +12,14 @@ const defaults=['todo','alerts','clip','files']
 const pages=[...defaults,'ai','site','ssh','tools']
 
 test('the desktop and island share the same order and four default pages',()=>{
-  assert.deepEqual(layout(),{panes:['tasks','alerts','clip','files'],width:408})
+  assert.deepEqual(layout(),{panes:['tasks','alerts','clip','files'],width:584})
   for(let n=1;n<=8;n++){
     const prefs={order:pages.toReversed(),hide:pages.slice(n),locale:'en-US'}
     const expected=visiblePages(prefs)
     const workspace=workspaceView(presentation(prefs,{},'en-US'),false)
     assert.deepEqual(workspace.pages,expected)
     assert.deepEqual(layout(workspace.pages).panes,expected.map(id=>id==='todo'?'tasks':id))
-    assert.equal(layout(workspace.pages).width,408+Math.max(0,n-4)*96)
+    assert.equal(layout(workspace.pages).width,584)
   }
   assert.deepEqual(layout(['__proto__','invalid','ai','ai','clip']).panes,['ai','clip'])
   assert.deepEqual(layout([]).panes,['tasks'])

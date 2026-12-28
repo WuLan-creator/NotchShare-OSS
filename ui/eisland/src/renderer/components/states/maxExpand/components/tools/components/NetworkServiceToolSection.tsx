@@ -27,29 +27,7 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
-interface IpInfoData {
-  ip?: string;
-  region?: string;
-  isp?: string;
-  llc?: string;
-  asn?: string;
-  latitude?: number;
-  longitude?: number;
-  beginip?: string;
-  endip?: string;
-  [key: string]: unknown;
-}
-
-interface IpInfoResponse {
-  code?: number;
-  msg?: string;
-  message?: string;
-  data?: IpInfoData;
-  ip?: string;
-  [key: string]: unknown;
-}
-
-const IPINFO_ENDPOINT = 'https://uapis.cn/api/v1/network/ipinfo';
+type IpInfoData = Record<string,string>;
 
 /**
  * 网络服务模块主视图。
@@ -59,61 +37,32 @@ export function NetworkServiceToolSection(): ReactElement {
   const [ipInput, setIpInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [local, setLocal] = useState('');
   const [result, setResult] = useState<IpInfoData | null>(null);
 
   const handleQueryIpInfo = useCallback(async (): Promise<void> => {
     if (loading) return;
-    setLoading(true);
     setErrorMessage('');
-
+    setLocal('');
+    setResult(null);
+    const ip = ipInput.trim();
+    if (!ip) {
+      setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.emptyIp'));
+      return;
+    }
+    setLoading(true);
     try {
-      const trimmedIp = ipInput.trim();
-      if (!trimmedIp) {
-        setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.emptyIp'));
-        setLoading(false);
-        return;
-      }
-      const url = `${IPINFO_ENDPOINT}?ip=${encodeURIComponent(trimmedIp)}`;
-      const response = await window.api.netFetch(url, {
-        method: 'GET',
-        timeoutMs: 10000,
-      });
-
-      if (!response.ok) {
-        setResult(null);
-        setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.httpError', { status: response.status }));
-        return;
-      }
-
-      if (response.body.trimStart().startsWith('<')) {
-        setResult(null);
-        setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.nonJson'));
-        return;
-      }
-
-      const parsed = JSON.parse(response.body) as IpInfoResponse;
-
-      let info: IpInfoData | null = null;
-      if (parsed.data && typeof parsed.data === 'object') {
-        if (typeof parsed.code === 'number' && parsed.code !== 200) {
-          setResult(null);
-          setErrorMessage(parsed.msg || parsed.message || t('maxExpand.toolbox.networkService.ipinfo.failed'));
-          return;
-        }
-        info = parsed.data;
-      } else if (parsed.ip) {
-        info = parsed as unknown as IpInfoData;
-      }
-
-      if (!info || !info.ip) {
-        setResult(null);
+      const value = await window.api.toolLookup(ip);
+      if (value.kind === 'local' || value.kind === 'loopback') {
+        setLocal(t('maxExpand.toolbox.networkService.ipinfo.'+value.kind));
+      } else if (value.kind === 'invalid') {
+        setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.invalid'));
+      } else if (value.info?.ip) {
+        setResult(value.info);
+      } else {
         setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.failed'));
-        return;
       }
-
-      setResult(info);
     } catch {
-      setResult(null);
       setErrorMessage(t('maxExpand.toolbox.networkService.ipinfo.failed'));
     } finally {
       setLoading(false);
@@ -134,7 +83,8 @@ export function NetworkServiceToolSection(): ReactElement {
               className="ipinfo-input"
               placeholder={t('maxExpand.toolbox.networkService.ipinfo.ipPlaceholder')}
               value={ipInput}
-              onChange={(e) => setIpInput(e.target.value)}
+              disabled={loading}
+              onChange={(e) => {setIpInput(e.target.value); setErrorMessage(''); setResult(null); setLocal('');}}
               onKeyDown={(e) => { if (e.key === 'Enter') void handleQueryIpInfo(); }}
             />
             <button
@@ -149,7 +99,8 @@ export function NetworkServiceToolSection(): ReactElement {
             </button>
           </div>
 
-          {errorMessage && <div className="ipinfo-error">{errorMessage}</div>}
+          {local && <div className="ipinfo-result-card" role="status">{local}</div>}
+          {errorMessage && <div role="alert" className="ipinfo-error">{errorMessage}</div>}
 
           {result && (
             <div className="ipinfo-result-card">

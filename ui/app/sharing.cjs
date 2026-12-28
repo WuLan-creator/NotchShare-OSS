@@ -5,8 +5,11 @@ const {draft,arranged,serialize}=require('./desktop-arrangement.cjs');
 const {valid}=require('./screen-layout.mjs');
 class Sharing {
   constructor({core,kvm,clip,file,permissions,platform=process.platform}){
-    Object.assign(this,{core,kvm,clip,file,permissions,platform});this.settings={keyboard:true,clipboard:true,side:platform==='linux'?'left':'right',clock:0,origin:'',peer:''};
+    Object.assign(this,{core,kvm,clip,file,permissions,platform});this.settings={keyboard:true,clipboard:false,side:platform==='linux'?'left':'right',clock:0,origin:'',peer:''};
     try{const s=JSON.parse(fs.readFileSync(file,'utf8'));for(const k of ['keyboard','clipboard'])if(typeof s[k]==='boolean')this.settings[k]=s[k];if(['left','right'].includes(s.side))this.settings.side=s.side;if(Number.isSafeInteger(s.clock)&&s.clock>=0)this.settings.clock=s.clock;if(typeof s.origin==='string'&&s.origin.length<=64)this.settings.origin=s.origin;if(typeof s.peer==='string')this.settings.peer=s.peer;
+      // Legacy profiles with a saved target predate the opt-in switch. Keep
+      // their previous default, but never grant a new pairing access on its own.
+      if(this.settings.peer&&typeof s.clipboard==='undefined')this.settings.clipboard=true;
       if(Array.isArray(s.participants))this.settings.participants=[...new Set(s.participants.filter(id=>typeof id==='string'))].slice(0,8);
       if(s.board&&valid(s.board.screens)&&Number.isSafeInteger(s.board.clock)&&s.board.clock>=1&&s.board.screens.some(t=>t.id===s.board.origin))this.settings.board=s.board;
     }catch{}

@@ -30,6 +30,7 @@ import type {
 
 export interface ConvertImageInRendererParams {
   filePath: string;
+  source?: string;
   targetFormat: FormatFactoryImageOutputFormat;
   icoSize: FormatFactoryIcoOutputSize;
   quality?: number;
@@ -37,6 +38,7 @@ export interface ConvertImageInRendererParams {
 
 export interface ConvertImageInRendererResult {
   success: boolean;
+  canceled?: boolean;
   outputPath?: string;
   fileSize?: number;
   error?: string;
@@ -94,6 +96,44 @@ async function buildIcoBlobFromPng(pngBlob: Blob, iconSize: number): Promise<Blo
   return new Blob([header, pngBytes], { type: 'image/x-icon' });
 }
 
+// Chromium silently encodes unsupported toBlob types as PNG. A .bmp file
+// needs a real bitmap header, BGR rows and four-byte scanline alignment.
+export function bitmap(canvas: HTMLCanvasElement): Blob {
+  const {width,height} = canvas;
+  const row = (width * 3 + 3) & ~3;
+  if (row * height > 96*1024*1024-54) throw Error('image too large');
+  const pixels = canvas.getContext('2d')!.getImageData(0,0,width,height).data;
+  const bytes = new Uint8Array(54+row*height);
+  const view = new DataView(bytes.buffer);
+  bytes[0]=0x42; bytes[1]=0x4d;
+  view.setUint32(2,bytes.length,true);
+  view.setUint32(10,54,true);
+  view.setUint32(14,40,true);
+  view.setUint32(18,width,true);
+  view.setUint32(22,height,true);
+  view.setUint16(26,1,true);
+  view.setUint16(28,24,true);
+  view.setUint32(34,row*height,true);
+  for(let y=0;y<height;y++){
+    let offset=54+row*(height-1-y);
+    for(let x=0;x<width;x++){
+      const p=(y*width+x)*4;
+      bytes[offset++]=pixels[p+2];
+      bytes[offset++]=pixels[p+1];
+      bytes[offset++]=pixels[p];
+    }
+  }
+  return new Blob([bytes],{type:'image/bmp'});
+}
+async function save(blob: Blob, name: string): Promise<ConvertImageInRendererResult> {
+  if(window.api.toolSaveImage){
+    const result = await window.api.toolSaveImage(name,new Uint8Array(await blob.arrayBuffer()));
+    return {success:!!result.outputPath,outputPath:result.outputPath,fileSize:blob.size,canceled:result.canceled};
+  }
+  triggerBlobDownload(blob,name);
+  return {success:true,outputPath:name,fileSize:blob.size};
+}
+
 function triggerBlobDownload(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -115,12 +155,13 @@ export async function convertImageInRenderer(params: ConvertImageInRendererParam
   const { filePath, targetFormat, icoSize, quality = 1 } = params;
 
   try {
-    const dataUrl = await window.api.loadWallpaperFile(filePath);
+    const dataUrl = params.source || await window.api.loadWallpaperFile(filePath);
     if (!dataUrl) {
       return { success: false, error: 'load source image failed' };
     }
 
     const img = await loadImage(dataUrl);
+    if(img.width*img.height>32000000 && targetFormat!=='ico')return {success:false};
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -142,12 +183,7 @@ export async function convertImageInRenderer(params: ConvertImageInRendererParam
       const pngBlob = await canvasToBlob(canvas, 'image/png', 1);
       const icoBlob = await buildIcoBlobFromPng(pngBlob, icoSize);
       const outputName = `${getFileBaseName(filePath)}-${icoSize}x${icoSize}.ico`;
-      triggerBlobDownload(icoBlob, outputName);
-      return {
-        success: true,
-        outputPath: outputName,
-        fileSize: icoBlob.size,
-      };
+      return await save(icoBlob,outputName);
     }
 
     canvas.width = img.width;
@@ -155,23 +191,10 @@ export async function convertImageInRenderer(params: ConvertImageInRendererParam
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const mime = targetFormat === 'jpg'
-      ? 'image/jpeg'
-      : targetFormat === 'webp'
-        ? 'image/webp'
-        : targetFormat === 'bmp'
-          ? 'image/bmp'
-          : 'image/png';
-
-    const blob = await canvasToBlob(canvas, mime, quality);
-    const outputName = `${getFileBaseName(filePath)}.${targetFormat}`;
-    triggerBlobDownload(blob, outputName);
-
-    return {
-      success: true,
-      outputPath: outputName,
-      fileSize: blob.size,
-    };
+    const mime = targetFormat === 'jpg' ? 'image/jpeg' : targetFormat === 'webp' ? 'image/webp' : 'image/png';
+    const encoded = await canvasToBlob(canvas,targetFormat==='bmp'?'image/bmp':mime,quality);
+    const blob = targetFormat==='bmp' && encoded.type==='image/png' ? bitmap(canvas) : encoded;
+    return await save(blob,getFileBaseName(filePath)+'.'+targetFormat);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {

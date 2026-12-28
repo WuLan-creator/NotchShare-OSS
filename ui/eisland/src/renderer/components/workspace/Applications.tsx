@@ -1,9 +1,13 @@
+import {reminders} from './reminder-data';
 import {lazy,Suspense,useEffect,useState} from 'react';
-import useIslandStore from '../../store/isLandStore';
+import ToolLayout from './ToolLayout';
+import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
+import {suites,timerText} from '../../../../../app/island-studio/tool-model.mjs';
+import type {ToolboxSidebarKey} from '../states/maxExpand/components/toolbox/types';
 import {RemotePanel,windowsRemoteTarget} from '@notchshare/remote-panel';
 import {ServerStatus} from '@notchshare/server-status';
 import {t} from './strings';
-import {Button,Empty,Icon,Row,Section,Toggle,platform,tName,type Data} from './shared';
+import {Button,Empty,Row,Section,Toggle,platform,tName,type Data} from './shared';
 import '../focused/native-additions.css';
 import '../focused/wisland.css';
 import '../focused/verification.css';
@@ -17,11 +21,6 @@ const Calculator=lazy(()=>import('../states/maxExpand/components/calculator/comp
 const Clock=lazy(()=>import('../states/maxExpand/components/worldClock/components/WorldClockTab').then(m=>({default:m.WorldClockTab})));
 const Toolbox=lazy(()=>import('../states/maxExpand/components/toolbox').then(m=>({default:m.ToolboxTab})));
 const Favorites=lazy(()=>import('../states/maxExpand/components/urlFavorites').then(m=>({default:m.UrlFavoritesTab})));
-const Wallpapers=lazy(()=>import('../focused/WallpaperMarketPage'));
-const Login=lazy(()=>import('../states/login/LoginContent').then(m=>({default:m.LoginContent})));
-const Register=lazy(()=>import('../states/register/RegisterContent').then(m=>({default:m.RegisterContent})));
-const Reset=lazy(()=>import('../states/resetPassword/ResetPasswordContent').then(m=>({default:m.ResetPasswordContent})));
-const tools=[['calculator','calc'],['worldClock','clock'],['urlFavorites','favorite'],['wallpaperMarket','photo'],['toolbox','tools'],['note','clip'],['timer','clock']];
 export function Remote({data,settings=false}:{data:Data;settings?:boolean}){
   const {state,report,act}=data;
   const remote=state.remote,access=state.sharing?.permissions;
@@ -82,16 +81,22 @@ export function Remote({data,settings=false}:{data:Data;settings?:boolean}){
 }
 function Widgets({data,tool}:{data:Data;tool:string}){
   const {state,act}=data;
-  const [note,setNote]=useState(state.widgets?.note??''),[saved,setSaved]=useState(false);
+  const current=state.widgets?.note??'';
+  const [draft,setDraft]=useState<{text:string;original:string}|null>(null),[saved,setSaved]=useState(false);
+  const note=draft?.text??current,changed=draft!==null&&current!==draft.original&&current!==note;
+  useEffect(()=>{if(draft&&draft.text===current)setDraft(null);},[current,draft]);
   const [minutes,setMinutes]=useState(25),[now,setNow]=useState(Date.now);
   const timer=state.widgets?.timer;
   useEffect(()=>{if(!timer?.deadline||tool!=='timer')return;const task=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(task);},[timer?.deadline,tool]);
   if(tool==='note')return <div className="box stack">
-    <small>{t('notesHint')}</small><textarea data-draft={note!==state.widgets?.note?'true':'false'} rows={10} maxLength={4000} aria-label={t('note')} value={note} onChange={e=>{setNote(e.target.value);setSaved(false);}}/>
-    <Button kind="primary" label={saved?'saved':'save'} onClick={async()=>{if(await act('widgets_save',{note}))setSaved(true);}}/></div>;
+    <small>{t('notesHint')}</small><textarea data-draft={note!==state.widgets?.note?'true':'false'} rows={10} maxLength={4000} aria-label={t('note')} value={note} onChange={e=>{setDraft({text:e.target.value,original:draft?.original??current});setSaved(false);}}/>
+    {changed&&<p role="alert">{toolLabels(data.pref.language).conflict}</p>}
+    <Button kind="primary" disabled={changed||!!state.widgets?.error} label={saved?'saved':'save'} onClick={async()=>{
+      if(await act('widgets_save',{note,previous:draft?.original??current})){setDraft(null);setSaved(true);}
+    }}/></div>;
   const remain=Math.max(0,timer?.deadline?timer.deadline-now:timer?.remaining??0);
   const save=(deadline:number,remaining:number)=>act('widgets_save',{timer:{deadline,remaining,completed:false}});
-  return <div className="box"><div className="clockFace">{String(Math.floor(remain/60000)).padStart(2,'0')} : {String(Math.ceil(remain/1000)%60).padStart(2,'0')}</div>
+  return <div className="box"><div className="clockFace">{timerText(timer,now)}</div>
     <Row title={t('minutes')}><input type="number" min={1} max={1440} aria-label={t('minutes')} value={minutes} onChange={e=>setMinutes(Math.min(1440,Math.max(1,Number(e.target.value))))}/>
       <Button label="resetTimer" onClick={()=>void save(0,Math.round(minutes*60000))}/>
       <Button kind="primary" label={timer?.deadline?'stopTimer':'setTimer'} onClick={()=>{setNow(Date.now());void (timer?.deadline?save(0,Math.max(0,timer.deadline-Date.now())):save(Date.now()+(remain||minutes*60000),0));}}/>
@@ -100,14 +105,21 @@ function Widgets({data,tool}:{data:Data;tool:string}){
 function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?:(key:string)=>void}){
   const {state:s,act}=data;
   const [reminder,setReminder]=useState<number|null>(null);
-  const due=s.desktop?.todos.filter(item=>s.desktop?.prompts.includes(item.id))??[];
-  const now=Date.now();
-  const sites=alerts&&!s.siteV2?.locked?(s.siteV2?.sources??[]).filter(source=>
-    source.availability==='online'&&(source.tasks.length||source.notices.some(n=>!n.archived&&!n.acknowledged&&(n.mutedUntil??0)<=now&&(n.expiresAt??Infinity)>now))):[];
+  const {due,sites,sensors,total}=reminders(s,data.pref);
   return <div className="taskPane">
-    {alerts&&!due.length&&!sites.length&&<p className="note">{t('noReminders')}</p>}
-    {!!sites.length&&<div className="box">{sites.map(source=><Row key={source.id} title={source.name} icon="site">
-      <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
+    {alerts&&!total&&<p className="note">{t('noReminders')}</p>}
+    {alerts&&!!sites.length&&<div className="box"><Section title="siteNotices"/>
+      {sites.map(site=><Row key={site.id} title={site.name} detail={site.message} icon="site">
+        <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
+    {alerts&&!!sensors.length&&<div className="box">{sensors.map(({name,index,metric,value})=>{
+      const latency=metric==='latency';
+      const unit=latency?' ms':'%';
+      const target=latency?t('other')+' '+index:t('serverNumber').replace('%d',String(index));
+      return <Row key={metric+index} title={name&&data.pref.showName?target+' · '+name:target}
+        detail={t(metric+'Notices')+' · '+value+unit} icon={latency?'devices':'ssh'}>
+        <Button label={latency?'devices':'ssh'} onClick={()=>navigate?.(latency?'devices':'ssh')}/>
+      </Row>;
+    })}</div>}
     {!!due.length&&<div className="box">
       <Section title="due"/>{due.map(item=><Row key={item.id} title={item.text}><Button label="later" onClick={()=>setReminder(item.id)}/>
         <Button label="complete" kind="primary" onClick={()=>void act('todo_update',{id:item.id,operation:'done',done:true})}/></Row>)}
@@ -116,17 +128,9 @@ function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?
     {!alerts&&<Todo advanceReminders={s.desktop?.advanceReminders}/>}
   </div>;
 }
-function AccountOrWallpapers(){
-  const page=useIslandStore(s=>s.state);
-  return <>
-    <div hidden={['login','register','resetPassword'].includes(page)}><Wallpapers/></div>
-    {page==='login'&&<Login/>}{page==='register'&&<Register/>}{page==='resetPassword'&&<Reset/>}
-  </>;
-}
 export default function Applications({page,tool,choose,data,settings,navigate}:{navigate?:(key:string)=>void;page:string;tool:string;choose:(k:string)=>void;data:Data;settings:(key:string)=>void}){
   const {state:s}=data;
-  if(page==='tools'&&!tool)return <div className="tools">{tools.map(([key,icon])=><button type="button" className="tile" key={key} onClick={()=>choose(key)}>
-    <span className="ft"><Icon id={icon}/></span><strong>{t(key)}</strong></button>)}</div>;
+  if(page==='tools'&&!tool)return <ToolLayout data={data} open={choose}/>;
   if(page==='tools'&&['timer','note'].includes(tool))return <Widgets data={data} tool={tool}/>;
   return <div className={'legacy max-expand-content app-'+(tool||page)}><Suspense fallback={<small>{t('loading')}</small>}>
     {(page==='todo'||page==='alerts')&&<Tasks data={data} alerts={page==='alerts'} navigate={navigate}/>}
@@ -140,7 +144,7 @@ export default function Applications({page,tool,choose,data,settings,navigate}:{
     </>}
     {page==='tools'&&<>
       {tool==='calculator'&&<Calculator/>}{tool==='worldClock'&&<Clock/>}{tool==='toolbox'&&<Toolbox/>}
-      {tool==='urlFavorites'&&<Favorites/>}{tool==='wallpaperMarket'&&<AccountOrWallpapers/>}
+      {tool==='urlFavorites'&&<Favorites/>}{suites.includes(tool)&&<Toolbox initial={tool as ToolboxSidebarKey}/>}
     </>}
   </Suspense></div>;
 }

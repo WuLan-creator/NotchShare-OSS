@@ -15,6 +15,8 @@ function quickPlan(){
     'tests/island-release.test.cjs',
     'tests/candidate-localization.test.cjs',
     'tests/desktop-1-1.test.cjs',
+    'tests/glass-island.test.cjs',
+    'tests/island-tools.test.cjs',
     'tests/island-studio-dock.test.cjs',
     'tests/island-studio-modules.test.cjs',
     'tests/island-studio-sites.test.cjs',

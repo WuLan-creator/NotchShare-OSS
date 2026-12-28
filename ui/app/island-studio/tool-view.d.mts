@@ -1,0 +1,6 @@
+import type {Data} from './tool-model.mjs'
+export function tileHTML(id:string,locale:string,data?:Data,engine?:string,now?:number):string
+export function labels(lang:string):Record<string,string>
+export function glyph(app:string):string
+export function badge(app:string):string
+export function builtinMark(host:string):string|undefined

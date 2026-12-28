@@ -1,0 +1,238 @@
+/* Existing business controls use the prototype's semantic colors and glass surfaces. */
+.island{
+  --ink:var(--text-1);--sub:var(--text-2);--hint:var(--text-3);--hot:var(--amber);
+  --plate:var(--platter);--stroke:var(--platter-rim);--faint:var(--sep);--btnText:#fff;
+  --glass:var(--ctrl-bg);--base:var(--ctrl-bg);--tint:var(--accent-soft);--over:var(--platter-hover);
+  --tab-count:4;--full-height:min(582px,var(--ns-work-height,582px));
+  color-scheme:dark;font-size:14px;line-height:1.45;isolation:isolate;
+  position:relative;inset:auto;transform:none;transition:none;flex:none;height:var(--full-height);
+}
+.island.light{color-scheme:light}
+.live .island:not(.small){width:min(var(--island-width,584px),var(--ns-work-width,100vw));container-type:inline-size}
+.island .shell-body{width:100%;height:100%;left:0;position:absolute}
+.island .hdr{width:calc(50% - 20px)}
+.hdr :is(h1,p){text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.hdr :is(h1,p):lang(en){letter-spacing:-.02em}
+.island[data-page=ssh] .hdr h1{font-size:21px}
+.island .grip{touch-action:none;z-index:9}
+.island .opts .ico{width:15px;height:15px}
+.island .palette{z-index:12;min-width:144px;background:var(--toast-bg);right:14px;top:48px;padding:5px}
+.island .palette button{border-radius:10px}
+.island .palette button.on{color:var(--accent-text)}
+.island .warning{position:absolute;bottom:0;inset-inline:15px;background:var(--toast-bg);box-shadow:inset 0 0 0 .5px var(--amber-soft);color:var(--amber);z-index:10}
+.island .warning:empty{display:none}
+.island .page{overflow:hidden}
+.island .list-scroll{min-height:0;max-height:none;scrollbar-width:auto;scrollbar-color:auto}
+.island .list-scroll::-webkit-scrollbar{display:block;width:6px}
+.island .cards{margin-bottom:4px}
+.island .list-scroll>.platter+.platter,.island .card+.card,.site-v2:not(:empty)+.linked-alert-rows:has(.card){margin-top:8px}
+.island :is(.card,.module-card,.clip-sheet,.site-status){border:none;box-shadow:inset 0 .5px 0 var(--platter-top),inset 0 0 0 .5px var(--platter-rim)}
+.island .server-summary{font-size:13px;min-height:50px}
+.island .server-summary span{margin-left:auto}
+.island .list-scroll>*{flex-shrink:0}
+.island .server-list{display:flex;flex-direction:column;gap:8px}
+.island .server-list>.platter.server-card{flex:none;margin:0}
+@container (min-width:490px){
+  .server-card:not(:has(.module-head small)){
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.45fr);
+    align-items:center;gap:14px;padding:11px 14px;min-height:59px
+  }
+  .server-card .module-head{min-width:0}
+  .server-card .usage{margin:0}
+}
+.island .server-card meter{height:6px}
+.island .feed-summary{min-height:58px}
+.island .feed-summary small{display:block}
+.island .feed-summary .r-body{flex:1}
+.island .feed-summary .capsule-btn{color:var(--accent-text)}
+.island .actions .primary,.island .primary{background:var(--accent);color:#fff}
+.island .actions .secondary,.island .drop-shelf .secondary{background:var(--ctrl-bg);color:var(--text-1)}
+.island .actions button:is(:hover,:focus-visible){filter:brightness(1.15)}
+.island .secondary,.island .actions button{border-radius:999px;height:auto;min-height:28px;padding:6px 12px;font-size:12px}
+.island .site-report-action{border-radius:16px;background:var(--ctrl-bg);color:var(--text-1);width:100%;border:0}
+.island .site-report-row [data-site-open]{color:var(--accent-text)}
+.island .site-report-head{min-height:44px}
+.island .site-report-row{align-items:center}
+.island .site-report-buttons summary{text-align:center;color:var(--text-2)}
+.island .drop-shelf{margin:0;min-height:64px;padding:10px;display:flex;justify-content:flex-start;gap:6px;flex-wrap:wrap}
+.island .drop-shelf span{color:var(--text-1);font-weight:600;flex:1;min-width:105px}
+.island .drop-shelf .ico{color:var(--accent-text)}
+.island .capsule-btn{flex:none}
+.island .simulate,.island .bottom-shelf .simulate{height:38px;margin:0;border-radius:14px;flex:none;font-size:13px;color:var(--accent-text);background:var(--platter);padding:6px 10px}
+.island .bottom-shelf{padding-bottom:0}
+.island .bottom-shelf:empty{display:none}
+.island .bottom-shelf .linked-info{margin:1px 0 4px}
+.island .entry{min-height:47px;--sep-inset:44px;padding:9px 12px;font-size:13.5px}
+.island .entry+.entry{border:0}
+.island .entry .task-copy{min-width:0;height:25px;padding:0 7px;width:auto;max-width:100px;color:var(--accent-text);border-radius:999px;font-size:11px;overflow:hidden}
+.island .entry .check:before{width:17px;height:17px;border-color:var(--text-3)}
+.island .entry .check:hover:before{border-color:var(--accent-text)}
+.island .entry time{font-size:11.5px;font-weight:500}
+.island .entry .late{color:var(--amber)}
+.island .entry:has(.task-copy) span{font-weight:500}
+.island .entry.done span{color:var(--text-3)}
+.island .meta{font-size:12px;margin:7px 1px 0;padding:3px 0;min-height:24px;display:flex;justify-content:space-between}
+.island .meta button{color:var(--accent-text)}
+.island .composer>.ico{width:16px;height:16px;color:var(--text-2)}
+.island .times{margin:9px 0 0;flex-wrap:wrap;row-gap:2px;align-items:center}
+.island .times button{flex:1 0 auto;min-width:48px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.island .datebar{margin-top:6px;min-height:32px}
+.island .datebar input{font-size:12px}
+.island .notice{margin:9px 0 0;padding:8px 10px;font-size:12px;gap:6px;flex-wrap:nowrap}
+.island .notice .ico{width:15px;height:15px}
+.island .notice>svg{color:var(--amber)}
+.island .notice button{font-size:11.5px;gap:1px;font-weight:600;color:var(--accent-text)}
+.island .empty,.island .clip-empty{height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:10px;color:var(--text-2);min-height:80px}
+.island .empty:not(.dropbox) .ico{width:42px;height:42px;stroke-width:1.15;padding:10px;border-radius:50%;background:var(--platter)}
+.island .tab-dock{gap:0;align-items:stretch;padding:4px;justify-content:flex-start}
+.island .tab-btn{min-width:0;flex:1 1 0;padding:0;letter-spacing:0;overflow:visible}
+.island .tab-btn svg{width:19px;height:19px}
+.island .tab-btn.active{font-weight:650}
+.island .tab-btn b{font-weight:680}
+.island .dock-lens{pointer-events:none}
+.island .tab-btn:lang(en){font-size:10.5px}
+.island .clip-sheet,.island .math,.island .chat-card{display:flex;flex-direction:column;min-height:0;flex:1}
+.island .clip-status,.island .clip-tools{flex:none}
+.island .clip-tools{padding:8px 10px}
+.island .clip-tools button{border-radius:15px}
+.island .clip-foot{flex:none;min-height:34px}
+.island .clip-row{padding:0 4px;gap:2px}
+.island .clip-row .clip-thumb{width:100%;height:100%;border-radius:inherit;position:absolute}
+.island .clip-list,.island .clip-empty,.island .clip-stage{margin:0;padding:5px;min-height:0;max-height:none}
+.island .clip-stage .clip-large{max-height:100%}
+.island .clip-type{height:36px;width:36px}
+.island .clip-list .clip-pick{height:59px}
+.island .chat-card,.island .math{margin-bottom:8px}
+.island .module-head{font-size:13px;align-items:center}
+.island .conversation,.island .keys{margin:5px 0;padding:8px 1px}
+.island .model-label,.island .conversation .user{color:var(--accent-text)}
+.island .ask-bar{padding:6px 6px 6px 10px}
+.island .ask-bar input{min-width:0}
+.island .keys{grid-template-rows:repeat(5,minmax(33px,1fr))}
+.island .keys button{height:auto;font-size:17px}
+.island .module-status{flex:none}
+.island .clip-tools span,.island .clip-status,.island .clip-peer{max-width:100%}
+@container(max-width:380px){
+  .hdr h1{font-size:19px}
+  .island .hdr{width:calc(50% - 36px);padding-left:13px}
+  .win-ctrls{right:8px;gap:3px;flex-direction:column}
+  .island .tab-btn{font-size:9px}
+  .island .entry{gap:4px}
+  .island .entry time{max-width:68px;white-space:normal}
+}
+@media(max-height:510px){
+  .live .island:not(.small,.peek) .pages{bottom:64px;top:104px}
+  .live .island:not(.small,.peek) #catSpriteCanvas{transform-origin:50% 0;transform:scale(.84)}
+  .live .island .tab-dock{height:48px;bottom:8px}
+  .live .island .notice{margin-top:4px;padding-block:4px}
+}
+/* Top auto-hide keeps browser tabs usable. Side capsules retain live server meters. */
+.live .island.small:not(.stowed):not([data-dock="left"],[data-dock="right"]),.review .island.small{width:266px;height:38px}
+.island.small{inset:auto;border-radius:999px;color-scheme:dark;background:#050507;line-height:1.2}
+.small :is(#catSpriteCanvas,#catHit,#catBubble){display:none}
+.live .island.small[data-dock] .strip{padding:0 12px;gap:8px}
+.island.small .strip>i{flex:none;background:var(--amber)}
+.island.small .strip>b{display:none}
+.island .strip .signal{height:17px;display:flex;align-items:center;gap:3px;padding-right:6px}
+.signal em{display:block;width:3px;height:8px;background:var(--ns-latency,#92909a);border-radius:4px}
+.signal em:nth-child(2){height:16px}
+.signal em:nth-child(3){height:12px}
+.island.small:is(.stowed,[data-dock="left"],[data-dock="right"]) .strip>:is(canvas,span:not(.ns-capsule)){display:none}
+.live .island.small:is(.stowed,[data-dock="left"],[data-dock="right"]) .strip{padding:0;gap:0}
+.live .island.small.stowed .strip>b{display:block;height:3px;border-radius:4px}
+.island.small.stowed .strip>i{display:none}
+.live .island.small.stowed:not([data-dock=left],[data-dock=right]) .strip>b{width:60px}
+.island .strip .ns-capsule{background:#050507}
+.island .strip .pill-info{text-align:left;line-height:1.3}
+.review .island{max-width:100%;margin:auto}
+.review{overflow:auto}
+.review #island-root{max-width:1060px}
+.review .slot{min-height:590px}
+.review .strip{height:100%}
+/* One travelling reflection, confined to the edge of the new card. */
+@property --notice-angle{syntax:'<angle>';inherits:false;initial-value:0deg}
+.island .fresh-notice{position:relative;isolation:isolate;border-radius:14px;outline:none}
+.island .fresh-notice::after{
+  content:"";position:absolute;pointer-events:none;inset:0;z-index:2;border-radius:inherit;
+  padding:2px;background:conic-gradient(from var(--notice-angle),transparent 0deg 245deg,
+    color-mix(in srgb,var(--accent-text) 25%,transparent) 277deg,var(--accent-text) 326deg,
+    #effcff 341deg,var(--accent-text) 350deg,transparent 360deg);
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  animation:noticeOrbit 2.65s cubic-bezier(.32,.1,.31,.98) var(--notice-elapsed,0ms) 1 both
+}
+@keyframes noticeOrbit{
+  0%{--notice-angle:12deg;opacity:0}
+  9%,83%{opacity:1}
+  100%{--notice-angle:372deg;opacity:0}
+}
+.island[data-reduce=true] .fresh-notice::after{animation:none;background:var(--accent-text);opacity:.7}
+@media(prefers-reduced-motion:reduce){
+  .island .fresh-notice::after{animation:none;background:var(--accent-text);opacity:.7}
+}
+.island.peek,.live .island.peek:not(.small){width:min(408px,var(--ns-work-width,408px));height:124px;border-radius:26px}
+.peek-body{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:6px;padding:14px 108px 15px 24px;line-height:1.4}
+.peek-title{display:flex;gap:7px;align-items:center;color:var(--accent-text);font-size:12px;font-weight:650}
+.peek-body strong{max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:15px}
+.pull-bar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);height:4px;width:44px;border-radius:2px;background:var(--text-3)}
+.island.peek #catSpriteCanvas{left:auto;right:-5px;top:0;transform-origin:50% 0;transform:scale(.86)}
+.island.peek #catHit,.island.peek #catBubble{display:none}
+.island.peek::after{content:"";position:absolute;right:26px;top:109px;height:5px;width:85px;background:var(--text-3);border-radius:9px;pointer-events:none}
+.island.peek .pull-bar{display:none}
+@media(prefers-reduced-motion:no-preference){
+  .island.peek:not([data-reduce=true]){animation:unroll .55s var(--spring) both}
+  .island.peek:not([data-reduce=true]) #catSpriteCanvas{animation:catchBar .55s var(--spring) both}
+  .island.peek:not([data-reduce=true]).lifting{animation:unroll .38s var(--spring) reverse both}
+  .island.peek:not([data-reduce=true]).lifting #catSpriteCanvas{animation:catchBar .38s var(--spring) reverse both}
+  @keyframes unroll{from{clip-path:inset(0 24% 94% round 19px)}to{clip-path:inset(0 0 0 round 26px)}}
+  @keyframes catchBar{0%{transform:translateY(-107px) scale(.86)}65%{transform:translateY(4px) scale(.86)}100%{transform:translateY(0) scale(.86)}}
+}
+.island[data-reduce=true] *{transition:none!important;animation:none!important}
+
+.file-empty strong{font-size:15px;color:var(--text-2);font-weight:600}
+.file-empty span{font-size:12px;max-width:90%;line-height:1.6}
+.island.peek .peek-body{padding-right:124px}
+@media(prefers-reduced-motion:no-preference){
+  .island.peek:not([data-reduce=true])::after{animation:barDrop .55s var(--spring) both}
+  .island.peek:not([data-reduce=true]).lifting::after{animation:barDrop .38s var(--spring) reverse both}
+  .island.peek:not([data-reduce=true]) .peek-body{animation:revealText .48s ease both}
+  @keyframes barDrop{0%{transform:translateY(-107px)}65%{transform:translateY(4px)}100%{transform:translateY(0)}}
+  @keyframes revealText{0%,25%{opacity:0}100%{opacity:1}}
+}
+
+/* Keep room for the sprite, the real desktop shortcut and the prototype pin. */
+.island .win-ctrls{gap:4px;right:13px;top:13px}
+.island .wbtn{height:24px;width:24px}
+.island .wbtn[data-act=live-desktop]{background:var(--ctrl-bg);color:var(--text-1)}
+.island .wbtn[data-act=live-desktop]:hover{background:var(--ctrl-hover)}
+.island .entry .r-body{display:flex;align-items:baseline;flex-direction:column;gap:2px}
+.island .entry .r-body .r-title{display:-webkit-box;white-space:normal;flex:none;max-width:100%;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:14px;font-weight:530}
+.island .entry .r-body time{margin:0;color:var(--text-2);max-width:none}
+.island .entry .r-body time.late{color:var(--amber)}
+.island .entry .task-copy{padding:4px 9px}
+.island .file-transfer{margin-bottom:8px}
+.island .file-transfer .row{padding:12px 15px;min-height:62px}
+.island .file-transfer .r-sub{line-height:1.5;overflow-wrap:anywhere;white-space:normal}
+.island .file-transfer .actions{display:flex;gap:7px;padding:0 14px 12px 58px;flex-wrap:wrap}
+.island .file-transfer .actions .primary{padding:6px 12px;font-size:12px;border-radius:999px}
+@container (max-width:380px){
+  .island .win-ctrls{display:grid;grid-template-columns:repeat(2,24px)}
+  .island .hdr h1{font-size:20px}
+}
+
+/* A native light-dismiss popover keeps the six choices above scroll masks. */
+.island .pause-menu {
+  position:fixed;inset:clamp(56px,32vh,184px) 26px auto auto;margin:0;width:min(260px,90vw);
+  padding:10px;border:1px solid var(--platter-rim);border-radius:18px;color:var(--text-1);
+  background:#22242b;box-shadow:0 12px 32px #0004;text-align:start;
+}
+.island.light .pause-menu{background:#f5f6fb}
+.island .pause-menu:popover-open{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.island .pause-menu strong{grid-column:1/-1;font-size:12px;color:var(--text-2);padding:3px 6px 5px}
+.island .pause-menu button{font-size:13px;color:var(--text-1);height:34px;background:var(--ctrl-bg);border-radius:12px}
+.island .pause-menu button:hover,.island .pause-menu button:focus-visible{color:var(--accent-text);background:var(--accent-soft)}
+.island .pause-menu button[data-id="0"]{color:var(--accent-text);grid-column:1/-1}
+.island .feed-summary .pause-toggle{color:var(--text-1)}
+.island[data-quiet=true] .feed-summary .pause-toggle{background:var(--accent-soft);color:var(--accent-text)}
+.island[data-quiet=true] .tab-badge{display:none}
+@container(max-width:440px){.island .feed-summary .medallion{display:none}.island .feed-summary .capsule-btn{font-size:11px;padding:0 8px}}

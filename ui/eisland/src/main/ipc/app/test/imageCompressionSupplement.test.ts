@@ -35,6 +35,7 @@ interface ChildFixture extends EventEmitter { stderr: EventEmitter }
 interface WindowFixture { isDestroyed: () => boolean; webContents: { send: ReturnType<typeof vi.fn> } }
 const io = vi.hoisted(() => ({
   handlers: new Map<string, HandlerFixture>(),
+  unlink: vi.fn(),
   stored: false,
   content: '',
   outputs: new Set<string>(),
@@ -58,6 +59,7 @@ vi.mock('fs', () => ({
   existsSync: (path: string) => path.endsWith('image-compression-tasks.json') ? io.stored : io.outputs.has(path),
   readFileSync: io.read, writeFileSync: io.write, mkdirSync: io.mkdir, statSync: io.stat,
 }));
+vi.mock('fs/promises', () => ({ unlink: io.unlink }));
 vi.mock('child_process', () => ({ spawn: io.spawn }));
 vi.mock('../../../utils/ffmpegPath', () => ({ getFfmpegBinary: () => 'fixture-ffmpeg' }));
 
@@ -238,12 +240,21 @@ describe('图片压缩参数、格式、进程与广播', () => {
     });
     await expect(invoke('start', { inputPaths: ['source.jpg'] })).resolves.toMatchObject({ ok: true, results: [{ success: false }] });
   });
-  it('压缩输出 stat 失败产生失败任务，原图零字节成功时比率为零', async () => {
+  it('压缩输出 stat 失败产生失败任务，空白输出不得报压缩成功', async () => {
     await register();
     io.stat.mockImplementation((path) => { if (path.includes('_compressed')) throw new Error('stat output'); return { size: 100 }; });
     await expect(invoke('start', { inputPaths: ['source.jpg'] })).resolves.toMatchObject({ results: [{ error: 'output file not found' }] });
     io.stat.mockReturnValue({ size: 0 });
-    await expect(invoke('start', { inputPaths: ['zero.jpg'] })).resolves.toMatchObject({ results: [{ ratio: 0, success: true }] });
+    await expect(invoke('start', { inputPaths: ['zero.jpg'] })).resolves.toMatchObject({ results: [{ ratio: 0, success: false, error: 'empty_output' }] });
+  });
+  it.each([100, 130])('压缩后为 %i 字节时保留更小或等大的原图', async (bytes) => {
+    await register();
+    io.stat.mockImplementation(path => ({size: path.includes('_compressed') ? bytes : 100}));
+    await expect(invoke('start', {inputPaths:['small.png']})).resolves.toMatchObject({
+      results:[{status:'skipped',outputPath:'',ratio:0,success:false}],
+    });
+    expect(io.unlink).toHaveBeenCalledOnce();
+    expect(io.unlink).toHaveBeenCalledWith('small_compressed.png');
   });
   it('广播跳过销毁窗口、隔离发送错误并对正常窗口送达', async () => {
     await register();

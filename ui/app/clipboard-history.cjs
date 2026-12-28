@@ -85,6 +85,12 @@ function valid(row) {
 function createHistory({directory, storage, now = Date.now, changed = () => {}}) {
   const root = path.join(directory, 'clipboard-history-v1')
   const index = path.join(root, 'index.enc')
+  // This preference is independent of both pairing and the encrypted index.
+  // It must survive a locked keyring or a memory-only session.
+  const preference = path.join(directory, 'clipboard-history-settings.json')
+  let enabled
+  try { enabled = JSON.parse(fs.readFileSync(preference, 'utf8'))?.enabled === true }
+  catch (error) { enabled = error.code === 'ENOENT' }
   let persistent = secure(storage)
   let rows = [], closed = false, timer, queue = Promise.resolve()
   const fresh = (row, time) => row.at > time - AGE && row.at <= time + 300000
@@ -181,6 +187,13 @@ function createHistory({directory, storage, now = Date.now, changed = () => {}})
 
   return {
     get persistent() { return persistent },
+    get enabled() { return enabled },
+    setEnabled(value) {
+      if (typeof value !== 'boolean' || closed) throw Error('invalid_request')
+      fs.mkdirSync(directory, {recursive:true, mode:0o700})
+      require('../updater/common.cjs').atomic(preference, {enabled:value})
+      enabled = value
+    },
     list(offset = 0, count = LIMIT) {
       const time = now()
       const live = rows.filter(row => fresh(row, time))
@@ -197,7 +210,7 @@ function createHistory({directory, storage, now = Date.now, changed = () => {}})
       return {page:current,pages,total,rows:this.list(current*count,count)}
     },
     add({mime, data, source, at = now(), id} = {}) {
-      if (!identifier(source) || (id != null && !identifier(id)) || !Number.isSafeInteger(at) ||
+      if (!enabled || !identifier(source) || (id != null && !identifier(id)) || !Number.isSafeInteger(at) ||
           !fresh({at}, now()) || !accepted(mime, data)) return Promise.resolve(null)
       const copy = Buffer.from(data)
       return enqueue(async () => {

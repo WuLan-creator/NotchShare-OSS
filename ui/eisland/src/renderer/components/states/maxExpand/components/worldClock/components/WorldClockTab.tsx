@@ -40,7 +40,7 @@ import { WorldClockCityPicker } from './WorldClockCityPicker';
 /**
  * 世界时钟 Tab — 最大展开模式下的世界时钟面板
  */
-export function WorldClockTab(): ReactElement {
+export function WorldClockTab({ compact = false }: { compact?: boolean } = {}): ReactElement {
   const { t } = useTranslation();
   const state = useWorldClockState();
   const [removeHoveredTimezone, setRemoveHoveredTimezone] = useState<string | null>(null);
@@ -101,7 +101,7 @@ export function WorldClockTab(): ReactElement {
           {state.ticks.map((tick) => (
             <WorldClockCard
               key={tick.timezone}
-              tick={tick}
+              tick={compact && tick.compactTime ? { ...tick, formattedTime: tick.compactTime } : tick}
               onRemove={handleRemoveCity}
               onToggleOverview={handleToggleOverview}
               overviewSelected={overviewConfig.timezones.includes(tick.timezone)}

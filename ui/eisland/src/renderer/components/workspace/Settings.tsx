@@ -1,5 +1,7 @@
+import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
+import {ChatKey,TodoTimes} from './TodoTimes';
 import {lazy,Suspense,useEffect,useState} from 'react';
-import {labels as original,errorText} from '@notchshare/candidate-text';
+import {errorText} from '@notchshare/candidate-text';
 import {Button,Choices,Icon,IconButton,Modal,Row,Section,Toggle,route,selected,tName,type Data,type Preferences} from './shared';
 import {t} from './strings';
 import UpdateSettings from './UpdateSettings';
@@ -16,7 +18,7 @@ export const sections=['general','look','island','layout','sharing','bell','todo
 export const navigation:Record<string,string>={todoSettings:'todo',alerts:'bell',general:'settings',sharing:'devices',siteSettings:'site',sshSettings:'ssh',models:'ai',updates:'reset',help:'info',settings:'settings'};
 export const keywords:Record<string,string>={
   general:'语言 language 登录 启动 自启 名称 节能 低功耗 性能 内存 默认 重置 退出',look:'主题 紧凑 颜色 深色 浅色 动画 密度',island:'位置 悬停 灵动岛 停靠 显示器 连接',
-  layout:'排序 隐藏 显示 页面 工作区 工具',sharing:'键盘 鼠标 键鼠 共享 剪贴板 远程控制 主屏 免确认 授权 撤销 无人值守 remote access RDP 方向 屏幕 权限 排列 桌面 穿屏 拖动 辅助功能 录屏',
+  layout:'排序 隐藏 显示 页面 工作区 工具',sharing:'键盘 鼠标 键鼠 共享 剪贴板 本机 历史 同步 clipboard history sync 远程控制 主屏 免确认 授权 撤销 无人值守 remote access RDP 方向 屏幕 权限 排列 桌面 穿屏 拖动 辅助功能 录屏',
   bell:'免打扰 提醒 静音 恢复 通知 传输 alerts notifications',todoSettings:'待办 提醒 时间 到期 deadline reminder tasks',siteSettings:'网站 导入 监控 管理 模块 授权 website monitor',sshSettings:'SSH 主机 服务器 凭证 密码 监控 server password',models:'AI 账号 对话 模型 Kimi Codex',
   updates:'版本 安装 下载 自动更新 GitHub 令牌 许可 更新',help:'问题 反馈 建议'};
 const dependencies:Record<string,string>={todoSettings:'todo',models:'ai',siteSettings:'site',sshSettings:'ssh'};
@@ -30,14 +32,19 @@ function Sharing({data}:{data:Data}){
     <ScreenLayout data={data}/>
     <Section title="clipboard"/>
     <div className="box">
+      <Row title={t('clipRecord')} detail={t(s.clipboard?.persistent?'clipRecordHint':'clipSessionHint')} icon="clip">
+        <Toggle label="clipRecord" disabled={s.clipboard?.locked!==false} on={!!s.clipboard?.historyEnabled}
+          change={enabled=>void act('clipboard_history_config',{enabled})}/>
+      </Row>
       <Row title={t('clipTarget')} detail={t('clipNote')} icon="devices">
         <select aria-label={t('clipTarget')} value={current?.id??''} disabled={!s.peers.length} onChange={e=>setPending(e.target.value)}>
           <option value="" disabled>{t(s.peers.length?'choose':'noPeers')}</option>
           {s.peers.map((v,i)=><option key={v.id} value={v.id}>{p.showName?v.name:t('other')+' '+(i+1)}</option>)}
         </select>
       </Row>
-      <Row title={t('clipboard')} detail={s.clipboard?.error?errorText(s.clipboard.error):original.clipboardHint} icon="clip">
-        <Toggle label="clipboard" disabled={!s.sharing||(!current&&s.peers.length>1)} on={!!s.sharing?.clipboard} change={enabled=>void act('clipboard_config',{enabled})}/>
+      <Row title={t('clipSync')} detail={s.sharing?.clipboard&&s.clipboard?.error?errorText(s.clipboard.error):t('clipSyncHint')} icon="devices">
+        <Toggle label="clipSync" disabled={!s.sharing||(!current&&!s.sharing.clipboard)||s.clipboard?.locked===true}
+          on={!!s.sharing?.clipboard} change={enabled=>void act('clipboard_config',{enabled})}/>
       </Row>
     </div>
     {(s.remote||p.platform==='win32'||p.platform==='darwin'||s.peers.length)?<><Section title="remote"/><Remote settings data={data}/></>:null}
@@ -103,6 +110,7 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
         {toggle('autoHide','autoHideHint',p.dock!=='top')}
         {pick('monitor',['primary','current'],undefined,'screen')}
         {toggle('hover','hoverHint')}</div>
+      <ChatKey pref={p} save={save}/>
       {p.error&&<p role="alert">{t(p.error==='storage_error'?'savingError':p.error==='island_drag_unavailable'?'dragUnavailable':'fallback')}</p>}
     </>}
     {section==='layout'&&<>
@@ -122,20 +130,28 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
       <p className="note below">{t('layoutLimit')}</p>
     </>}
     {section==='sharing'&&<Sharing data={data}/>}
-    {section==='todoSettings'&&enabled.has('todo')&&<>
-      <div className="box">
-        <Row title={t('defaultTime')} detail={t('defaultTimeHint')}>
-          <select data-todo-default aria-label={t('defaultTime')} value={p.todoPreset} onChange={e=>void save({todoPreset:e.target.value as Preferences['todoPreset']})}>
-            {['none','min1','min10','tomorrow'].map(id=><option key={id} value={id}>{t('preset_'+id)}</option>)}
-          </select>
-        </Row>
-        {toggle('todoNotices',p.quiet?'quietActive':undefined,p.quiet)}
-      </div>
-    </>}
+    {section==='todoSettings'&&enabled.has('todo')&&<TodoTimes pref={p} save={save}/>}
     {section==='bell'&&<>
-      <div className="box">{toggle('quiet','quietHint')}</div>
-      <Section title="notifications"/><div className="box">{(['fileNotices','siteNotices','remoteNotices','updateNotices'] as const).filter(key=>key!=='fileNotices'||enabled.has('files'))
-        .filter(key=>key!=='siteNotices'||enabled.has('site')).map(key=>toggle(key,undefined,p.quiet))}</div>
+      <div className="box">{toggle('quiet','quietHint')}
+        {p.muteUntil>Date.now()&&<Row title={toolLabels(p.language).pauseAlerts}
+          detail={toolLabels(p.language).until+' '+new Date(p.muteUntil).toLocaleString(p.language)}>
+          <Button onClick={()=>void save({muteUntil:0})}>{toolLabels(p.language).resumeAlerts}</Button>
+        </Row>}
+      </div>
+      <Section title="islandEvents"/>
+      <p className="note">{t('islandEventsHint')}</p>
+      <div className="box" data-reminder-types>
+        {toggle('todoNotices','dueEvent')}
+        {toggle('siteNotices','siteEvent')}
+        {toggle('cpuNotices','serverEvent')}
+        {toggle('ramNotices','serverEvent')}
+        {toggle('diskNotices','serverEvent')}
+        {toggle('latencyNotices','latencyEvent')}
+      </div>
+      <Section title="notifications"/><div className="box">
+        {enabled.has('files')&&toggle('fileNotices',undefined,p.quiet)}
+        {toggle('remoteNotices',undefined,p.quiet)}{toggle('updateNotices',undefined,p.quiet)}
+      </div>
       {enabled.has('site')&&<><Section title="muted"/><div className="box">{s.mutedSites?.length?s.mutedSites.map(site=><Row key={site.key} title={site.name}><Button label="unmute" onClick={()=>void act('website_unmute',{key:site.key})}/></Row>):<Row title={t('noneMuted')}/>}</div></>}
     </>}
     {section==='siteSettings'&&enabled.has('site')&&<>
@@ -146,7 +162,7 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
       </details>
     </>}
     {section==='sshSettings'&&enabled.has('ssh')&&<div className="legacy notchshare-native"><Ssh mode="settings"/></div>}
-    {section==='models'&&enabled.has('ai')&&<Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/>}
+    {section==='models'&&enabled.has('ai')&&<><ChatKey pref={p} save={save}/><Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/></>}
     {section==='help'&&<Support data={data}/>}
     {section==='updates'&&<UpdateSettings data={data} setAutomatic={autoUpdate=>void save({autoUpdate})}/>}
   </Suspense>;

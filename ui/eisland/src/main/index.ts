@@ -158,7 +158,7 @@ if (!gotTheLock) {
 }
 
 let mainWindow: BrowserWindow | null = null;
-let notchRuntime: {stop:()=>Promise<void>;startup:(enabled?:boolean)=>{enabled:boolean}}|undefined;
+let notchRuntime: {toolChanged?:(key:string)=>void;stop:()=>Promise<void>;startup:(enabled?:boolean)=>{enabled:boolean}}|undefined;
 let notchClosing=false;
 if(process.env.NOTCH_EISLAND==='1')app.on('before-quit',event=>{
   if(!notchRuntime||notchClosing)return;
@@ -660,6 +660,7 @@ function registerIpcHandlers(): void {
   registerStoreIpcHandlers({
     storeDir,
     onWrite: (key) => {
+      notchRuntime?.toolChanged?.(key);
       if (TRAY_MENU_STORE_KEYS.has(key)) refreshTrayMenu();
     },
   });

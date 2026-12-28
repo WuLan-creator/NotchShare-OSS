@@ -369,6 +369,7 @@ export function DownloadToolSection({
             key={page}
             className={`settings-app-page-dot ${downloadPage === page ? 'active' : ''}`}
             data-label={pageLabels[page]}
+            aria-label={pageLabels[page]}
             type="button"
             onClick={() => setDownloadPage(page)}
           />

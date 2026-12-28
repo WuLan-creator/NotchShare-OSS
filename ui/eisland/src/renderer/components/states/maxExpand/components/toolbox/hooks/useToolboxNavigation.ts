@@ -41,8 +41,8 @@ import type { ToolboxIndexCardId, ToolboxSidebarKey, ToolboxNavigationState } fr
  * @param language - 当前语言，切换时刷新搜索结果。
  * @returns 页面状态、导航卡片及编辑操作。
  */
-export function useToolboxNavigation(t: TFunction, language: string): ToolboxNavigationState {
-  const [activeSidebar, setActiveSidebar] = useState<ToolboxSidebarKey>('index');
+export function useToolboxNavigation(t: TFunction, language: string, initial: ToolboxSidebarKey = 'index'): ToolboxNavigationState {
+  const [activeSidebar, setActiveSidebar] = useState<ToolboxSidebarKey>(initial);
   const [downloadPage, setDownloadPage] = useState<DownloadPageKey>('create');
   const [fileCompressionPage, setFileCompressionPage] = useState<FileCompressionPageKey>('imageCompression');
   const [formatFactoryPage, setFormatFactoryPage] = useState<FormatFactoryPageKey>('image');

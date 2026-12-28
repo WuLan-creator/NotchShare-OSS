@@ -42,7 +42,7 @@ interface ImageCompressionTask {
   inputPath: string;
   outputPath: string;
   quality: number;
-  status: 'completed' | 'failed';
+  status: 'completed' | 'skipped' | 'failed';
   success: boolean;
   originalBytes: number;
   compressedBytes: number;
@@ -78,6 +78,10 @@ export function FileCompressionToolSection({
   setFileCompressionPage,
 }: FileCompressionToolSectionProps): ReactElement {
   const { t } = useTranslation();
+  const [limited,setLimited]=useState(false);
+  useEffect(()=>{
+    if(window.api?.toolVideoAvailable)void window.api.toolVideoAvailable().then(ok=>setLimited(!ok)).catch(()=>setLimited(true));
+  },[]);
   const pageRef = useRef<FileCompressionPageKey>(fileCompressionPage);
   pageRef.current = fileCompressionPage;
   const layoutRef = useRef<HTMLDivElement | null>(null);
@@ -181,11 +185,12 @@ export function FileCompressionToolSection({
       });
 
       const successCount = nextResults.filter((item) => item.success).length;
+      const skippedCount = nextResults.filter(item => item.status === 'skipped').length;
       setStatusMessage(
         t('maxExpand.toolbox.fileCompression.messages.done', {
           success: successCount,
           total: nextResults.length,
-        }),
+        }) + (skippedCount ? ' · ' + t('maxExpand.toolbox.fileCompression.messages.skipped', {count:skippedCount}) : ''),
       );
       setSelectedImages([]);
     }).catch(() => {
@@ -225,7 +230,7 @@ export function FileCompressionToolSection({
             <div className="settings-card">
               <div className="settings-card-header">
                 <div className="settings-card-title">{t('maxExpand.toolbox.fileCompression.title')}</div>
-                <div className="settings-card-subtitle">{t('maxExpand.toolbox.fileCompression.subtitle')}</div>
+                <div className="settings-card-subtitle">{t(limited?'maxExpand.toolbox.fileCompression.limited':'maxExpand.toolbox.fileCompression.subtitle')}</div>
               </div>
               <div className="settings-card-body">
                 <div className="settings-hotkey-row">
@@ -348,6 +353,8 @@ export function FileCompressionToolSection({
                           after: formatBytes(item.compressedBytes),
                           ratio: `${(item.ratio * 100).toFixed(1)}%`,
                         })
+                        : item.status === 'skipped' ? t('maxExpand.toolbox.fileCompression.kept')
+                        : item.error === 'cleanup_failed' ? t('maxExpand.toolbox.fileCompression.cleanupFailed')
                         : t('maxExpand.toolbox.fileCompression.resultFailed', {
                           reason: item.error || '-',
                         })}
@@ -356,6 +363,7 @@ export function FileCompressionToolSection({
                       {t('maxExpand.toolbox.fileCompression.taskMeta', {
                         status: item.status === 'completed'
                           ? t('maxExpand.toolbox.fileCompression.status.completed')
+                          : item.status === 'skipped' ? t('maxExpand.toolbox.fileCompression.status.skipped')
                           : t('maxExpand.toolbox.fileCompression.status.failed'),
                         quality: item.quality,
                       })}

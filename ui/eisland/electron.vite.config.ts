@@ -97,6 +97,7 @@ export default defineConfig(({ mode }): UserConfig => {
         rollupOptions: {
           input: {
             Workspace: resolve(__dirname, 'src/renderer/html/Workspace.html'),
+            IslandTools: resolve(__dirname, 'src/renderer/html/IslandTools.html'),
             DynamicIslandIndex: resolve(__dirname, 'src/renderer/html/DynamicIslandIndex.html'),
             DynamicIslandStandalone: resolve(__dirname, 'src/renderer/html/DynamicIslandStandalone.html'),
             DynamicIslandAibackground: resolve(__dirname, 'src/renderer/html/DynamicIslandAibackground/index.html'),

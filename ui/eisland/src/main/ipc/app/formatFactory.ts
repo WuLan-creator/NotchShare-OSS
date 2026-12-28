@@ -28,11 +28,12 @@
  * @author 鸡哥
  */
 
-import { BrowserWindow, dialog, ipcMain } from 'electron';
+import { toolWindow } from './toolWindow';
+import { dialog, ipcMain } from 'electron';
 import { spawn } from 'child_process';
 import { existsSync, statSync } from 'fs';
 import { basename, dirname, extname, join } from 'path';
-import { getFfmpegBinary } from '../../utils/ffmpegPath';
+import { canRunFfmpeg, getFfmpegBinary } from '../../utils/ffmpegPath';
 import type { ExtractVideoTrackOptions, ExtractVideoTrackResult } from './types';
 
 /**
@@ -68,13 +69,14 @@ function runFfmpeg(args: string[]): Promise<{ code: number; stdout: string; stde
  * 注册格式工厂 IPC 处理器
  */
 export function registerFormatFactoryIpcHandlers(): void {
+  ipcMain.handle('format-factory:available', () => canRunFfmpeg());
   /**
    * format-factory:pick-video
    * @description 选择视频文件对话框
    */
   ipcMain.handle('format-factory:pick-video', async (event) => {
     try {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) return null;
       const result = await dialog.showOpenDialog(win, {
         title: '选择视频文件',
@@ -119,11 +121,12 @@ export function registerFormatFactoryIpcHandlers(): void {
     if (trackType !== 'audio' && trackType !== 'video') {
       return { success: false, error: 'invalid track type' };
     }
-    if (!outputFormat || typeof outputFormat !== 'string') {
+    const allowed = trackType === 'audio' ? ['mp3','aac','wav','flac','ogg'] : ['mp4','mkv','avi','webm'];
+    if (!allowed.includes(outputFormat)) {
       return { success: false, error: 'invalid output format' };
     }
 
-    const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+    const win = toolWindow(event.sender);
     if (!win) return { success: false, error: 'no window' };
 
     const sourceBase = basename(filePath, extname(filePath));
@@ -141,6 +144,7 @@ export function registerFormatFactoryIpcHandlers(): void {
       return { success: false, error: 'canceled' };
     }
     const outputPath = saveResult.filePath;
+    if (outputPath.toLowerCase() === filePath.toLowerCase()) return {success:false,error:'source_is_output'};
 
     try {
       const args: string[] = [

@@ -1,7 +1,9 @@
 'use strict';
 const path=require('node:path'),fs=require('node:fs');
+const {initialGrid,validGrid,engines}=require('./island-studio/tool-model.mjs');
 const {atomic}=require('../updater/common.cjs');
 const {validPlace}=require('./island-geometry.cjs');
+const {sensorAlerts,defaultTimes,validTime,validOptions,reconcile}=require('./workspace-alerts.cjs');
 const legacyPages=['todo','ai','site','ssh','tools'];
 const standard=['todo','alerts','clip','files'];
 const pages=[...standard,'ai','site','ssh','tools'];
@@ -25,13 +27,14 @@ function restore(saved){
   return validate(saved);
 }
 const enumerated={
-  todoPreset:['none','min1','min10','tomorrow'],
+  searchEngine:engines,
+  chatKey:['Space','J','K','off'],
   locale:['system','zh-CN','zh-TW','en-US','ja-JP'],
   theme:['system','light','night'],tone:['blue','iris','pine'],density:['normal','compact'],
   dock:['top','left','right','floating','off'],metric:['link','activity','reminders'],
   workload:['economy','balanced'],monitor:['primary','current'],
 };
-const switches=['autoHide','wallpaper','reduce','hover','showName','autoUpdate','quiet','fileNotices','todoNotices','siteNotices','updateNotices','remoteNotices'];
+const switches=['autoHide','wallpaper','reduce','hover','showName','autoUpdate','quiet','fileNotices','todoNotices','siteNotices','updateNotices','remoteNotices','cpuNotices','ramNotices','diskNotices','latencyNotices'];
 function migrated(directory){
   const names={todo:'todo',aiChat:'ai',websiteStatus:'site',serverStatus:'ssh',calculator:'tools',worldClock:'tools',toolbox:'tools',urlFavorites:'tools',wallpaperMarket:'tools'};
   let items=[];
@@ -46,15 +49,26 @@ function migrated(directory){
   }
   return expandLegacy([...order,...legacyPages.filter(id=>!order.includes(id))],legacyPages.filter(id=>!visible.has(id)));
 }
+const pauses=[0,5,30,60,360,720,1440];
+function muteDeadline(minutes,now=Date.now()){
+  if(!pauses.includes(minutes))throw Error('invalid_request');
+  return minutes ? now+minutes*60000 : 0;
+}
+function quiet(p,now=Date.now()){return p.quiet===true||p.muteUntil>now;}
 function defaults(directory,platform=process.platform){
-  return {locale:'system',todoPreset:'none',wallpaper:true,theme:'system',tone:'blue',density:'normal',dock:'top',autoHide:true,placement:null,hover:true,reduce:false,showName:true,metric:'link',
-    workload:platform==='win32'?'balanced':'economy',monitor:'primary',autoUpdate:true,quiet:false,
+  return {toolGrid:initialGrid(),searchEngine:'bing',locale:'system',todoPreset:'none',todoOptions:defaultTimes(),chatKey:'Space',wallpaper:true,theme:'system',tone:'blue',density:'normal',dock:'top',autoHide:true,placement:null,hover:true,reduce:false,showName:true,metric:'link',
+    workload:platform==='win32'?'balanced':'economy',monitor:'primary',autoUpdate:true,quiet:false,muteUntil:0,
+    cpuNotices:true,ramNotices:true,diskNotices:true,latencyNotices:true,
     fileNotices:true,todoNotices:true,siteNotices:true,updateNotices:true,remoteNotices:true,...migrated(directory)};
 }
 function validate(patch){
   const fail=()=>{throw Error('invalid_request');};
   if(!patch||typeof patch!=='object'||Array.isArray(patch))fail();
   for(const [name,value] of Object.entries(patch)){
+    if(name==='toolGrid'&&validGrid(value))continue;
+    if(name==='muteUntil'&&Number.isSafeInteger(value)&&value>=0&&value<=8640000000000000)continue;
+    if(name==='todoPreset'&&validTime(value))continue;
+    if(name==='todoOptions'&&validOptions(value))continue;
     if(name==='placement'&&validPlace(value))continue;
     if(Object.hasOwn(enumerated,name)&&enumerated[name].includes(value))continue;
     if(switches.includes(name)&&typeof value==='boolean')continue;
@@ -71,7 +85,7 @@ class Preferences {
     this.first=!fs.existsSync(this.file);this.error='';
     if(!this.first)try{
       if(fs.statSync(this.file).size>16384)throw Error();
-      this.value={...this.value,...restore(JSON.parse(fs.readFileSync(this.file,'utf8')))};
+      this.value=reconcile({...this.value,...restore(JSON.parse(fs.readFileSync(this.file,'utf8')))});
     }catch{this.error='storage_error';this.value.autoUpdate=false;}
   }
   save(patch,reset=false){
@@ -81,6 +95,7 @@ class Preferences {
       if('dock' in patch||next.dock!=='floating')next.placement=null;
       else if(next.placement&&patch.monitor)next.placement={...next.placement,display:-1};
     }
+    reconcile(next);
     try{atomic(this.file,next);}catch{throw Error('storage_error');}
     this.error='';this.value=next;return next;
   }
@@ -136,6 +151,6 @@ function linkDelay(state){
 }
 function presentation(pref,state,locale){
   return {...pref,language:languageFor(pref.locale,locale),pages:visiblePages(pref),delay:linkDelay(state),
-    servers:state?.sshServers||[]};
+    sensors:sensorAlerts(pref,state),servers:state?.sshServers||[]};
 }
-module.exports={Preferences,WindowActivity,canRestart,compact,defaults,validate,visiblePages,languageFor,linkDelay,presentation};
+module.exports={muteDeadline,quiet,Preferences,WindowActivity,canRestart,compact,defaults,validate,visiblePages,languageFor,linkDelay,presentation};

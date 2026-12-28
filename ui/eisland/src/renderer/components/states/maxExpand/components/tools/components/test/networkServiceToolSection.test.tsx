@@ -29,14 +29,14 @@ import { nodes, render, text, value } from '../../../../test/componentHarness';
 import { NetworkServiceToolSection } from '../NetworkServiceToolSection';
 import { fire, fireAsync } from './toolTestEvents';
 
-interface Response { ok: boolean; status: number; body: string; }
-const netFetch = vi.fn<() => Promise<Response>>();
+type Response = Awaited<ReturnType<Window['api']['toolLookup']>>;
+const netFetch = vi.fn<Window['api']['toolLookup']>();
 
 describe('NetworkServiceToolSection', () => {
   beforeEach(() => {
     netFetch.mockReset();
-    netFetch.mockResolvedValue({ ok: true, status: 200, body: '{"ip":"127.0.0.1"}' });
-    vi.stubGlobal('window', { api: { netFetch } });
+    netFetch.mockResolvedValue({kind:'loopback'});
+    vi.stubGlobal('window', { api: { toolLookup: netFetch } });
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -48,38 +48,33 @@ describe('NetworkServiceToolSection', () => {
     expect(value(render(NetworkServiceToolSection), 'button', 'disabled')).toBe(false);
   });
 
-  it.each([
-    { body: '{"ip":"127.0.0.1","latitude":0,"longitude":0}', label: '顶层响应' },
-    { body: '{"code":200,"data":{"ip":"127.0.0.1","latitude":0,"longitude":0}}', label: '嵌套响应' },
-  ])('$label保留零经纬度，缺失字段使用占位符', async ({ body }) => {
-    netFetch.mockResolvedValue({ body, ok: true, status: 200 });
-    fire(render(NetworkServiceToolSection), 'input', 'onChange', 0, { target: { value: ' 127.0.0.1 ' } });
-    await fireAsync(render(NetworkServiceToolSection), 'button', 'onClick');
-    const tree = render(NetworkServiceToolSection);
-    expect(netFetch).toHaveBeenCalledWith('https://uapis.cn/api/v1/network/ipinfo?ip=127.0.0.1', { method: 'GET', timeoutMs: 10000 });
-    expect(value(tree, '.ipinfo-result-ip', 'children')).toBe('127.0.0.1');
-    expect(value(tree, '.ipinfo-result-value', 'children', 4)).toBe('0');
-    expect(value(tree, '.ipinfo-result-value', 'children', 5)).toBe('0');
-    expect(value(tree, '.ipinfo-result-badge', 'children')).toBe('-');
-    expect(nodes(tree, '.ipinfo-error')).toHaveLength(0);
+  it.each(['local','loopback','invalid'])('displays the local classification %s',async kind=>{
+    netFetch.mockResolvedValueOnce({kind});
+    fire(render(NetworkServiceToolSection),'input','onChange',0,{target:{value:' 127.0.0.1 '}});
+    await fireAsync(render(NetworkServiceToolSection),'button','onClick');
+    expect(netFetch).toHaveBeenCalledWith('127.0.0.1');
+    expect(text(render(NetworkServiceToolSection))).toContain('ipinfo.'+kind);
   });
-
-  it.each([
-    { response: { ok: false, status: 503, body: '' }, error: 'ipinfo.httpError' },
-    { response: { ok: true, status: 200, body: '  <html>error</html>' }, error: 'ipinfo.nonJson' },
-    { response: { ok: true, status: 200, body: '{' }, error: 'ipinfo.failed' },
-    { response: { ok: true, status: 200, body: '{}' }, error: 'ipinfo.failed' },
-    { response: { ok: true, status: 200, body: '{"code":500,"msg":"API error","data":{}}' }, error: 'API error' },
-    { response: { ok: true, status: 200, body: '{"code":500,"message":"fallback message","data":{}}' }, error: 'fallback message' },
-  ])('无效响应 $error清除结果并提供错误信息', async ({ response, error }) => {
-    netFetch.mockResolvedValue(response);
-    fire(render(NetworkServiceToolSection), 'input', 'onChange', 0, { target: { value: 'x & y' } });
-    await fireAsync(render(NetworkServiceToolSection), 'button', 'onClick');
-    expect(text(render(NetworkServiceToolSection))).toContain(error);
-    expect(nodes(render(NetworkServiceToolSection), '.ipinfo-result-card')).toHaveLength(0);
-    expect(netFetch).toHaveBeenCalledWith('https://uapis.cn/api/v1/network/ipinfo?ip=x%20%26%20y', expect.anything());
+  it('keeps zero coordinates and clears stale results after a change',async()=>{
+    netFetch.mockResolvedValueOnce({info:{ip:'8.8.8.8',latitude:'0',longitude:'0'}});
+    fire(render(NetworkServiceToolSection),'input','onChange',0,{target:{value:'8.8.8.8'}});
+    await fireAsync(render(NetworkServiceToolSection),'button','onClick');
+    const tree=render(NetworkServiceToolSection);
+    expect(value(tree,'.ipinfo-result-ip','children')).toBe('8.8.8.8');
+    expect(value(tree,'.ipinfo-result-value','children',4)).toBe('0');
+    expect(value(tree,'.ipinfo-result-value','children',5)).toBe('0');
+    expect(value(tree,'.ipinfo-result-badge','children')).toBe('-');
+    fire(tree,'input','onChange',0,{target:{value:'::1'}});
+    expect(nodes(render(NetworkServiceToolSection),'.ipinfo-result-card')).toHaveLength(0);
   });
-
+  it.each([{error:'offline'},{info:{}},{kind:'public'}])('reports failed lookups and offers retry',async response=>{
+    netFetch.mockResolvedValueOnce(response);
+    fire(render(NetworkServiceToolSection),'input','onChange',0,{target:{value:'8.8.8.8'}});
+    await fireAsync(render(NetworkServiceToolSection),'button','onClick');
+    const tree=render(NetworkServiceToolSection);
+    expect(text(tree)).toContain('ipinfo.failed');
+    expect(value(tree,'button','disabled')).toBe(false);
+  });
   it('请求挂起时禁用查询并防止重复请求，异常后恢复', async () => {
     const deferred = Promise.withResolvers<Response>();
     netFetch.mockReturnValue(deferred.promise);

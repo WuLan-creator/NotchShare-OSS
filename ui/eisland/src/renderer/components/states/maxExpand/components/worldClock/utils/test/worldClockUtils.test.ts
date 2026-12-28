@@ -227,6 +227,9 @@ describe('world clock translation and time', () => {
       expect(tick.formattedTime).toBe(getWorldClockTime(timezone, timezone, now).formattedTime);
       expect(tick.formattedTime).toContain('Jan 1, 2026');
       expect(tick.formattedTime).toContain(expected);
+      expect(tick.compactTime).toBe(new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone, hourCycle: 'h23', timeStyle: 'medium',
+      }).format(now));
       expect(tick.formattedDate).toBe(new Intl.DateTimeFormat('zh-CN', { timeZone: timezone, month: 'numeric', day: 'numeric' }).format(now));
     });
   });

@@ -1,0 +1,102 @@
+#window .tg-editor{
+  display:grid;grid-template-columns:minmax(0,2fr) minmax(217px,1fr);gap:18px;
+  height:max(418px,calc(100vh - 115px));max-height:810px;align-items:start
+}
+.tg-map,.tg-library{
+  background:var(--paper);min-width:0;border-radius:22px;
+  box-shadow:inset 0 0 0 1px var(--line);padding:18px;
+}
+.tg-map{background:linear-gradient(155deg,var(--paper) 20%,var(--solid))}
+#window .tg-editor h2{font-size:16px;font-weight:650;margin:0;color:var(--ink)}
+.tg-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tg-toolbar span{font-size:12px;color:var(--muted);margin-right:auto;font-variant-numeric:tabular-nums}
+.tg-toolbar button{font-size:12px;padding:5px 9px;background:var(--tint);border-radius:11px;color:var(--accent)}
+.tg-toolbar button:disabled{color:var(--muted);background:var(--fill)}
+.tg-toolbar button:hover:not(:disabled){background:var(--selection)}
+.tg-help{min-height:22px;margin:7px 0 15px;color:var(--muted);font-size:13px}
+.tg-help[data-warn=true]{color:var(--red)}
+.tg-frame{width:100%;aspect-ratio:554/380;position:relative;max-width:880px;margin:0 auto}
+.tg-editor .tg-board{
+  transform-origin:0 0;position:absolute;inset:0 auto auto 0;
+  --tg-fg:var(--ink);--tg-mute:var(--muted);--tg-active:var(--accent);
+  --tg-card:var(--paper);--tg-line:var(--line);--tg-hi:var(--soft);
+  --tg-control:var(--fill);--tg-over:var(--tint);
+}
+.tg-slot{display:grid;place-items:center;pointer-events:none;border:1.5px dashed var(--line);border-radius:20px;
+  color:color-mix(in srgb,var(--muted) 45%,transparent);font-size:22px;font-weight:400;transition:background-color .1s}
+/* The preview uses the same grid areas and the same artwork as a saved tile.
+   Only real conflicts sit above it, so the uncovered cells remain legible. */
+.tg-slot[data-hit]{border-color:transparent;color:transparent}
+.tg-slot[data-hit=bad]{
+  z-index:6;background:color-mix(in srgb,var(--red) 11%,transparent);
+  border:2px solid var(--red);position:relative;box-shadow:inset 0 0 9px #b4232926
+}
+.tg-slot[data-hit=bad]::after{
+  content:'×';display:grid;place-items:center;position:absolute;right:6px;top:6px;
+  width:19px;height:19px;color:var(--on);background:var(--red);font-size:16px;
+  line-height:1;font-weight:600;border-radius:50%;box-shadow:0 1px 4px #0002
+}
+.tg-editor .tg-tile{z-index:1;background-color:var(--paper);border-radius:20px;overflow:visible}
+.tg-editor .tg-app{box-shadow:inset 0 0 0 1px var(--tg-line)}
+.tg-editor .tg-widget{border:0}
+.tg-art{display:contents;pointer-events:none}
+.tg-art *{pointer-events:none!important}
+.tg-editor .tg-grab{position:absolute;inset:0;width:100%;height:100%;border-radius:20px;cursor:grab;z-index:2}
+.tg-editor .tg-grab:hover{background:color-mix(in srgb,var(--accent) 5%,transparent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tg-editor .tg-grab:active,.tg-entry:active{cursor:grabbing}
+.tg-editor .tg-minus{
+  position:absolute;z-index:3;top:-4px;left:-4px;border:1px solid var(--line);border-radius:50%;
+  width:22px;height:22px;background:var(--paper);box-shadow:0 2px 5px #0002;color:var(--muted);--sz:14px
+}
+.tg-editor .tg-minus:hover{color:white;background:var(--red);border-color:var(--red)}
+.tg-library{max-height:100%;height:100%;overflow:auto;padding:16px 12px;scrollbar-width:thin;overscroll-behavior:contain}
+#window .tg-library h2{margin:0 4px 10px}
+#window .tg-editor .tg-library small{display:block;margin:-4px 4px 12px}
+.tg-apps{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-bottom:15px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.tg-choices{display:flex;flex-direction:column;gap:8px}
+.tg-entry{position:relative;border-radius:16px;min-width:0;color:var(--ink);background:var(--fill);cursor:grab;transition:background-color .15s}
+.tg-entry:hover{background:var(--tint)}
+.tg-launch{width:100%;min-width:0;gap:6px;display:flex;align-items:center;justify-content:center;flex-direction:column;
+  height:88px;padding:11px 5px 7px;font-size:12px;cursor:grab;border-radius:16px}
+.tg-launch span:last-child:not(.tg-icon){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tg-launch .tg-icon{width:36px;height:36px;font-size:22px}
+.tg-launch span{line-height:1.25}
+.tg-offer .tg-launch{flex-direction:row;justify-content:flex-start;height:62px;gap:10px;text-align:left;padding:8px 32px 8px 12px;font-size:13px}
+#window .tg-offer .tg-launch small{font-size:12px;font-variant-numeric:tabular-nums;margin:4px 0 0}
+.tg-plus{position:absolute;top:5px;right:5px;width:21px;height:21px;background:var(--paper);color:var(--accent);border-radius:50%;font-size:17px;line-height:1}
+.tg-offer .tg-plus{top:50%;transform:translateY(-50%);right:10px}
+.tg-plus:hover{background:var(--accent);color:var(--on)}
+@media(max-width:970px){
+  #window .tg-editor{gap:12px}
+  .tg-map,.tg-library{padding:12px}
+  .tg-toolbar{gap:5px}.tg-toolbar button{padding:4px 6px}
+}
+@media(min-width:1450px){#window .tg-editor{height:calc(100vh - 120px);max-height:none}.tg-apps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+#window .banner:not([hidden])+.pageContents .tg-editor{height:max(396px,calc(100vh - 162px))}
+#window .tg-library{scrollbar-gutter:stable}
+#window .tg-launch:active{cursor:grabbing}
+#window .tg-slot:not([data-hit]){transition:none}
+
+.tg-editor :is(.tg-entry,.tg-tile){touch-action:none;user-select:none}
+.tg-editor[data-dragging=true],.tg-editor[data-dragging=true] *{cursor:grabbing!important;user-select:none}
+.tg-editor[data-dragging=true]{overflow:clip}
+.tg-editor[data-dragging=true] .tg-map{z-index:1}
+.tg-editor[data-dragging=true] .tg-minus{visibility:hidden}
+.tg-editor[data-dragging=true] .tg-grab:hover{box-shadow:none;background:none}
+.tg-editor [data-collision=true]{opacity:.72}
+.tg-editor [data-lifted=true]{opacity:.28}
+.tg-editor .tg-help{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:22px}
+.tg-editor .tg-board .tg-ghost{
+  position:absolute;inset:0;pointer-events:none;z-index:4;
+  transform:translate3d(var(--drag-x),var(--drag-y),0);
+  opacity:.86;box-shadow:0 9px 25px #0004,inset 0 0 0 1px var(--line);
+  outline:1.5px solid var(--accent);outline-offset:-1px;
+}
+.tg-editor .tg-ghost *{pointer-events:none!important}
+.tg-editor .tg-board .tg-ghost[data-drop=valid]{opacity:.86;background-color:var(--paper)}
+.tg-editor .tg-board .tg-ghost[data-drop=blocked]{
+  opacity:.70;outline:2px dashed var(--accent);box-shadow:0 3px 12px #0002
+}
+.tg-editor .tg-board .tg-ghost[data-drop=remove]{opacity:.46;outline-color:var(--muted)}
+.tg-editor .tg-library[data-return=true]{box-shadow:inset 0 0 0 2px var(--accent);background:var(--tint)}

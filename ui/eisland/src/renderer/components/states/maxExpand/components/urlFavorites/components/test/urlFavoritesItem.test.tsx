@@ -45,6 +45,18 @@ describe('UrlFavoritesItem', () => {
     expect(text(expanded)).toContain('urlFavoritesTab.resolvingTitle');
     expect(text(expanded)).toContain('urlFavoritesTab.noNote');
   });
+  it('uses a local icon and immediate hostname in a restricted island view', () => {
+    vi.stubGlobal('window', { api: {} });
+    try {
+      const tree = render(Component, { ...props, item: { ...item, title: item.url } });
+      expect(text(tree)).toContain('example.com');
+      expect(text(tree)).not.toContain('urlFavoritesTab.resolvingTitle');
+      expect(nodes(tree, '.url-favorites-initial')).toHaveLength(1);
+      expect(nodes(tree, 'img')).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('opens the website without toggling and routes edit, remove and drop actions', () => {
     const tree = render(Component, props);
     const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };

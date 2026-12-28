@@ -1,0 +1,153 @@
+/* The host owns the outer glass shell, title and persistent back button. */
+:root{
+  color-scheme:dark;
+  --color-text-rgb:245,246,251;
+  --color-accent-rgb:67,169,255;
+  --color-island-bg:#1c1e23;
+  --icon-invert:1;
+  --thin:rgba(255,255,255,.09);
+  --fill:rgba(255,255,255,.067);
+  --face:linear-gradient(130deg,#20242bfa,#191b1ef5 75%);
+  --accent:#53b4ff;
+  --ghost:rgba(235,235,245,.67);
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --color-text-rgb:24,26,34;
+  --color-accent-rgb:0,117,228;
+  --color-island-bg:#f5f5f7;
+  --icon-invert:0;
+  --thin:rgba(60,60,67,.11);
+  --fill:rgba(60,60,67,.063);
+  --face:linear-gradient(130deg,#fff,#f8f9fcf7 75%);
+  --accent:#0063c9;
+  --ghost:rgba(30,32,42,.68);
+}
+:root{
+  --color-text:rgb(var(--color-text-rgb));
+  --color-island-text:var(--color-text);
+  --island-max-text-color:var(--color-text);
+  font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
+  color:var(--color-text);
+}
+*{box-sizing:border-box;min-width:0;scrollbar-color:rgba(var(--color-text-rgb),.24) transparent;scrollbar-width:thin}
+html,body,#root{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:transparent}
+body{-webkit-user-select:none;user-select:none}
+button,input,textarea,select{font-family:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{
+  outline:2px solid var(--accent);outline-offset:-2px
+}
+input,textarea,pre,code,.file-hash-result-value,.ipinfo-result-value{user-select:text;-webkit-user-select:text}
+input::placeholder,textarea::placeholder{color:var(--ghost)}
+#root>main :is(.translate-swap-icon,.translate-lang-ai-icon,.world-clock-card-remove-icon,.world-clock-card-add-overview-icon){
+  filter:brightness(0) invert(var(--icon-invert))
+}
+img.no-filter,[data-theme=light] img.no-filter{filter:none;opacity:1}
+#root>main{
+  display:flex;align-items:stretch;flex-direction:column;
+  height:100%;padding:12px 14px;
+  background:var(--face);border:.5px solid var(--thin);border-radius:19px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+  overflow:hidden auto;overscroll-behavior:contain
+}
+#root>main>.tool-loading,#root>main>[role=alert]{margin:auto;color:var(--ghost)}
+#root>main[data-tool=worldClock]{padding:4px}
+#root>main .world-clock-title{font-size:15px}
+#root>main .world-clock-header{padding:7px 10px}
+#root>main .world-clock-card{background:var(--fill);border:.5px solid var(--thin);border-radius:15px}
+#root>main .world-clock-card--selected{background:rgba(var(--color-accent-rgb),.12)}
+#root>main .world-clock-card-time{font-size:29px;font-weight:450;font-variant-numeric:tabular-nums}
+#root>main .world-clock-card-meta{color:var(--ghost);flex-wrap:wrap;gap:2px 6px}
+#root>main .world-clock-picker-sidebar{transition:none}
+#root>main .world-clock-picker-sidebar--visible{width:min(45%,260px)}
+#root>main .world-clock-add-btn{background:rgba(var(--color-accent-rgb),.16)}
+#root>main .world-clock-add-btn-icon{opacity:.88;width:17px;height:17px}
+#root>main .world-clock-grid{gap:8px;padding:0 8px 8px}
+#root>main .world-clock-card{padding:9px 13px}
+#root>main .world-clock-card :is(.world-clock-card-label,.world-clock-card-meta){margin-block:0}
+#root>main .world-clock-card-header{margin-bottom:1px}
+#root>main .world-clock-card-time{line-height:1.1}
+#root>main .world-clock-sidebar--compact{min-width:0}
+#root>main .world-clock-sidebar--compact .world-clock-card{column-gap:5px;padding:10px}
+#root>main .world-clock-sidebar--compact .world-clock-card-time{font-size:23px}
+#root>main .world-clock-picker-sidebar:not(.world-clock-picker-sidebar--visible){visibility:hidden}
+#root>main .world-clock-picker-search{width:auto;font-size:13px}
+#root>main .world-clock-picker-item{padding-inline:8px;margin:0}
+#root>main .world-clock-picker-item-tz{max-width:55%;overflow:hidden;text-overflow:ellipsis;color:var(--ghost)}
+#root>main .world-clock-picker-item-label{font-size:13px}
+#root>main .world-clock-card-label,#root>main .world-clock-picker-item-label{overflow:hidden;text-overflow:ellipsis}
+#root>main .url-favorites-title{font-size:15px}
+#root>main .url-favorites-count,#root>main .url-favorites-empty{color:var(--ghost)}
+#root>main .url-favorites-input-bar{gap:6px;flex-wrap:wrap}
+#root>main .url-favorites-input{flex:1 1 110px}
+#root>main .url-favorites-list{min-height:65px}
+#root>main .url-favorites-item{border-radius:12px;flex-shrink:0}
+#root>main .url-favorites-summary{grid-template-columns:20px minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) auto}
+#root>main :is(.url-favorites-site-name,.url-favorites-folder-label){max-width:100%}
+#root>main .url-favorites-note{padding-right:0}
+#root>main .url-favorites-expand-indicator{color:var(--accent)}
+#root>main .url-favorites-folder-bar:not(.url-favorites-folder-bar--open),
+#root>main .url-favorites-import-export-panel:not(.url-favorites-import-export-panel--open),
+#root>main .url-favorites-editor-wrapper:not(.url-favorites-editor-wrapper--open){visibility:hidden}
+#root>main .url-favorites-favicon{object-fit:contain}
+#root>main .url-favorites-initial{
+  display:grid;place-items:center;width:20px;height:20px;border-radius:6px;font-size:12px;font-weight:600;
+  color:var(--accent);background:rgba(var(--color-accent-rgb),.14)
+}
+#root>main .settings-card{
+  padding:0;background:none;border:0;box-shadow:none;gap:10px;flex-shrink:0
+}
+#root>main .settings-card+.settings-card{border-top:1px solid var(--thin);border-radius:0;padding-top:12px}
+#root>main .settings-card-title{font-size:15px;font-weight:600}
+#root>main :is(.settings-card-subtitle,.settings-music-hint,.software-list-empty-subtitle){color:var(--ghost);font-size:12px}
+#root>main :is(.settings-hotkey-row,.file-hash-row,.settings-card-inline-row){display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+#root>main .settings-lyrics-source-btn{
+  min-height:32px;min-width:min-content;line-height:1.35;border:0;padding:6px 12px;
+  white-space:normal;overflow-wrap:anywhere;cursor:pointer;border-radius:10px;
+  font-size:13px;background:var(--fill);color:var(--accent);font-weight:550
+}
+#root>main .settings-lyrics-source-btn:hover:not(:disabled){background:rgba(var(--color-accent-rgb),.17)}
+#root>main .settings-lyrics-source-btn.download-start-btn-full{flex:1;min-width:80px}
+#root>main .settings-lyrics-source-btn:is(.disabled,:disabled){color:var(--ghost);opacity:.6;cursor:default}
+#root>main :is(input:not([type=radio],[type=checkbox],[type=range]),select){min-height:32px}
+#root>main .settings-app-pages-layout{flex-direction:column;gap:10px;margin:0}
+#root>main .settings-app-page-main{min-height:0;overflow-x:hidden;padding:1px 4px 1px 0}
+#root>main :is(.settings-field-label,.settings-field-hint){color:var(--ghost)}
+#root>main .settings-app-page-main .settings-card-body{gap:8px}
+#root>main input[type=range]{accent-color:var(--accent)}
+#root>main :is(input,textarea)::placeholder{color:rgba(var(--color-text-rgb),.52)}
+#root>main .settings-app-page-dots{
+  order:-1;display:flex;gap:3px;border-radius:13px;flex:none;padding:3px;background:var(--fill)
+}
+#root>main .settings-app-page-dot{
+  flex:1;position:static;min-height:28px;border-radius:10px;padding:3px 6px;
+  font-size:13px;color:var(--ghost);font-weight:550;line-height:1.25
+}
+#root>main .settings-app-page-dot::after{content:attr(data-label)}
+#root>main .settings-app-page-dot:hover{background:var(--fill)}
+#root>main .settings-app-page-dot.active{background:var(--color-island-bg);color:var(--accent);box-shadow:0 1px 3px #0002}
+#root>main .translate-text-area-wrapper{min-width:0;min-height:95px}
+#root>main .translate-lang-dropdown-menu{max-height:135px;overflow-y:auto;background:var(--color-island-bg)}
+#root>main .translate-lang-dropdown-trigger{height:32px}
+#root>main .translate-textarea{font-size:13px;padding:8px 10px}
+#root>main .translate-panel .settings-card-body{gap:8px}
+#root>main .software-list{flex:1}
+#root>main .software-list-empty{margin:auto}
+#root>main .software-list-card{border-radius:13px;background:var(--fill)}
+#root>main .file-hash-input{min-width:130px;flex:1}
+#root>main .file-hash-algo-group{flex-wrap:wrap}
+#root>main .file-hash-algo-btn.active{color:var(--accent);background:rgba(var(--color-accent-rgb),.14)}
+#root>main .file-hash-result-value,#root>main .ipinfo-result-value{white-space:normal;overflow-wrap:anywhere}
+#root>main .settings-card-body,#root>main .settings-card-header{overflow-wrap:anywhere}
+@media(max-width:440px){
+  #root>main .world-clock-container--split .world-clock-sidebar{flex:0 0 45px}
+  #root>main .world-clock-sidebar--compact :is(.world-clock-grid,.world-clock-title){display:none}
+  #root>main .world-clock-sidebar--compact .world-clock-header{padding:7px}
+  #root>main .world-clock-picker-sidebar--visible{flex:1}
+  #root>main .url-favorites-summary{grid-template-columns:20px minmax(0,1.7fr) minmax(0,1fr) auto}
+  #root>main .url-favorites-folder-label{display:none}
+  #root>main .translate-text-area-group{flex-direction:column;flex:none}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

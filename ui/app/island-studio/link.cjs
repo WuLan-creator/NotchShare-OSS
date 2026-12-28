@@ -17,7 +17,7 @@ function siteView(state) {
     id:source.id,name:source.name,canAct:source.canAct,
     diagnosticCount:source.diagnostics?.length || 0,
     availability:source.availability,
-    notices:source.notices.map(({id,kind,name,reason,count,at,mutedUntil,action_path,archived,silent,related,expiresAt})=>({id,kind,name,reason,count,at,mutedUntil,archived,silent,related,expiresAt,
+    notices:source.notices.map(({id,kind,name,reason,count,at,mutedUntil,action_path,acknowledged,archived,silent,related,expiresAt})=>({id,kind,name,reason,count,at,mutedUntil,acknowledged,archived,silent,related,expiresAt,
       hasAction:!!action_path})),
     tasks:source.tasks.map(task=>({
       id:task.id,revision:task.revision,kind:task.kind,title:task.title,body:task.body,
@@ -29,13 +29,14 @@ function siteView(state) {
   }))}
 }
 
-function createLive({open,allowed,qa,preferences,onMove}) {
-  let settings=preferences
+function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotices,tool}) {
+  let settings=preferences,panel
   const profile = path.join(app.getPath(qa?'userData':'appData'),'notchshare-island-studio')
   fs.mkdirSync(profile,{recursive:true,mode:0o700})
   const sites = createSites()
   const history=require('../clipboard-history.cjs').createHistory({
-    directory:profile,storage:qa?null:safeStorage,changed:historyChanged
+    directory:profile,storage:qa&&!(preview&&process.platform==='win32')?null:safeStorage,
+    changed:()=>{handler?.clip?.historyChanged?.();historyChanged()}
   })
   // Only accept locally pinned identities. The KVM layout, incoming requests
   // and further pairing events cannot increase clipboard access.
@@ -43,7 +44,7 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     ? require('./trial-core.cjs').trialCore({profile,root:process.env.NOTCH_INSTALL_ROOT})
     : require('./unix-trial.cjs').readGrant(profile,app.getPath('userData'))
   function historyChanged(){
-    if (enabled && win && !win.isDestroyed()) win.webContents.send('studio:history')
+    if (enabled && win && !win.isDestroyed()) win.webContents.send('studio:history',handler?.clip?.locked!==false)
   }
   let win, files, handler, hosted, snapshot, previous, pending, lastHealth, chooser=false
   let enabled = false, offline=false
@@ -67,7 +68,9 @@ function createLive({open,allowed,qa,preferences,onMove}) {
   const active = page => !!currentPages?.includes(page)
   const websites = () => active('alerts') || active('site')
   const siteSnapshot = () => siteLocked() || !websites() ? {locked:true,sources:[]} : siteView(siteState)
+  const local=require('./local-chat.cjs').createLocalChat({context:()=>snapshot?.workspace,discover:!qa||preview})
   const chat = createQuickChat({
+    local,
     models:()=>handler?.models,allowed:()=>active('ai') && siteAllowed(),
     emit:data=>win.webContents.send('studio:ai-text',data)
   })
@@ -77,7 +80,7 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     offline=state.error==='core_unavailable'
     siteState=state.siteV2
     const locked=siteLocked()
-    const workspace=workspaceView(state.workspace,locked)
+    const workspace=workspaceView(state.workspace,locked,state.widgets)
     const hasSites=!locked && (workspace.pages.includes('alerts') || workspace.pages.includes('site'))
     if(locked || !workspace.pages.includes('ai')) chat.clear()
     const next = {...files.snapshot(state),offline,workspace,
@@ -85,10 +88,12 @@ function createLive({open,allowed,qa,preferences,onMove}) {
         route:handler.clip.state.enabled?(handler.clip.preferred?
           (handler.clip.state.peer===handler.clip.preferred?'primary':'fallback'):
           handler.clip.state.legacyBridge?'bridge':'single'):'off',
-        protected:history.persistent,error:handler.clip.historyError?'clipboard_history_storage':handler.clip.state.error||'',
+        protected:history.persistent,error:handler.clip.state.error||'',
+        historyEnabled:handler.clip.state.historyEnabled,historyError:handler.clip.state.historyError||'',
+        locked:handler.clip.locked!==false,
         count:handler.clip.state.enabled?handler.clip.state.peers?.length||0:0},
       sites:hasSites ? (siteState?.readOnly || sites.snapshot(state,handler.isMuted)) : {total:0,online:false,alerts:[]},
-      publicStatus:hasSites && workspace.pages.includes('site')?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
+      publicStatus:hasSites?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
       siteV2:hasSites ? siteView(siteState) : {locked:true,sources:[]},siteNotices:hasSites && allowed('siteNotices'),
       fileNotices:allowed('fileNotices'),todoNotices:allowed('todoNotices')}
     const key=JSON.stringify(next)
@@ -100,9 +105,67 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     if(enabled && !win.isDestroyed()) win.webContents.send('studio:snapshot',next)
     health()
   }
+  // Both windows read the same bounded store. Do not expose payloads in the
+  // state stream. Recheck visibility and lock state after asynchronous reads.
+  async function historyAction(action,a,b,visible){
+    const clip=handler?.clip
+    const epoch=clip?.captureEpoch
+    const canAccess=()=>!!clip&&!clip.closed&&clip.locked===false&&clip.captureEpoch===epoch&&visible()
+    if(!canAccess())throw Error('clipboard_locked')
+    if(action==='history-list'){
+      const display=name=>settings?.showName===false?'':name
+      const names=new Map((snapshot?.peers||[]).map(p=>[p.id,display(p.name)]))
+      const page=history.page(a)
+      const rows=page.rows.map(row=>({...row,source:names.get(row.source)||'',
+        origin:row.source==='local'?'self':names.has(row.source)?'peer':'removed'}))
+      const {enabled,group,peers:ids,historyEnabled,historyError,error}=clip.state
+      const peers=enabled?(snapshot?.peers||[]).filter(p=>ids?.includes(p.id)).map(({name,online})=>({name:display(name),online})):[]
+      return {...page,persistent:history.persistent,historyEnabled,historyError,enabled,group,peers,error,rows}
+    }
+    if(action==='history-config')return clip.setHistory(a)
+    if(action==='history-clear')return history.clear()
+    if(typeof a!=='string'||!a||a.length>192)throw Error('invalid_request')
+    if(action==='history-image')return historyImage(history,a,b,canAccess)
+    if(action==='history-copy')return clip.restore(a,canAccess)
+    if(action==='history-remove')return history.remove(a)
+    throw Error('invalid_request')
+  }
   async function invoke(action,a,b) {
     if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
-    if(action==='ai-profile')return chat.profile()
+    if(action==='tool'){
+      if(a==='shortcuts'){
+        const limit=()=>settings?.toolGrid?.some(item=>item.id==='software4')?8:
+          settings?.toolGrid?.some(item=>item.id==='software2')?4:0
+        const count=limit()
+        const allowed=()=>count>0&&count===limit()&&active('tools')&&!siteLocked()&&
+          win&&!win.isDestroyed()&&(qa&&!preview||win.isVisible()&&!win.isMinimized())
+        return require('../tool-services.cjs').widgetApps(win,b,count,qa&&!preview,allowed)
+      }
+      if(a==='panel'){
+        if(b?.action==='close')return panel?.handle(b)
+        if(!active('tools')||siteLocked()||!panel||(!win.isVisible()&&!(qa&&!preview)))throw Error('clipboard_locked')
+        return panel.handle(b)
+      }
+      if(!active('tools')||!siteAllowed())throw Error('clipboard_locked')
+      if(a==='note'){
+        if(typeof b?.note!=='string'||typeof b.previous!=='string')throw Error('invalid_request')
+        return handler.saveWidget({note:b.note},b.previous).note
+      }
+      if(a==='timer'){
+        if(!b)throw Error('invalid_request')
+        return handler.saveWidget({timer:b}).timer
+      }
+      return tool(a,b)
+    }
+    if(action==='notices-pause'){
+      if(!active('alerts')||!siteAllowed()||typeof pauseNotices!=='function')throw Error('invalid_request')
+      return pauseNotices(a)
+    }
+    if(action==='ai-profile'){
+      if(!active('ai')||!siteAllowed())throw Error('chat_locked')
+      if(!handler?.models?.status()?.selected)await local.prepare()
+      return chat.profile()
+    }
     if(action==='ai-send')return chat.send(a,b)
     if(action==='ai-cancel')return chat.cancel()
     if(action==='ai-clear')return chat.clear()
@@ -118,31 +181,20 @@ function createLive({open,allowed,qa,preferences,onMove}) {
       return todos.invoke(action,a,b)
     }
     if (typeof action==='string'&&action.startsWith('history-')) {
-      if (!handler || handler.clip.locked || (!qa && !win.isVisible())) throw Error('clipboard_locked')
-      if (action==='history-list'){
-        const names=new Map((snapshot?.peers||[]).map(p=>[p.id,p.name]))
-        const page=history.page(a)
-        const rows=page.rows.map(row=>({...row,source:names.get(row.source)||'',
-          origin:row.source==='local'?'self':names.has(row.source)?'peer':'removed'}))
-        const {enabled,group,peers:ids}=handler.clip.state
-        const peers=enabled?(snapshot?.peers||[]).filter(p=>ids?.includes(p.id)).map(({name,online})=>({name,online})):[]
-        return {...page,persistent:history.persistent,enabled,group,peers,error:snapshot?.clipboard?.error||'',rows}
-      }
-      if (action==='history-clear')return history.clear()
-      if (typeof a!=='string' || a.length>192) throw Error('invalid_request')
-      if (action==='history-image') return historyImage(history,a,b,()=>
-        !!handler && !handler.clip.locked && !win.isDestroyed() && (qa || win.isVisible()))
-      if (action==='history-copy')return handler.clip.restore(a)
-      if (action==='history-remove')return history.remove(a)
-      throw Error('invalid_request')
+      return historyAction(action,a,b,()=>!!win&&!win.isDestroyed()&&((qa&&!preview)||win.isVisible()))
     }
     if (action==='desktop') {
-      if(['layout','models','site','ssh'].includes(a)) {
-        if(a!=='layout' && !active(a==='models'?'ai':a))throw Error('invalid_request')
+      if(['layout','models','site','ssh','bell','todoSettings','sharing'].includes(a)) {
+        if(!['layout','sharing','bell'].includes(a) && !active(a==='models'?'ai':a==='todoSettings'?'todo':a))throw Error('invalid_request')
         open({page:'settings',view:a,activate:true})
         return true
       }
-      if (!['files','server','devices','tools'].includes(a)) throw Error('invalid_request')
+      if(a==='tools'){
+        if(!active('tools')||siteLocked()||b!==undefined)throw Error('invalid_request')
+        open({page:'tools',view:'tools',activate:true})
+        return true
+      }
+      if (!['files','server','devices'].includes(a)) throw Error('invalid_request')
       // A bare devices route means "pair a device" in the v102 renderer.
       // The desktop button should open the ordinary page, without a dialog.
       open({page:a,view:a==='devices'?'restore':a==='server'?'sites':a,activate:true})
@@ -171,7 +223,7 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     throw Error('invalid_request')
   }
   const api = {
-    history,lease,group:lease.group,
+    history,historyAction,preview,lease,group:lease.group,
     bind(options) { handler=options; files=createFiles(options) },
     bindTodos(desktop) {
       todos=require('./todo-bridge.cjs').createTodoBridge({desktop,copyText:async text=>{
@@ -195,13 +247,18 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     get parent(){return win&&!win.isDestroyed()?win:undefined},
     get enabled(){return enabled},
     get busy(){return chooser || chat.busy || !!hosted?.busy},
-    configure(prefs,options) { settings=prefs;hosted?.configure(prefs,options) },
+    configure(prefs,options) {
+      const refresh=settings?.showName!==prefs?.showName
+      settings=prefs;hosted?.configure(prefs,options)
+      if(refresh)historyChanged()
+    },
     update(state) {
       // A poll can publish the same state twice, first before feed metadata is attached.
       siteState=state?.siteV2
       const locked=siteLocked()
       currentPages=state?.workspace?.pages || ['todo','alerts','clip','files']
       if(locked || !active('ai')) chat.clear()
+      if(locked || !active('tools'))panel?.close()
       hosted?.telemetry({delay:state?.workspace?.delay ?? null,servers:locked?[]:(state?.workspace?.servers||[]),
         locale:state?.workspace?.language})
       clearImmediate(pending)
@@ -209,6 +266,8 @@ function createLive({open,allowed,qa,preferences,onMove}) {
     },
     attach(window,url) {
       win=window
+      require('../tool-services.cjs').observe(win.webContents)
+      panel=require('./tool-panel.cjs').createPanel(win,qa&&!preview,()=>active('tools')&&!siteLocked())
       const wc=win.webContents
       ipcMain.handle('studio:request',async(event,action,a,b)=>{
         if(event.sender!==wc || event.senderFrame!==wc.mainFrame || wc.getURL()!==url) return {error:'denied'}
@@ -218,14 +277,19 @@ function createLive({open,allowed,qa,preferences,onMove}) {
       win.on('hide',()=>chat.clear())
       win.once('closed',()=>{chat.clear();enabled=false;ipcMain.removeHandler('studio:request')})
     },
-    async start(){ hosted=createWindow({profile,qa,live:api,preferences:settings,onMove}); await hosted.ready },
-    peek(){
+    async start(){ hosted=createWindow({profile,qa:qa&&!preview,live:api,preferences:settings,onMove}); await hosted.ready },
+    get canOpenChat(){return !!hosted && !siteLocked()},
+    peek(mode,state){
+      if(mode==='ai'){
+        if(!api.canOpenChat||!active('ai'))return
+        if(state)push(state) // publish newly enabled pages before the focus command
+      }
       if (hosted?.win.isDestroyed()) {
         previous=undefined
-        void api.start().catch(()=>console.warn('studio_reopen_failed'))
-      } else hosted?.peek()
+        void api.start().then(()=>hosted?.peek(mode)).catch(()=>console.warn('studio_reopen_failed'))
+      } else hosted?.peek(mode)
     },
-    close(){ chat.clear();clearImmediate(pending);hosted?.close() }
+    close(){ panel?.close();chat.clear();clearImmediate(pending);hosted?.close() }
   }
   return api
 }

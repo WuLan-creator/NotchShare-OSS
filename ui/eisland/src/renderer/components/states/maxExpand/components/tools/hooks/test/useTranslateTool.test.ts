@@ -39,110 +39,76 @@ vi.mock('react', async (original) => ({
   ...(await import('../../../setting/hooks/test/settingsCoverageHarness')).lifecycleHooks
 }));
 
-const netFetch = vi.fn<Window['api']['netFetch']>();
-const getItem = vi.fn<Storage['getItem']>();
-const writeText = vi.fn<(text: string) => Promise<void>>();
-
-/**
- * 求值真实 Hook，保留公开输入状态。
- * @returns 当前翻译状态和操作。
- */
-function view() {
-  return renderWithHooks(useTranslateTool);
-}
-
-/**
- * 等待真实 fetchTranslate 的异步反馈。
- * @returns 回调队列处理完成。
- */
-async function settle(): Promise<void> {
-  await Array.from({ length: 12 }).reduce<Promise<void>>((previous) => previous.then(() => undefined), Promise.resolve());
-}
-
-beforeEach(() => {
+const request=vi.fn<Window['api']['toolTranslate']>();
+const writeText=vi.fn<(text:string)=>Promise<void>>();
+const getItem=vi.fn<Storage['getItem']>();
+function view(){return renderWithHooks(useTranslateTool);}
+beforeEach(()=>{
   resetLifecycle();
   vi.clearAllMocks();
-  getItem.mockReturnValue('token');
-  netFetch.mockResolvedValue({ ok: true, status: 200, body: JSON.stringify({ code: 200, data: { targetText: 'Hello', source: 'zh', target: 'en', requestId: 'id' } }) });
+  request.mockResolvedValue({text:'Hello',detected:'zh'});
   writeText.mockResolvedValue(undefined);
-  vi.stubGlobal('window', { api: { netFetch }, location: { hostname: 'app' } });
-  vi.stubGlobal('localStorage', { getItem });
-  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('window',{api:{toolTranslate:request}});
+  vi.stubGlobal('localStorage',{getItem});
+  vi.stubGlobal('navigator',{clipboard:{writeText}});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(()=>vi.unstubAllGlobals());
 
-describe('useTranslateTool real session and API', () => {
-  it('ignores empty input and automatic-language swaps or copying an empty result', () => {
-    const current = view();
-    expect(current.sourceLang).toBe('auto');
-    expect(current.targetLang).toBe('en');
-    current.handleSwapLanguages();
-    current.handleCopyResult();
-    current.setSourceText(' ');
-    view().handleTranslate();
-    expect(netFetch).not.toHaveBeenCalled();
-    expect(writeText).not.toHaveBeenCalled();
-    expect(view().sourceLang).toBe('auto');
-  });
-
-  it.each(['absent', 'denied'])('requires login when local token is %s', (reason) => {
-    if (reason === 'absent') getItem.mockReturnValue(null);
-    else getItem.mockImplementation(() => { throw new Error('denied'); });
+describe('translation without a legacy account',()=>{
+  it('never reads a token or submits from a field edit',async()=>{
+    getItem.mockImplementation(()=>{throw Error('private storage');});
     view().setSourceText('你好');
-    view().handleTranslate();
-    expect(view().resultText).toBe('maxExpand.toolbox.translate.loginRequired');
-    expect(view().translating).toBe(false);
-    expect(netFetch).not.toHaveBeenCalled();
-  });
-
-  it('uses real request parameters, suppresses repeated submits, swaps text/languages and clears', async () => {
-    let resolve!: (value: Awaited<ReturnType<Window['api']['netFetch']>>) => void;
-    netFetch.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
-    view().setSourceLang('zh');
-    view().setTargetLang('en');
-    view().setSourceText(' 你好 ');
-    view().handleTranslate();
-    expect(view().translating).toBe(true);
-    view().handleTranslate();
-    expect(netFetch).toHaveBeenCalledTimes(1);
-    expect(netFetch).toHaveBeenCalledWith('https://server.pyisland.com/api/v1/toolbox/translate', expect.objectContaining({
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-      body: JSON.stringify({ text: ' 你好 ', source: 'zh', target: 'en' })
-    }));
-    resolve({ ok: true, status: 200, body: JSON.stringify({ code: 200, data: { targetText: 'Hello' } }) });
-    await settle();
+    expect(request).not.toHaveBeenCalled();
+    await view().handleTranslate();
+    expect(request).toHaveBeenCalledWith('你好','auto','en');
+    expect(getItem).not.toHaveBeenCalled();
     expect(view().resultText).toBe('Hello');
-    expect(view().translating).toBe(false);
-    view().handleCopyResult();
+    await view().handleCopyResult();
     expect(writeText).toHaveBeenCalledWith('Hello');
     view().handleSwapLanguages();
-    expect(view()).toMatchObject({ sourceLang: 'en', targetLang: 'zh', sourceText: 'Hello', resultText: ' 你好 ' });
-    writeText.mockRejectedValueOnce(new Error('clipboard denied'));
-    view().handleCopyResult();
-    await settle();
+    expect(view()).toMatchObject({sourceLang:'en',targetLang:'zh',sourceText:'Hello',resultText:'你好'});
     view().handleClearAll();
-    expect(view()).toMatchObject({ sourceText: '', resultText: '' });
+    expect(view()).toMatchObject({resultText:'',sourceText:''});
   });
-
-  it.each([
-    { code: 500, message: 'Service unavailable' },
-    { code: 200 },
-    { code: 500, message: '' }
-  ])('shows real API failure message for %j', async (payload) => {
-    netFetch.mockResolvedValueOnce({ ok: true, status: 200, body: JSON.stringify(payload) });
-    view().setSourceText('hello');
-    view().handleTranslate();
-    await settle();
-    expect(view().resultText).toBe(payload.message ?? '翻译失败');
-    expect(view().translating).toBe(false);
+  it('skips blank input and copy without a result',async()=>{
+    view().setSourceText('   ');
+    await view().handleTranslate();
+    await view().handleCopyResult();
+    expect(request).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
   });
-
-  it('finishes loading when native networking rejects', async () => {
-    netFetch.mockRejectedValueOnce(new Error('offline'));
-    view().setSourceText('hello');
-    view().handleTranslate();
-    await settle();
-    expect(view().resultText).toBe('网络请求失败');
+  it('uses explicit languages and drops a stale answer when the source changes',async()=>{
+    const t=Promise.withResolvers<{text:string}>();
+    request.mockReturnValueOnce(t.promise);
+    view().setSourceLang('ru');view().setTargetLang('zh');view().setSourceText('Привет');
+    const pending=view().handleTranslate();
+    expect(view().translating).toBe(true);
+    await view().handleTranslate();
+    expect(request).toHaveBeenCalledExactlyOnceWith('Привет','ru','zh');
+    view().setSourceText('again');
+    t.resolve({text:'你好'});
+    await pending;
+    expect(view()).toMatchObject({sourceText:'again',resultText:'',translating:false});
+  });
+  it.each(['offline','quota','language','unavailable','busy'])('keeps %s out of the copyable result and allows a retry',async error=>{
+    request.mockResolvedValueOnce({error});
+    view().setSourceText('你好');
+    await view().handleTranslate();
+    expect(view().error).toContain(error);
+    await view().handleCopyResult();
+    expect(writeText).not.toHaveBeenCalled();
+    await view().handleTranslate();
+    expect(view().resultText).toBe('Hello');
+  });
+  it('recovers after rejection and never submits an oversized request',async()=>{
+    request.mockRejectedValueOnce(Error('offline'));
+    view().setSourceText('answer');
+    await view().handleTranslate();
     expect(view().translating).toBe(false);
+    expect(view().error).toContain('offline');
+    view().setSourceText('中'.repeat(1001));
+    await view().handleTranslate();
+    expect(request).toHaveBeenCalledOnce();
+    expect(view().error).toContain('length');
   });
 });

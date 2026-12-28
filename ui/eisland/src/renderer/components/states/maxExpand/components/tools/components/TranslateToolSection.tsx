@@ -30,6 +30,7 @@ import { SvgIcon } from '../../../../../../utils/SvgIcon';
 import { resolveCountryIcon } from '../../../../../../utils/SvgIcon/country-icon';
 import { TRANSLATE_LANGUAGES, TRANSLATE_TARGET_LANGUAGES } from '../config/translateToolConfig';
 import { useTranslateTool } from '../hooks/useTranslateTool';
+import './utility-panel.css';
 
 interface LangOption {
   code: string;
@@ -130,7 +131,7 @@ export function TranslateToolSection(): ReactElement {
     targetLang,
     sourceText,
     resultText,
-    translating,
+    translating, error, copied, detected, openWebsite,
     setSourceLang,
     setTargetLang,
     setSourceText,
@@ -158,7 +159,7 @@ export function TranslateToolSection(): ReactElement {
               className="translate-swap-btn"
               type="button"
               onClick={handleSwapLanguages}
-              disabled={sourceLang === 'auto'}
+              disabled={sourceLang === 'auto' && !detected}
               title={t('maxExpand.toolbox.translate.swap')}
             >
               <img className="translate-swap-icon" src={SvgIcon.SWITCHING} alt="" draggable={false} />
@@ -177,10 +178,17 @@ export function TranslateToolSection(): ReactElement {
                 placeholder={t('maxExpand.toolbox.translate.inputPlaceholder')}
                 value={sourceText}
                 onChange={(e) => setSourceText(e.target.value)}
+                onKeyDown={e => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    handleTranslate();
+                  }
+                }}
                 rows={5}
               />
               <div className="translate-textarea-footer">
-                <span className="translate-char-count">{sourceText.length}</span>
+                <span className="translate-char-count">{detected && sourceLang==='auto'
+                  ? sourceText.length+' · '+t('maxExpand.toolbox.translate.lang.'+detected) : sourceText.length}</span>
                 {sourceText && (
                   <button className="translate-inline-btn" type="button" onClick={handleClearAll}>
                     {t('maxExpand.toolbox.translate.clear')}
@@ -200,13 +208,17 @@ export function TranslateToolSection(): ReactElement {
               <div className="translate-textarea-footer">
                 {resultText && (
                   <button className="translate-inline-btn" type="button" onClick={handleCopyResult}>
-                    {t('maxExpand.toolbox.translate.copy')}
+                    {t(copied ? 'maxExpand.toolbox.translate.copied' : 'maxExpand.toolbox.translate.copy')}
                   </button>
                 )}
               </div>
             </div>
           </div>
 
+          {error && <div className="tool-problem" role="alert">
+            {error}
+            <button type="button" onClick={openWebsite}>{t('maxExpand.toolbox.translate.openWebsite')} ↗</button>
+          </div>}
           <div className="settings-hotkey-row">
             <button
               className={`settings-lyrics-source-btn download-start-btn-full ${(!sourceText.trim() || translating) ? 'disabled' : ''}`}

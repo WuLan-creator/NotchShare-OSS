@@ -34,7 +34,7 @@ describe('imageCompression contracts', () => {
       inputPath: string;
       outputPath: string;
       quality: number;
-      status: 'completed' | 'failed';
+      status: 'completed' | 'skipped' | 'failed';
       success: boolean;
       originalBytes: number;
       compressedBytes: number;

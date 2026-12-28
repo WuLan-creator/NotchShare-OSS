@@ -37,7 +37,7 @@ export interface ImageCompressionTaskResult {
   /** 压缩质量 */
   quality: number;
   /** 任务状态 */
-  status: 'completed' | 'failed';
+  status: 'completed' | 'skipped' | 'failed';
   /** 是否成功 */
   success: boolean;
   /** 原始大小（字节） */

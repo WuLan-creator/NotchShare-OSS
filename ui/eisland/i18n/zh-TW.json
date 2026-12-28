@@ -2194,15 +2194,56 @@
       },
       "software": {
         "title": "常用軟件",
-        "subtitle": "快速訪問和管理常用軟件。",
-        "empty": "暫無常用軟件",
+        "subtitle": "點選開啟，常用軟體小工具會顯示前 4 或 8 個捷徑。",
+        "empty": "從上方選擇應用程式或資料夾，新增第一個捷徑。",
         "loading": "加載中…",
-        "refresh": "刷新界面",
+        "refresh": "重新整理",
         "feedback": "反饋問題",
         "download": "前往下載",
         "items": {
           "steam": "全球最大的遊戲平臺，海量遊戲資源。"
-        }
+        },
+        "local": "本機捷徑",
+        "more": "取得軟體",
+        "add": "加入應用程式",
+        "open": "開啟",
+        "manage": "管理",
+        "remove": "移除",
+        "done": "完成",
+        "search": "搜尋本機捷徑",
+        "reset": "補回預設應用程式",
+        "noMatch": "找不到相符的捷徑。",
+        "manageHint": "以箭頭調整順序。移除捷徑會保留原本的應用程式和資料夾。",
+        "downloadHint": "開啟軟體官網，選擇適合系統的版本。",
+        "apps": {
+          "files": "檔案管理員",
+          "editor": "文字編輯器",
+          "calc": "計算機",
+          "paint": "小畫家",
+          "preview": "預覽",
+          "finder": "Finder",
+          "edge": "Edge",
+          "chrome": "Chrome",
+          "firefox": "Firefox",
+          "safari": "Safari",
+          "notepad": "記事本"
+        },
+        "errors": {
+          "unavailable": "請重新開啟工具再試。",
+          "unsupported": "請選擇本機程式或捷徑。",
+          "storage": "無法儲存或讀取捷徑，請檢查儲存空間。",
+          "duplicate": "這個捷徑已經在清單中。",
+          "full": "最多 32 個捷徑，請先移除一個。",
+          "missing": "已移動或無法使用",
+          "launch": "無法開啟，請檢查捷徑。",
+          "busy": "請先完成目前操作。",
+          "offline": "無法開啟，請重試。",
+          "unsupportedFolder": "請選擇可開啟的本機資料夾。"
+        },
+        "folder": "新增資料夾",
+        "folderName": "資料夾",
+        "up": "上移",
+        "down": "下移"
       },
       "download": {
         "title": "多線程下載",
@@ -2259,7 +2300,7 @@
       },
       "translate": {
         "title": "文本翻譯",
-        "subtitle": "由騰訊雲提供機器翻譯服務",
+        "subtitle": "按下翻譯才會將原文傳送到 MyMemory。請勿輸入敏感資訊。",
         "inputPlaceholder": "輸入要翻譯的文本…",
         "outputPlaceholder": "翻譯結果將顯示在此處",
         "translateBtn": "翻譯",
@@ -2267,7 +2308,6 @@
         "swap": "交換語言",
         "clear": "清空",
         "copy": "複製",
-        "loginRequired": "請先登錄後再使用翻譯服務",
         "error": "翻譯失敗，請稍後重試",
         "lang": {
           "auto": "自動檢測",
@@ -2279,6 +2319,19 @@
           "de": "德語",
           "es": "西班牙語",
           "ru": "俄語"
+        },
+        "copied": "已複製",
+        "openWebsite": "開啟網頁翻譯",
+        "errors": {
+          "length": "原文超過 3000 位元組，請分段翻譯。",
+          "quota": "線上翻譯額度已用盡，請稍後再試。",
+          "language": "未取得譯文，請選擇來源語言後再試。",
+          "offline": "暫時無法連接翻譯服務，已保留原文。",
+          "copy": "請選取譯文手動複製。",
+          "browser": "無法開啟預設瀏覽器。",
+          "invalid": "請檢查原文及語言選項。",
+          "unavailable": "請重新開啟翻譯工具。",
+          "busy": "請等候上一筆翻譯完成。"
         }
       },
       "fileService": {
@@ -2319,7 +2372,7 @@
       },
       "networkService": {
         "title": "IP 信息查詢",
-        "subtitle": "IP 信息查詢工具",
+        "subtitle": "本機辨識區域網路位址，公開 IP 交由 UApi 查詢。",
         "ipinfo": {
           "ipPlaceholder": "輸入要查詢的 IP 地址",
           "fillLocal": "本機 IP",
@@ -2334,7 +2387,10 @@
           "llc": "歸屬機構",
           "latitude": "緯度",
           "longitude": "經度",
-          "ipRange": "IP 段"
+          "ipRange": "IP 段",
+          "invalid": "請輸入有效的 IPv4 或 IPv6 位址。",
+          "loopback": "本機迴路位址，指向目前的電腦。",
+          "local": "這是內網或保留位址，沒有公開位置。"
         },
         "librespeed": {
           "urlPlaceholder": "輸入 LibreSpeed 地址，例如 http://127.0.0.1:19366",
@@ -2381,7 +2437,8 @@
         "taskMeta": "狀態：{{status}} · 質量：{{quality}}",
         "status": {
           "completed": "已完成",
-          "failed": "失敗"
+          "failed": "失敗",
+          "skipped": "無須壓縮"
         },
         "messages": {
           "pickFailed": "選擇圖片失敗",
@@ -2389,8 +2446,12 @@
           "startFailed": "啟動壓縮失敗，請稍後重試",
           "done": "壓縮完成：成功 {{success}} / {{total}}",
           "openFolderFailed": "打開輸出位置失敗",
-          "removeFailed": "刪除任務失敗"
-        }
+          "removeFailed": "刪除任務失敗",
+          "skipped": "{{count}} 張無須壓縮"
+        },
+        "limited": "支援 PNG、JPG。BMP、WebP 需安裝 FFmpeg，可從「格式轉換 → 影片轉換」取得。",
+        "kept": "原圖較小或大小相同，已保留原圖。",
+        "cleanupFailed": "無法移除額外副本，已保留原圖。"
       },
       "formatFactory": {
         "pages": {
@@ -2420,7 +2481,8 @@
             "aspectRatio": "寬高比",
             "targetFormat": "目標格式",
             "path": "完整路徑"
-          }
+          },
+          "tooLarge": "請選擇不超過 24 MiB 的圖片。"
         },
         "video": {
           "title": "視頻軌道提取",
@@ -2439,7 +2501,11 @@
             "format": "封裝格式",
             "size": "文件大小",
             "path": "完整路徑"
-          }
+          },
+          "unavailable": "擷取軌道需要 FFmpeg，安裝後請重新偵測。",
+          "install": "下載 FFmpeg",
+          "recheck": "重新偵測",
+          "noBrowser": "請使用瀏覽器開啟 ffmpeg.org/download.html"
         }
       }
     },

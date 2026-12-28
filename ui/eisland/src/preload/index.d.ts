@@ -209,6 +209,17 @@ declare global {
       getAlbumMediaInfo: (filePath: string) => Promise<{ url: string; sizeBytes: number } | null>;
       pickVideoForExtract: () => Promise<PickVideoForExtractResult | null>;
       extractVideoTrack: (options: ExtractVideoTrackOptions) => Promise<ExtractVideoTrackResult>;
+      toolVideoAvailable: () => Promise<boolean>;
+      toolPickImage: () => Promise<{name?:string; dataUrl?:string; size?:number; canceled?:boolean; error?:string}>;
+      toolSaveImage: (fileName:string,bytes:Uint8Array) => Promise<{outputPath?:string;canceled?:boolean;error?:string}>;
+      onToolAppsChanged: (callback: () => void) => () => void;
+      toolApps: (operation: 'list'|'add'|'folder'|'up'|'down'|'remove'|'reset'|'open', id?: string) => Promise<{
+        items?: {id: string; name: string; label?: string; icon?: string; folder?: boolean; available: boolean}[];
+        opened?: boolean; canceled?: boolean; error?: string;
+      }>;
+      toolTranslate: (text: string, from: string, to: string) => Promise<{text?: string; detected?: string; error?: string}>;
+      toolLookup: (ip: string) => Promise<{kind?: string; info?: Record<string,string>; error?: string}>;
+      toolWebsite: (id: string) => Promise<{opened?: boolean; error?: string}>;
       netFetch: (url: string, options?: NetFetchOptions) => Promise<NetFetchResult>;
       /** 按需读取单封邮件正文。 */
       mailMessageGet: (config: Record<string, unknown>, uid: string, validity?: string) => Promise<MailInboxResult>;

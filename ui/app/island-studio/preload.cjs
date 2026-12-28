@@ -52,7 +52,7 @@ contextBridge.exposeInMainWorld('studio', {
       remove:id=>request('history-remove',id),
       clear:()=>request('history-clear'),
       onChanged(fn){
-        const listener=()=>fn();
+        const listener=(_event,locked)=>fn(locked===true);
         ipcRenderer.on('studio:history',listener);
         return ()=>ipcRenderer.removeListener('studio:history',listener);
       }
@@ -65,6 +65,20 @@ contextBridge.exposeInMainWorld('studio', {
     decide:(id,accept)=>request('decide',id,accept),
     open:id=>request('open',id),
     recheck:id=>request('recheck',id),
+    tool:(name,value)=>request('tool',name,value),
+    onToolAppsChanged(callback) {
+      if(typeof callback!=='function')return;
+      const listener=()=>callback();
+      ipcRenderer.on('notch:apps-changed',listener);
+      return ()=>ipcRenderer.removeListener('notch:apps-changed',listener);
+    },
+    onToolEvent(callback) {
+      if(typeof callback!=='function')return;
+      const listener=(_event,payload)=>callback(payload);
+      ipcRenderer.on('studio:tool-event',listener);
+      return ()=>ipcRenderer.removeListener('studio:tool-event',listener);
+    },
+    pauseNotices:minutes=>request('notices-pause',minutes),
     desktop:page=>request('desktop',page)
   } : null,
   onDock(fn) {
@@ -74,8 +88,9 @@ contextBridge.exposeInMainWorld('studio', {
     return ()=>ipcRenderer.removeListener('studio:dock', listen);
   },
   dockReady:()=>ipcRenderer.send('studio:window','dock-ready'),
-  onPeek(fn){ipcRenderer.on('studio:peek',()=>fn());},
+  onPeek(fn){ipcRenderer.on('studio:peek',(_event,mode)=>fn(mode));},
   resize: (width, height) => ipcRenderer.send('studio:window', 'resize', width, height),
+  togglePin: () => ipcRenderer.send('studio:window', 'toggle-pin'),
   moveStart: () => ipcRenderer.send('studio:window', 'start'),
   moveEnd: () => ipcRenderer.send('studio:window', 'end'),
   quit: () => ipcRenderer.send('studio:window', 'quit'),

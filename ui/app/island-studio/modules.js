@@ -3,7 +3,7 @@
   const tabs = {todo:'tasks',alerts:'alerts',clip:'clip',files:'files',ai:'ai',site:'site',ssh:'ssh',tools:'tools'}
   function layout(ids) {
     const pages=Array.isArray(ids) ? [...new Set(ids)].filter(id=>Object.hasOwn(tabs,id)) : ['todo','alerts','clip','files']
-    return {panes:pages.length ? pages.map(id=>tabs[id]) : ['tasks'],width:408+Math.max(0,pages.length-4)*96}
+    return {panes:pages.length ? pages.map(id=>tabs[id]) : ['tasks'],width:584}
   }
 
   // Only arithmetic, including unary signs and grouping. Never evaluate browser code.
@@ -50,7 +50,7 @@
   function mount({el,api,t,btn,icon,esc,resize}) {
     const find=s=>el.querySelector(s)
     let visible='',lang='',stamp='',calcValue='',calcError=false
-    let session=null,history=[],draft='',inFlight=false,epoch=0
+    let session=null,history=[],draft='',inFlight=false,epoch=0,pendingProfile=null
     const cursorEnd=()=>{const list=find('.conversation');if(list)list.scrollTop=list.scrollHeight}
     function open(name) {
       const current=visible
@@ -87,10 +87,12 @@
       const box=find('.ask-text')
       messages.replaceChildren()
       for(const turn of history)line(turn.role,turn.text)
-      if(!history.length&&!inFlight)line('conversation-note',session?t.quickChatHint:t.noModel)
-      box.disabled=!session||inFlight
+      const guide=session?.mode==='basic-offline'?t.basicHint:session?.mode==='loopback-ollama'?t.ollamaHint:t.quickChatHint
+      if(!history.length&&!inFlight)line('conversation-note',session?guide:t.noModel)
+      box.disabled=!!inFlight
       box.placeholder=t.ask
-      box.value=inFlight?'':draft
+      const value=inFlight?'':draft
+      if(box.value!==value)box.value=value
       send.disabled=!session
       send.classList.toggle('cancel',inFlight)
       send.textContent=inFlight?t.stop:t.sendChat
@@ -123,7 +125,13 @@
       if(inFlight){cancel();compose();notice(t.stopped);return}
       const input=find('.ask-text')
       draft=input.value
-      if(!session || !draft.trim()){input.focus();return}
+      if(!draft.trim()){input.focus();return}
+      if(!session && pendingProfile){
+        const prompt=draft, ready=pendingProfile
+        await ready
+        if(ready!==pendingProfile || find('.ask-text')!==input || draft!==prompt || inFlight)return
+      }
+      if(!session){input.focus();return}
       const ticket=++epoch, text=draft.trim()
       inFlight=true
       notice('')
@@ -155,7 +163,7 @@
         }
       }
     }
-    const refreshModel=()=>{if(visible==='ai'&&!inFlight)void load(true)}
+    const refreshModel=()=>{if(visible==='ai'&&!inFlight)pendingProfile=load(true)}
     api?.ai?.onProfileChanged?.(refreshModel)
     api?.ai?.onText?.(event=>{
       if(visible!=='ai' || !inFlight || event.revision!==session?.revision)return
@@ -171,22 +179,22 @@
       if(atBottom)cursorEnd()
     })
     function chat() {
-      el.innerHTML='<section class="module-card chat-card">'+
-        '<header class="module-head"><button type="button" data-module="models" class="model-label">'+t.loading+'</button>'+
-        '<button type="button" class="minor" data-module="reset" disabled>'+t.newChat+'</button></header>'+
-        '<div class="conversation" role="log" aria-label="'+t.aiTitle+'"></div>'+
-        '<div class="ask-bar"><input class="ask-text" type="text" aria-label="'+t.ask+'" placeholder="'+t.ask+
-        '" maxlength="8000" autocomplete="off" spellcheck="false" disabled>'+
-        '<button type="button" class="primary" data-module="send" disabled>'+t.sendChat+'</button></div></section>'+
+      el.innerHTML='<section class="module-card platter chat-card">'+
+        '<header class="module-head top-shelf"><button type="button" data-module="models" class="model-label">'+t.loading+'</button>'+
+        '<button type="button" class="minor capsule-btn" data-module="reset" disabled>'+t.newChat+'</button></header>'+
+        '<div class="conversation list-scroll" role="log" aria-label="'+t.aiTitle+'"></div>'+
+        '<div class="ask-bar bottom-shelf"><input class="ask-text" type="text" aria-label="'+t.ask+'" placeholder="'+t.ask+
+        '" maxlength="8000" autocomplete="off" spellcheck="false">'+
+        '<button type="button" class="primary capsule-btn" data-module="send" disabled>'+t.sendChat+'</button></div></section>'+
         '<p class="module-status" role="status" hidden></p>'+
-        '<button type="button" data-module="models" class="simulate">'+icon('right')+t.models+'</button>'
+        '<button type="button" data-module="models" class="simulate footer-action bottom-shelf">'+icon('right')+t.models+'</button>'
       const input=find('.ask-text')
       input.value=draft
       input.addEventListener('input',()=>{draft=input.value;find('[data-module="reset"]').disabled=!history.length&&!draft})
       input.addEventListener('keydown',e=>{
         if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();void send()}
       })
-      void load()
+      pendingProfile=load()
     }
     function ssh(servers) {
       const scroll=find('.server-list')?.scrollTop||0
@@ -194,7 +202,7 @@
         const name=server.name || t.serverName.replace('{n}',String(i+1))
         const metrics=[['CPU',server.cpu],[t.ram,server.ram],[t.disk,server.disk]]
         const known=metrics.some(([,v])=>Number.isFinite(v))
-        return '<section class="module-card server-card"><header class="module-head">'+icon('ssh')+
+        return '<section class="module-card platter server-card"><header class="module-head top-shelf">'+icon('ssh')+
           '<strong dir="auto" title="'+esc(name)+'">'+esc(name)+'</strong>'+
           (!known?'<small>'+t.noSample+'</small>':'')+'</header><div class="usage">'+
           metrics.map(([label,value])=>{
@@ -204,20 +212,55 @@
               '" value="'+value+'"></meter>':'<i></i>')+'</div>'
           }).join('')+'</div></section>'
       }).join('')
-      el.innerHTML='<div class="server-list cards">'+(rows||'<div class="empty dropbox">'+icon('ssh')+t.noServers+'</div>')+
-        '</div><p class="module-status" role="status" hidden></p><button class="simulate" type="button" data-module="ssh">'+
+      el.innerHTML='<header class="top-shelf row platter server-summary">'+icon('ssh')+esc(t.monitoredHosts)+'<span class="tag-pill">'+servers.length+'</span></header><div class="server-list cards list-scroll">'+(rows||'<div class="empty dropbox">'+icon('ssh')+t.noServers+'</div>')+
+        '</div><p class="module-status" role="status" hidden></p><button class="simulate footer-action bottom-shelf" type="button" data-module="ssh">'+
         icon('right')+(rows?t.manageSsh:t.connectSsh)+'</button>'
       find('.server-list').scrollTop=scroll
     }
-    function tools() {
+    let board,boardTicket=0,toolState,currentTool='',resumeTool=''
+    const formula={get value(){return calcValue},set value(next){calcValue=next;calcError=false}}
+    const footer=()=>'<button type="button" data-module="tool-home" class="simulate footer-action bottom-shelf">'+icon('tools')+t.toolHome+'</button>'
+    const title=text=>{
+      el.dataset.toolTitle=text
+      const subtitle=el.closest('.island')?.querySelector('.hero p')
+      if(subtitle&&visible==='tools')subtitle.textContent=text||t.toolsHint
+    }
+    function leaveBoard(locked=false){
+      boardTicket++
+      board?.stop(locked)
+      board=null
+      currentTool=''
+      title('')
+    }
+    async function tools(name='') {
+      leaveBoard()
+      currentTool=name
+      const ticket=boardTicket
+      el.innerHTML='<small class="module-status">'+t.loading+'</small>'+(name?footer():'')
+      try{
+        const {mountBoard,mountPanel,toolTitle}=await import('./tool-board.mjs')
+        if(ticket!==boardTicket||visible!=='tools')return
+        title(toolTitle(name,toolState.language))
+        if(name==='calculator'){openCalculator();return}
+        if(!['','note','timer','toolbox'].includes(name)){
+          el.innerHTML='<div class="tool-frame platter" role="region"><small class="module-status" role="status">'+esc(t.loading)+'</small></div>'+footer()
+          board=mountPanel(find('.tool-frame'),toolState,{api,name,ticket,back:()=>tools(),error:t.failedAction})
+          return
+        }
+        board=mountBoard(el,toolState,{api,openTool:tools,detail:name,calculate,formula,mathError:t.mathError})
+        if(name)el.insertAdjacentHTML('beforeend',footer())
+      }catch{
+        if(ticket===boardTicket)el.innerHTML='<small class="module-status">'+esc(t.failedAction)+'</small>'+footer()
+      }
+    }
+    function openCalculator() {
       const symbols=['C','(',')','⌫','7','8','9','÷','4','5','6','×','1','2','3','−','0','.','=','+']
-      el.innerHTML='<section class="module-card math"><input class="formula" type="text" inputmode="decimal" maxlength="160" '+
+      el.innerHTML='<section class="module-card platter math"><input class="formula top-shelf" type="text" inputmode="decimal" maxlength="160" '+
         'aria-label="'+t.calculate+'" placeholder="0" autocomplete="off" spellcheck="false">'+
-        '<div class="keys">'+symbols.map((symbol,i)=>'<button type="button" data-key="'+symbol+'" class="'+
+        '<div class="keys list-scroll">'+symbols.map((symbol,i)=>'<button type="button" data-key="'+symbol+'" class="'+
           (symbol==='='?'primary':i<4||i%4===3?'operator':'')+'" aria-label="'+
           (symbol==='C'?t.clearAll:symbol==='⌫'?t.backspace:symbol)+'">'+symbol+'</button>').join('')+'</div></section>'+
-        '<p class="module-status" role="status" hidden></p><button type="button" data-module="tools" class="simulate">'+
-        icon('right')+t.moreTools+'</button>'
+        '<p class="module-status" role="status" hidden></p>'+footer()
       const input=find('.formula')
       input.value=calcValue
       if(calcError)notice(t.mathError)
@@ -248,28 +291,38 @@
       if(!control)return
       if(control.dataset.key&&visible==='tools'){key(control.dataset.key);return}
       const action=control.dataset.module
+      if(action==='tool-home'){void tools();return}
       if(action==='reset'){resetChat();chat()}
       else if(action==='send')void send()
-      else if(['models','tools','ssh'].includes(action))open(action)
+      else if(['models','ssh'].includes(action))open(action)
     })
     return {
       update(pane,workspace,compact){
         const {locked,language,servers=[],pages=[]}=workspace
         const next=compact||locked||!['ai','ssh','tools'].includes(pane)?'':pane
         if((locked||!pages.includes('ai')) && (session||history.length||draft||inFlight))resetChat()
-        if(locked||!pages.includes('tools')){calcValue='';calcError=false}
-        if(next===visible&&lang===language&&(next!=='ssh'||stamp===JSON.stringify(servers)))return
-        if(visible==='ai'){cancel();epoch++}
+        if(locked||!pages.includes('tools')){calcValue='';calcError=false;resumeTool=''}
+        else if(compact&&pane==='tools'&&visible==='tools')resumeTool=currentTool
+        else if(!compact&&pane!=='tools')resumeTool=''
+        toolState=next==='tools'?workspace:undefined
+        if(next===visible&&lang===language&&(next!=='ssh'||stamp===JSON.stringify(servers))){
+          if(next==='tools')board?.update(workspace)
+          return
+        }
+        const reopen=visible==='tools'?currentTool:resumeTool
+        if(next==='tools')resumeTool=''
+        if(visible==='tools')leaveBoard(locked)
+        if(visible==='ai'){cancel();epoch++;pendingProfile=null}
         visible=next
         lang=language
         el.hidden=!next
         if(next==='ssh'){stamp=JSON.stringify(servers);ssh(servers)}
         else if(next==='ai')chat()
-        else if(next==='tools')tools()
+        else if(next==='tools')void tools(reopen)
         else el.replaceChildren()
       },
       refreshModel,
-      get editing(){return visible==='ai'&&(inFlight||!!draft)},
+      get editing(){return (visible==='ai'&&(inFlight||!!draft))||!!board?.editing},
     }
   }
   if(typeof window!=='undefined')window.StudioModules={layout,mount}

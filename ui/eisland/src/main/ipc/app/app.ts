@@ -25,6 +25,7 @@
  * @author 鸡哥
  */
 
+import { toolWindow } from './toolWindow';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { existsSync } from 'fs';
 import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises';
@@ -2037,7 +2038,7 @@ export function registerAppIpcHandlers(): void {
           .filter((filter): filter is { name: string; extensions: string[] } => filter !== null)
         : undefined;
 
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) {
         return { ok: false, canceled: false, filePath: null as string | null };
       }
@@ -2283,7 +2284,7 @@ export function registerAppIpcHandlers(): void {
 
   ipcMain.handle('app:pick-file-for-hash', async (event) => {
     try {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) return null;
       const result = await dialog.showOpenDialog(win, {
         title: '选择文件',

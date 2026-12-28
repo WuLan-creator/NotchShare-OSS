@@ -33,6 +33,18 @@ import type { ElectronAPI } from '@electron-toolkit/preload';
 import type { TrayMenuAction, TrayMenuState } from '../../shared/trayMenu';
 import type { Point, Bounds, IslandDisplayInfo, SearchLocalFilesOptions, SearchLocalFileResult, SaveTextFilePayload, SaveTextFileResult, ComputeFileHashResult, ExecuteAgentLocalToolRequest, ExecuteAgentLocalToolResult, OllamaChatRequest, ChatEvent, ChatStartResult, ChatAbortResult, CustomDirectChatRequest, NowPlayingInfo, MediaCommandResult, SmtcTimestampResult, DetectSourceAppIdResult, ImageCompressionStartPayload, ImageCompressionStartResult, ImageCompressionTask, SaveImageAsResult, ResolveShortcutResult, ExtractVideoTrackOptions, ExtractVideoTrackResult, PickVideoForExtractResult, NetFetchOptions, NetFetchResult, MailInboxResult, NavOrderPayload, SetWallpaperPayload, DownloadStartPayload, DownloadStartResult, DownloadTask, UpdaterCheckResult, UpdaterProgress, UpdaterDownloadedData, UpdaterAvailableData, UpdaterNotAvailableData, UpdaterStartupAutoCheckRequestData, ClipboardUrlsDetectedData, MusicProviderAuthStatus, MusicProviderId, MusicProviderQrCodeResult, QishuiBusinessRequestOptions, QishuiBusinessStatus, QishuiLyricsResult, QishuiSongsResult, QishuiSongUrlResult, ExternalAgentData, RunningProcessInfo, RunningWindowInfo, PerformanceHardwareSelection, PerformanceSnapshot, ClaudeCodeStatusSnapshot, ClaudeCodeHookMutationResult, CodexStatusSnapshot, CodexMonitorMutationResult, AgentUsageSnapshot, } from '../types';
 interface ExpectedApi {
+  setTodoReminderLip?: (visible:boolean)=>void;
+  toolVideoAvailable: () => Promise<boolean>;
+  toolPickImage: () => Promise<{name?:string; dataUrl?:string; size?:number; canceled?:boolean; error?:string}>;
+  toolSaveImage: (fileName:string,bytes:Uint8Array) => Promise<{outputPath?:string;canceled?:boolean;error?:string}>;
+  onToolAppsChanged: (callback: () => void) => () => void;
+  toolApps: (operation: 'list'|'add'|'folder'|'up'|'down'|'remove'|'reset'|'open', id?: string) => Promise<{
+    items?: {id: string; name: string; label?: string; icon?: string; folder?: boolean; available: boolean}[];
+    opened?: boolean; canceled?: boolean; error?: string;
+  }>;
+  toolTranslate: (text: string, from: string, to: string) => Promise<{text?: string; detected?: string; error?: string}>;
+  toolLookup: (ip: string) => Promise<{kind?: string; info?: Record<string,string>; error?: string}>;
+  toolWebsite: (id: string) => Promise<{opened?: boolean; error?: string}>;
   enableMousePassthrough: () => void;
   disableMousePassthrough: () => void;
   beginWindowTransition: (id: number) => void;
@@ -43,7 +55,7 @@ interface ExpectedApi {
   expandWindowLyrics: (delayMs?: number) => void;
   expandWindowLyricsTranslation: (delayMs?: number) => void;
   expandWindowFull: (delayMs?: number) => void;
-  expandWindowSettings: (delayMs?: number) => void;
+  expandWindowSettings: (delayMs?: number, todoPage?: boolean, homePage?: boolean) => void;
   collapseWindow: (delayMs?: number) => void;
   hideWindow: () => void;
   moveWindowDelta: (dx: number, dy: number) => void;

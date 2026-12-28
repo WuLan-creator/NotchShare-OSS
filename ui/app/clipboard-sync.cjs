@@ -56,8 +56,109 @@ function watch(onChange,onFailure){
   return {ready:promise,stop(){stopping=true;child.stdin.end();child.kill();}};
 }
 class ClipboardSync{
-  constructor({core,clipboard,nativeImage,watcher=watch,ownership=legacyOwns,history,group,revokeGroup,preferred}){
-    Object.assign(this,{core,clipboard,nativeImage,watcher,ownership});this.state={enabled:false,error:'',sent:0,received:0,ignored:0};this.preferred=preferred;this.history=history;this.group=group;this.revokeGroup=revokeGroup;this.tail=Promise.resolve();this.queued=0;this.queuedBytes=0;this.generation=0;this.suppressed=new Map();this.sending=false;this.receiving=false;this.closed=false;
+  constructor({core,clipboard,nativeImage,watcher=watch,ownership=legacyOwns,history,group,revokeGroup,preferred,onHistoryChange}){
+    Object.assign(this,{core,clipboard,nativeImage,watcher,ownership,history,group,revokeGroup,preferred,onHistoryChange});
+    this.state={enabled:false,error:'',sent:0,received:0,ignored:0,locked:false,
+      historyEnabled:!!history&&history.enabled!==false,historyRevision:0,historyError:'',persistent:!!history?.persistent};
+    this.tail=Promise.resolve();this.queued=0;this.queuedBytes=0;this.generation=0;this.suppressed=new Map();
+    this.sending=false;this.receiving=false;this.closed=false;this.local=false;this.captureEpoch=0;
+  }
+  get locked(){return this.state.locked;}
+  set locked(value){
+    if(!!value===this.locked)return;
+    this.cancelCapture();
+    this.generation++;
+    this.state={...this.state,locked:!!value};
+    this.updateTimer();
+    this.onHistoryChange?.();
+  }
+  historyChanged(){
+    if(this.closed)return;
+    this.state={...this.state,historyRevision:this.state.historyRevision+1,persistent:!!this.history?.persistent};
+    this.onHistoryChange?.();
+  }
+  get historyError(){return !!this.state.historyError;}
+  setHistoryError(code){
+    if(this.state.historyError===code||this.closed)return;
+    this.state={...this.state,historyError:code};
+    this.onHistoryChange?.();
+  }
+  // Runtime supplies a fresh list from the authenticated core. Never queue a
+  // local-only copy for transmission if a device comes online later.
+  setPeers(peers){
+    const connected=this.connected();
+    this.online=new Set((peers||[]).filter(p=>p.online===true).map(p=>p.id));
+    this.updateTimer();
+    if(connected&&!this.connected())this.generation++;
+    if(!connected&&this.connected())this.wake();
+  }
+  connected(){
+    if(!this.state.enabled)return false;
+    if(!this.online)return true;
+    return this.state.legacyBridge?this.state.peers.some(id=>this.online.has(id)):this.online.has(this.state.peer);
+  }
+  updateTimer(){
+    if(!this.connected()||this.closed||this.locked){
+      clearInterval(this.timer);this.timer=undefined;
+    }else if(!this.timer){
+      this.timer=setInterval(()=>this.wake(),this.core.desktopWake?5000:250).unref();
+    }
+  }
+  cancelCapture(){
+    this.captureEpoch++;clearTimeout(this.debounce);delete this.pendingSource;
+  }
+  stopListener(){
+    clearTimeout(this.retry);this.cancelCapture();
+    const current=this.listener;this.listener=null;current?.stop();
+    if(!this.capturing)this.clipboard.release?.();
+  }
+  get recording(){return this.local&&this.state.historyEnabled;}
+  async startLocal(){
+    if(!this.history||this.closed)return;
+    this.local=true;
+    if(this.recording)await this.ensureListener();
+  }
+  async setHistory(enabled){
+    if(typeof enabled!=='boolean'||!this.history||this.closed)throw Error('invalid_request');
+    if(this.locked)throw Error('clipboard_locked');
+    try{this.history.setEnabled(enabled);}catch{throw Error('clipboard_history_storage');}
+    this.cancelCapture();
+    this.state={...this.state,historyEnabled:enabled,historyError:''};
+    if(!enabled&&!this.state.enabled&&!this.configuring)this.stopListener();
+    this.onHistoryChange?.();
+    if(this.recording)await this.ensureListener();
+    return true;
+  }
+  listenerFailed(error){
+    this.stopListener();
+    if(this.state.enabled){
+      this.error('clipboard_listener_failed');
+      void this.pause(true).catch(()=>{});
+    }
+    if(!this.closed&&this.recording){
+      const unsupported=['clipboard_wayland','clipboard_platform'].includes(error?.message);
+      this.setHistoryError(unsupported?error.message:'clipboard_listener_failed');
+      if(!unsupported)this.retry=setTimeout(()=>this.startLocal().catch(()=>{}),30000).unref();
+    }
+  }
+  async ensureListener(){
+    if(this.closed)throw Error('clipboard_paused');
+    let current=this.listener;
+    try{
+      if(!current){
+        clearTimeout(this.retry);
+        current=this.watcher(source=>{
+          if(this.listener===current)this.changed(source);
+        },()=>{if(this.listener===current)this.listenerFailed();});
+        this.listener=current;
+      }
+      await current.ready;
+    }catch(error){
+      if(!current||this.listener===current)this.listenerFailed(error);
+      throw error;
+    }
+    if(this.listener!==current||this.closed)throw Error('clipboard_paused');
+    if(this.state.historyError!=='clipboard_history_storage')this.setHistoryError('');
   }
   route(selected,peers){
     // Both v102 endpoints choose the same hub while it is online. If it leaves,
@@ -75,8 +176,10 @@ class ClipboardSync{
     this.switching=this.core.call('clip_config',{enabled:true,peer:next});
     try{
       await this.switching;
-      if(generation===this.generation&&this.state.enabled)
+      if(generation===this.generation&&this.state.enabled){
         this.state={...this.state,peer:next,error:''};
+        this.updateTimer();
+      }
     }finally{
       this.switching=null;
       if(this.wakeAgain){this.wakeAgain=false;this.wake();}
@@ -106,45 +209,62 @@ class ClipboardSync{
     try{
       if(generation!==this.generation)throw Error('clipboard_paused');
       if(legacyBridge&&(!reply?.history||!reply?.legacyBridge||!peers.every(id=>reply.peers?.includes(id))))throw Error('peer_version_old');
-      this.listener=this.watcher(source=>this.changed(source).catch(()=>this.error('clipboard_send_failed')),()=>{this.error('clipboard_listener_failed');this.pause(true).catch(()=>{});});
-      await this.listener.ready;
+      await this.ensureListener();
       if(generation!==this.generation)throw new Error('clipboard_paused');
-      this.state={...this.state,enabled:true,peer,peers,group:peers.length===2,legacyBridge,error:''};this.timer=setInterval(()=>this.wake(),this.core.desktopWake?5000:250);return this.state;
+      this.state={...this.state,enabled:true,peer,peers,group:peers.length===2,legacyBridge,error:''};
+      this.updateTimer();
+      return this.state;
     }catch(error){await this.pause();throw error;}
   }
   wake(){
-    if(!this.state.enabled||this.closed)return;
+    if(!this.connected()||this.closed||this.locked)return;
     if(this.receiving||this.switching||this.sending&&!this.state.legacyBridge){this.wakeAgain=true;return;}
     this.receive().catch(error=>{if(error.message!=='clipboard_missing')this.error('clipboard_receive_failed');}).finally(()=>{
       if(this.wakeAgain){this.wakeAgain=false;this.wake();}
     });
   }
   error(code){if(this.state.enabled)this.state={...this.state,error:code};}
-  async pause(keepError=false){this.generation++;delete this.pendingSource;clearInterval(this.timer);clearTimeout(this.debounce);if(this.listener)this.listener.stop();this.listener=null;this.state={...this.state,enabled:false,peers:[],group:false,legacyBridge:false,error:keepError?this.state.error:''};this.suppressed.clear();this.wakeAgain=false;await this.core.call('clip_config',{enabled:false});if(this.applying)await this.applying;this.clipboard.release?.();}
-  async changed(source){
-    clearTimeout(this.debounce);this.debounce=setTimeout(()=>this.capture(source).catch(()=>this.error('clipboard_send_failed')),70);
+  async pause(keepError=false){
+    this.generation++;clearInterval(this.timer);this.timer=undefined;
+    if(!this.recording)this.stopListener();
+    this.state={...this.state,enabled:false,peers:[],group:false,legacyBridge:false,error:keepError?this.state.error:''};
+    this.wakeAgain=false;
+    await this.core.call('clip_config',{enabled:false});
+    if(this.applying)await this.applying;
   }
-  async capture(source){
-    if(!this.state.enabled||this.closed||this.locked)return;
-    if(this.capturing){this.pendingSource={source,generation:this.generation};return;}
-    const generation=this.generation;
+  // Bind permission to the native event, not to the end of the debounce.
+  changed(source,generation=this.connected()?this.generation:null,epoch=this.captureEpoch){
+    if(this.locked||this.closed||(!this.recording&&!this.valid(generation)))return;
+    clearTimeout(this.debounce);
+    this.debounce=setTimeout(()=>this.capture(source,generation,epoch).catch(()=>this.error('clipboard_send_failed')),70);
+  }
+  async capture(source,generation=this.connected()?this.generation:null,epoch=this.captureEpoch){
+    if(this.locked||this.closed||epoch!==this.captureEpoch||(!this.recording&&!this.valid(generation)))return;
+    if(this.capturing){this.pendingSource={source,generation,epoch};return;}
     this.capturing=true;
     let item;
-    try {item=await this.localItem(source);}
+    try {
+      item=await this.localItem(source);
+      if(this.state.historyError==='clipboard_history_read')this.setHistoryError('');
+    }catch(error){
+      if(this.recording&&!this.locked&&epoch===this.captureEpoch)this.setHistoryError('clipboard_history_read');
+      throw error;
+    }
     finally {
       this.clipboard.release?.();this.capturing=false;
       const next=this.pendingSource;delete this.pendingSource;
-      if(next&&this.state.enabled&&next.generation===this.generation)this.changed(next.source);
+      if(next&&next.epoch===this.captureEpoch)this.changed(next.source,next.generation,next.epoch);
     }
-    if(!item||!this.valid(generation))return;
+    if(!item||this.closed||this.locked||epoch!==this.captureEpoch)return;
     const {mime,data}=item;
     const key=this.key(mime,data);
     const until=this.suppressed.get(key)||0;
     this.suppressed.forEach((v,k)=>{if(v<=Date.now())this.suppressed.delete(k);});
     if(until>Date.now())return;
-    return this.enqueue(mime,data,generation);
+    if(this.valid(generation))return this.enqueue(mime,data,generation);
+    if(this.recording)return this.remember({source:'local',mime,data,at:Date.now()});
   }
-  valid(generation){return !this.closed&&!this.locked&&this.state.enabled&&this.generation===generation;}
+  valid(generation){return !this.closed&&!this.locked&&this.connected()&&this.generation===generation;}
   key(mime,data){
     // Platform text clipboards can convert LF to CRLF after our write.
     return fingerprint(mime,mime==='text/plain'?data.toString('utf8').replace(/\r\n/g,'\n'):data);
@@ -161,9 +281,11 @@ class ClipboardSync{
     return {mime,data};
   }
   async remember(record){
-    if (!this.history)return;
-    try {await this.history.add(record);this.historyError=false;}
-    catch {this.historyError=true;}
+    if (!this.history||!this.state.historyEnabled||this.closed||this.locked)return;
+    try {
+      await this.history.add(record);
+      if(this.state.historyError==='clipboard_history_storage')this.setHistoryError('');
+    }catch {this.setHistoryError('clipboard_history_storage');}
   }
   enqueue(mime,data,generation,save=true){
     const at=Date.now();
@@ -208,21 +330,23 @@ class ClipboardSync{
     }else throw new Error('clipboard_format');
     try{await this.applying;}finally{this.applying=null;}
   }
-  async restore(id){
+  async restore(id,visible=()=>true){
     const generation=this.generation;
+    const share=this.connected();
+    if(this.locked||this.closed||!visible())throw Error('clipboard_missing');
     const row=await this.history?.read(id);
-    if(!row||this.closed||this.locked||generation!==this.generation)throw Error('clipboard_missing');
+    if(!row||this.closed||this.locked||!visible()||generation!==this.generation)throw Error('clipboard_missing');
     if(this.applying)throw Error('clipboard_busy');
     await this.write(row.mime,row.data);
     // Older versions may already have cached an invitation. An explicit
     // restore stays local, with the OS notification suppressed by write().
     if(row.mime==='text/plain'&&privateText(row.data))return true;
     // An explicit history selection is a new local copy. Its OS notification is suppressed.
-    if(this.valid(generation))this.enqueue(row.mime,row.data,generation,false)?.catch(()=>this.error('clipboard_send_failed'));
+    if(share&&this.valid(generation))this.enqueue(row.mime,row.data,generation,false)?.catch(()=>this.error('clipboard_send_failed'));
     return true;
   }
   async receive(){
-    if(!this.state.enabled||this.receiving||this.closed||this.locked)return;
+    if(!this.connected()||this.receiving||this.closed||this.locked)return;
     if(this.sending&&!this.state.legacyBridge){this.wakeAgain=true;return;}
     const generation=this.generation;this.receiving=true;
     try{
@@ -239,7 +363,8 @@ class ClipboardSync{
         }
         if(!this.valid(generation))return;
         const bytes=Buffer.concat(parts),source=item.peer||item.origin||this.state.peer;
-        let allowed=this.state.peers.includes(source)&&(!this.preferred||source===this.state.peer)&&!(item.mime==='text/plain'&&privateText(bytes));
+        let allowed=this.state.peers.includes(source)&&(!this.online||this.online.has(source))&&
+          (!this.preferred||source===this.state.peer)&&!(item.mime==='text/plain'&&privateText(bytes));
         let image;
         if(allowed&&item.mime==='image/png'){
           // Malformed images must be consumed without poisoning the queue.
@@ -273,6 +398,6 @@ class ClipboardSync{
       }
     }finally{this.receiving=false;}
   }
-  close(){this.closed=true;this.generation++;clearInterval(this.timer);clearTimeout(this.debounce);this.listener?.stop();this.listener=null;this.clipboard.release?.();}
+  close(){this.closed=true;this.generation++;clearInterval(this.timer);this.stopListener();this.suppressed.clear();}
 }
 module.exports={ClipboardSync,password,privateText,sensitive,watch,fingerprint,legacyOwns};
