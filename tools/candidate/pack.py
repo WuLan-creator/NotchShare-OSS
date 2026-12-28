@@ -68,7 +68,28 @@ def install_remote_components(destination,target):
         subprocess.run(['codesign','--verify','--strict',str(binary)],check=True)
 
 
+def portable_header(member):
+    # The updater only needs the file name, bytes, and executable bit.
+    # USTAR otherwise includes the assembler's login name in every header.
+    member.uid=member.gid=member.mtime=0
+    member.uname=member.gname=''
+    member.mode=0o755 if member.mode & 0o111 else 0o644
+    return member
+
+
+def check_native_paths(app):
+    paths=(Path.home(),ROOT)
+    forbidden={str(p).replace('\\','/')+'/' for p in paths}
+    for name in ('target/release/notchd','target/release/notchd.exe','components/hostd/host-network.exe'):
+        file=app/name
+        if not file.is_file():continue
+        data=file.read_bytes().replace(b'\\',b'/')
+        if any(path.encode() in data for path in forbidden):
+            raise ValueError('private build path in '+name+'; rebuild with --remap-path-prefix')
+
+
 def update_entries(app):
+    check_native_paths(app)
     files=sorted(p for p in app.rglob('*') if p.is_file())
     if len(files)>4096:
         raise ValueError('update_too_many_entries: %d (max 4096)' % len(files))
@@ -244,7 +265,7 @@ def main():
     files=update_entries(app)
     with tarfile.open(str(archive),'w:gz',compresslevel=6,format=tarfile.USTAR_FORMAT,dereference=True) as tar:
         for file in files:
-            if file.is_file():tar.add(str(file),arcname=str(file.relative_to(app)).replace('\\','/'),recursive=False)
+            if file.is_file():tar.add(str(file),arcname=str(file.relative_to(app)).replace('\\','/'),recursive=False,filter=portable_header)
     if archive.stat().st_size>MAX_ARCHIVE:
         raise ValueError('update_archive_too_large: %d (max %d)' % (archive.stat().st_size,MAX_ARCHIVE))
     result={'directory':str(out),'archive':str(archive),'version':args.version,'platform':target,'arch':'x64','ipc':1,'runtime':'45.2.1','size':archive.stat().st_size,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'source_commit':subprocess.check_output([args.git,'rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()}

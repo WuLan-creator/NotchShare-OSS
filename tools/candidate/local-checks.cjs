@@ -31,7 +31,7 @@ function plan(platform,isolate=false,audit=false){
     [node,'tools/build-ui.mjs'],
     [node,'node_modules/typescript/bin/tsc','--noEmit'],
     [node,...require('../../package.json').scripts.test.replace(/^node /,'').split(' ')],
-    ...['examples/website','examples/site-connector-python'].map(directory=>[
+    ...['tests','examples/website','examples/site-connector-python'].map(directory=>[
       platform==='win32'?'python':'python3','-B','-m','unittest','discover','-s',directory,'-p','test_*.py'
     ]),
     ['cargo','fmt','--all','--check'],

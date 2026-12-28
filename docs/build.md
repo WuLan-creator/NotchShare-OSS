@@ -17,6 +17,16 @@ GitHub Release 标题使用 **NotchShare V1.2**。兼容迁移期间，最新正
 - `crates/` 是原生核心和传输。`ui/app/` 是主进程与灵动岛。`ui/eisland/` 是桌面界面。`ui/updater/` 处理更新。`examples/` 包含网站接入示例。`tools/public/` 负责公开发行的签名清单、安装器和验证。
 - 在仓库根目录执行。Windows 将 `python3` 换成 `python`。使用默认的 `target/release` 输出路径。将临时文件保存在 `.local/` 或仓库以外。
 
+发布构建前在当前终端设置路径映射，并保持到主机服务编译结束。使用外置的 Cargo 目录时，也应为它追加相应映射。升级归档会去除本机用户名，校验工具会拒绝含用户主目录的原生核心。
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/build", "--remap-path-prefix=$((Get-Location).Path)=/build/notchshare") -join [char]31
+```
+
+```sh
+export CARGO_ENCODED_RUSTFLAGS="$(printf '%s\037%s' "--remap-path-prefix=$HOME=/build" "--remap-path-prefix=$PWD=/build/notchshare")"
+```
+
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 npm ci --prefix ui/eisland --ignore-scripts
