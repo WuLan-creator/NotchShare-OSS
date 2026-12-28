@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path, PurePosixPath
 import plistlib
+import re
 import stat
 import subprocess
 import tarfile
@@ -134,6 +135,11 @@ def verify_archives(directory, manifest):
             seen=set()
             for x in t:
                 assert x.isfile() and '..' not in PurePosixPath(x.name).parts and not x.name.startswith('/')
+                if manifest['version']>=111:
+                    assert not (x.uid or x.gid or x.uname or x.gname), 'private archive owner'
+                    if x.name in ('target/release/notchd','target/release/notchd.exe','components/hostd/host-network.exe'):
+                        binary=t.extractfile(x).read().replace(b'\\',b'/')
+                        assert not re.search(rb'(?i)(?:[a-z]:/users|/users|/home)/[^/\0]{1,96}/',binary), 'private native build path'
                 assert x.name.lower() not in seen and not x.name.startswith(('engines/','.local/','.git/'))
                 assert not x.name.endswith(('.notchshare','.env','.key','.pem','.sqlite','.log'))
                 seen.add(x.name.lower())

@@ -287,6 +287,14 @@ def mac(work,out,archive,assets):
     if assets.signer:
         subprocess.run([assets.signer,'sign','--timestamp-url','none',str(app)],check=True)
     else:
+        # Sign leaf executables first. On Intel macOS, --deep can omit the
+        # framework's embedded libraries and Squirrel's Resources/ShipIt.
+        for exe in sorted(executables, key=lambda f: (-len(f.parts),str(f))):
+            if exe.parent.name=='MacOS' or exe.parent.parent.name=='Versions':
+                continue  # The owning app or framework seals this entry point.
+            with exe.open('rb') as f:
+                if f.read(4)!=b'\xcf\xfa\xed\xfe':continue
+            subprocess.run(['codesign','--force','--sign','-','--timestamp=none',str(exe)],check=True)
         subprocess.run(['codesign','--deep','--force','--sign','-',str(app)],check=True)
         subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
     for exe in executables:
