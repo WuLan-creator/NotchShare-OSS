@@ -1,4 +1,21 @@
 import type { ModelSelection } from '@notchshare/../sdk/candidate';
+import type { AiChatMessage } from '../../store/types';
+
+// Only complete turns from this exact model session may cross the provider
+// boundary. Untagged local history and replies from previous sessions stay local.
+export function modelConversation(messages: AiChatMessage[], selection: ModelSelection) {
+  const trial = selection.profileId === 'notch-free';
+  let start = messages.length - 1;
+  if (!selection.contextId) return messages.slice(start);
+  for (let count = 0; start >= 2 && (!trial || count < 3); count++) {
+    const answer = messages[start - 1], question = messages[start - 2];
+    if (answer.role !== 'assistant' || !answer.finalized || answer.modelContext !== selection.contextId ||
+        question.role !== 'user' || question.modelContext !== selection.contextId ||
+        (trial && question.attachments?.length)) break;
+    start -= 2;
+  }
+  return messages.slice(start);
+}
 
 /** The main process resolves the selected model and holds the API credentials. */
 export async function streamNotchModel(

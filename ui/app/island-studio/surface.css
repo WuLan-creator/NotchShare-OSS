@@ -106,6 +106,8 @@
 .island .module-head{font-size:13px;align-items:center}
 .island .conversation,.island .keys{margin:5px 0;padding:8px 1px}
 .island .model-label,.island .conversation .user{color:var(--accent-text)}
+.island .trial-end{display:flex;flex:none;align-items:center;gap:12px;border-radius:14px;background:var(--tint);padding:11px 13px;font-size:12px;line-height:1.55}
+.island .trial-end button{flex:none;margin-left:auto;padding:6px 10px;background:var(--base);color:var(--accent-text)}
 .island .ask-bar{padding:6px 6px 6px 10px}
 .island .ask-bar input{min-width:0}
 .island .keys{grid-template-rows:repeat(5,minmax(33px,1fr))}

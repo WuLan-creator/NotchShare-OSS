@@ -116,6 +116,7 @@ test('preload through runtime opens feed verification, guards other routes, rest
  const core={call:async a=>a==='module_list'?{modules:[]}:a==='status'?{transfers:[],id:'desktop'}:true,child:{kill(){}}};
  const fakeFeeds={view:()=>[{id:server,name:'Fixture',endpoint:'https://fixture.invalid/base/',manual:true,manualOnline:true}],snapshot:()=>({servers:[site],requests:partial?[]:[card]}),close(){feedClosed=true;}};
  const overrides={
+  './island-studio/local-chat.cjs':{createLocalChat:()=>new Quiet()},
   './site-invitation.cjs':{bind:()=>({connect:async()=>false,close(){}})},
   './tailscale.cjs':{Tailscale:class extends Quiet{stop(){} lock(){} forget(){} manual(){} }},
   './island-studio/mode.cjs':require('../ui/app/island-studio/mode.cjs'),

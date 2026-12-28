@@ -6,6 +6,7 @@ const { atomic } = require('../updater/common.cjs');
 const { ENDPOINTS } = require('./kimi.cjs');
 const { PROTOCOLS, isModelId, isLocal, baseUrl, discoverModels, streamModel } = require('./model-transports.cjs');
 const { CODEX_PROFILE } = require('./codex-account.cjs');
+const { TRIAL, LOCAL } = require('./ai-trial.cjs');
 
 const LEGACY = 'legacy-kimi-code';
 const validId = id => typeof id === 'string' && /^[a-z0-9-]{1,80}$/.test(id);
@@ -15,10 +16,13 @@ const contains = (profiles, selection) => profiles.some(profile =>
 const fallback = profiles => profiles.length ? { profileId: profiles[0].id, model: profiles[0].models[0] } : null;
 
 class ModelProfiles {
-  constructor({ directory, storage, kimi, codex, changed = () => {}, fetch = globalThis.fetch }) {
-    Object.assign(this, { storage, kimi, codex, changed, fetch });
+  constructor({ directory, storage, kimi, codex, trial, local, changed = () => {}, fetch = globalThis.fetch }) {
+    Object.assign(this, { storage, kimi, codex, trial, local, changed, fetch });
     this.file = path.join(directory, 'ai-model-profiles.encrypted.json');
     this.active = new Map();
+    if (trial) trial.changed = () => {
+      try { this.changed(this.status()); } catch { /* A closed window cannot invalidate an answer. */ }
+    };
   }
 
   read() {
@@ -29,7 +33,7 @@ class ModelProfiles {
       if (data.schema !== 1 || !Array.isArray(data.profiles) || data.profiles.length > 100) throw Error();
       const ids = new Set();
       for (const p of data.profiles) {
-        if (!p || !validId(p.id) || p.id === LEGACY || p.id === CODEX_PROFILE || ids.has(p.id) || typeof p.name !== 'string' ||
+        if (!p || !validId(p.id) || [LEGACY,CODEX_PROFILE,TRIAL,LOCAL].includes(p.id) || ids.has(p.id) || typeof p.name !== 'string' ||
             !p.name.trim() || p.name.length > 80 || !PROTOCOLS.includes(p.protocol) || baseUrl(p.url, p.protocol) !== p.url ||
             !Array.isArray(p.models) || !p.models.length || p.models.length > 64 || !p.models.every(isModelId) ||
             !(p.encrypted === null && isLocal(p.url)) && typeof p.encrypted !== 'string') throw Error();
@@ -59,8 +63,41 @@ class ModelProfiles {
     if (legacy) profiles.unshift(legacy);
     const account = this.codex?.profile();
     if (account) profiles.unshift(account);
-    return { secure: this.kimi.available(), profiles, selected: contains(profiles, data.selected) ? data.selected : fallback(profiles),
+    // User-configured endpoints and accounts retain precedence over the built-ins.
+    if (this.trial) profiles.push({id:TRIAL, name:'NotchShare', protocol:'chat', url:'', models:['NotchShare'], hasKey:false});
+    if (this.local) profiles.push({id:LOCAL, name:'Local', protocol:'chat', url:'', models:['Local'], hasKey:false});
+    const preferred = fallback(profiles);
+    // Losing an account must never silently select another paid endpoint.
+    if (!data.selected && account) this.implicitAccount = true;
+    const lostAccount = !data.selected && this.implicitAccount && !account;
+    const selected = contains(profiles, data.selected) ? data.selected :
+      (data.selected || lostAccount) && this.local ? {profileId:LOCAL, model:'Local'} :
+      lostAccount || data.selected?.profileId === CODEX_PROFILE ? null : preferred;
+    // An opaque, in-memory boundary. Never join conversations after a provider,
+    // model, account or credential change, even if switching back to the same one.
+    const active = profiles.find(item => item.id === selected?.profileId);
+    const contextKey = JSON.stringify([selected?.profileId, selected?.model, active?.url, active?.protocol,
+      selected?.profileId === LOCAL ? this.local.status().selected : null]);
+    if (contextKey !== this.contextKey) {
+      this.contextKey = contextKey;
+      this.contextId = randomUUID();
+    }
+    return { secure: this.kimi.available(), profiles, selected, contextId:this.contextId,
+      ...(this.trial ? {trial:this.trial.view()} : {}),
+      ...(this.local ? {local:this.local.status().selected} : {}),
       ...(this.codex ? { account: this.codex.view() } : {}) };
+  }
+
+  async prepare(checkTrial = false) {
+    if (checkTrial) {
+      await this.trial?.refresh(true);
+      return this.status();
+    }
+    await this.codex?.refresh();
+    const selected = this.status().selected?.profileId;
+    if (selected === TRIAL) void this.trial.refresh();
+    if (selected === LOCAL) await this.local.prepare();
+    return this.status();
   }
 
   write(data) {
@@ -114,6 +151,8 @@ class ModelProfiles {
     const profile = { id: previous?.id || randomUUID(), name, protocol, url, models: [...new Set(fields.models)], encrypted };
     const profiles = previous ? data.profiles.map(item => item.id === previous.id ? profile : item) : [...data.profiles, profile];
     const next = { ...data, profiles, selected: this.status(data).selected };
+    if (previous && next.selected?.profileId === previous.id && key) this.contextKey = null;
+    if (!previous && next.selected?.profileId === TRIAL) next.selected = {profileId:profile.id, model:profile.models[0]};
     next.selected = this.status(next).selected;
     return this.write(next);
   }
@@ -154,6 +193,8 @@ class ModelProfiles {
     const status = this.status(data);
     const chosen = selection || status.selected;
     if (!chosen) throw Error('model_missing_selection');
+    if (chosen.profileId !== status.selected?.profileId || chosen.model !== status.selected?.model ||
+        (chosen.contextId !== undefined && chosen.contextId !== status.contextId)) throw Error('model_changed');
     if (!contains(status.profiles, chosen)) throw Error('model_config');
     if (chosen.profileId === LEGACY) return this.kimi.chat({ id, messages, effort }, emit);
     const controller = new AbortController();
@@ -162,7 +203,15 @@ class ModelProfiles {
     try {
       const context = messages.map(({ role, content }) => ({ role, content }));
       const chunk = (text, reasoning = '') => emit({ id, type: 'chunk', text, reasoning });
-      if (chosen.profileId === CODEX_PROFILE) {
+      if (chosen.profileId === TRIAL) {
+        await this.trial.chat(context, controller.signal, chunk);
+      } else if (chosen.profileId === LOCAL) {
+        await this.local.prepare();
+        controller.signal.throwIfAborted();
+        controller.signal.addEventListener('abort', () => this.local.abort(id), {once:true});
+        await this.local.chat({id, messages:context, selection:this.local.status().selected}, emit);
+        controller.signal.throwIfAborted();
+      } else if (chosen.profileId === CODEX_PROFILE) {
         await this.codex.chat(chosen.model, context, effort, controller.signal, chunk);
       } else {
         const profile = this.find(data, chosen.profileId);
@@ -185,6 +234,7 @@ class ModelProfiles {
   }
 
   close() {
+    this.trial?.close();
     for (const controller of this.active.values()) controller.abort();
     this.active.clear();
   }

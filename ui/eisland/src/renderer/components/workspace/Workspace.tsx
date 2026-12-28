@@ -248,7 +248,8 @@ function Workspace(){
         </div></>}
       </header>
       <div id="page" tabIndex={-1} ref={area}>
-        {(!state.persistent||state.error||preferences.error)&&<div className="banner" role="status">{state.error?errorText(state.error):!state.persistent?t('temp'):t(preferences.error==='storage_error'?'savingError':'fallback')}</div>}
+        {(state.error||preferences.error)&&<div className="banner" role="status">{state.error?errorText(state.error):t(preferences.error==='storage_error'?'savingError':'fallback')}</div>}
+        {section==='sharing'&&!state.persistent&&<p className="note" role="status">{t('temp')}</p>}
         <div hidden={!!section} className="pageContents">
           <Boundary key={page+tool}><Suspense fallback={<Loading/>}>
             {page==='devices'&&<Devices data={data} peer={peer} choose={setPreview}/>}
@@ -261,7 +262,7 @@ function Workspace(){
       </div>
     </main>
     {overlay&&<Modal title={overlay} close={()=>setOverlay('')} wide><Boundary><Suspense fallback={<Loading/>}>
-      {overlay==='pairs'?<Pairing data={data}/>:<Remote data={data}/>}
+      {overlay==='pairs'?<>{!state.persistent&&<p className="note" role="status">{t('temp')}</p>}<Pairing data={data}/></>:<Remote data={data}/>}
     </Suspense></Boundary>{model.error&&<p role="alert">{model.error}</p>}</Modal>}
     <PairCodeConfirmation state={state}/>
     <div id="toast" role="status" aria-live="polite">{toast||(!overlay?model.error:'')}</div>

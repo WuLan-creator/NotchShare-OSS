@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('notchCandidate', {
     onChange:callback=>{const listener=()=>callback();ipcRenderer.on('candidate:verification-changed',listener);return()=>ipcRenderer.removeListener('candidate:verification-changed',listener);}
   },
   models:{
-    status:()=>ipcRenderer.invoke('candidate:models-status'),
+    status:checkTrial=>ipcRenderer.invoke('candidate:models-status',checkTrial===true),
     login:()=>ipcRenderer.invoke('candidate:models-account-login'),
     cancelLogin:()=>ipcRenderer.invoke('candidate:models-account-cancel'),
     logout:()=>ipcRenderer.invoke('candidate:models-account-logout'),

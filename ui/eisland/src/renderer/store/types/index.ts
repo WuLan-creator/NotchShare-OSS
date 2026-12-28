@@ -275,6 +275,8 @@ export interface AiChatAttachment {
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Opaque ID for a single provider selection. No account, endpoint or key material. */
+  modelContext?: string;
   model?: string;
   traceId?: string;
   finalized?: boolean;

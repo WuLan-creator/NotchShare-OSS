@@ -37,6 +37,7 @@ import { ChatInputBar } from './ChatInputBar';
 import { ChatMessagesSkeleton, ChatSessionListSkeleton } from './chatLoadingSkeleton';
 import { manualSessionsFirst } from '../../../../../focused/verificationMessages';
 import { useNotchModels } from '../../notchShare/useNotchModels';
+import { TrialStatus } from '../../notchShare/TrialStatus';
 import '../../notchShare/notchModels.css';
 
 interface AiChatContentProps {
@@ -67,7 +68,13 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
     if (api && state.showModelCard) closeModelPicker.current?.focus();
   }, [api, state.showModelCard]);
   const selection = status?.selected;
-  const send = useChatSend({ state, nativeSelection: !switchingModel ? selection : null });
+  const trial = selection?.profileId === 'notch-free' ? status?.trial : undefined;
+  const exhausted = trial?.remaining === 0;
+  const invalidTrialInput = Boolean(trial && (state.pendingAttachments.length || Array.from(state.input.trim()).length > 2000));
+  const send = useChatSend({ state, nativeSelection: switchingModel || exhausted || invalidTrialInput || !selection
+    ? null : {...selection, contextId:status?.contextId} });
+  const modelName = (id:string, model:string) => id === 'notch-free' ? t('notchModels.trial')
+    : id === 'notch-local' ? t('notchModels.trialLocalName') : model;
   const selectModel = async (profileId: string, model: string, fromPicker = false) => {
     if (!api || switchingModel) return;
     setSwitchingModel(true); setSwitchError('');
@@ -187,8 +194,8 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
               const [profileId, model] = event.target.value.split('|');
               void selectModel(profileId, model);
             }}>
-            {status.profiles.map(profile => <optgroup key={profile.id} label={profile.name}>
-              {profile.models.map(model => <option key={model} value={profile.id + '|' + model}>{model}</option>)}
+            {status.profiles.map(profile => <optgroup key={profile.id} label={modelName(profile.id, profile.name)}>
+              {profile.models.map(model => <option key={model} value={profile.id + '|' + model}>{modelName(profile.id,model)}</option>)}
             </optgroup>)}
           </select> : <button type="button" className="max-expand-chat-clear" onClick={openModelSettings || (() => navigateToSettingsTab('ai'))}>
             {t('notchModels.configure')}
@@ -198,6 +205,16 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
           </button>
         </div>
       </div>
+      {trial && <div className="notch-trial-note" data-chat-trial>
+        <TrialStatus trial={trial}/>
+        <span>{invalidTrialInput ? t('notchModels.errors.model_trial_length') : exhausted && !aiChatStreaming
+          ? t(trial.mode === 'daily' ? 'notchModels.trialTomorrow' : 'notchModels.trialContinue')
+          : t('notchModels.trialPrivacy')}</span>
+        {(exhausted || trial.available === false) && !aiChatStreaming &&
+          <button className="settings-button" type="button" onClick={openModelSettings || (() => navigateToSettingsTab('ai'))}>
+            {t('notchModels.trialAccountAction')}
+          </button>}
+      </div>}
       {(modelsError || (!state.showModelCard && switchError)) && <small role="status">
         {t('notchModels.errors.' + (modelsError || switchError), { defaultValue: t('notchModels.errors.model_storage') })}
       </small>}
@@ -296,11 +313,11 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
         modelCloseRef={closeModelPicker}
         nativeModelPicker={api ? <div className="notch-chat-model-list" data-notch-model-picker>
           {status?.profiles.length ? status.profiles.map(profile => <fieldset key={profile.id}>
-            <legend>{profile.name}</legend>
+            <legend>{modelName(profile.id, profile.name)}</legend>
             {profile.models.map(model => <button key={model} type="button" data-chat-model-option={model}
               className="settings-button" disabled={switchingModel}
               aria-pressed={selection?.profileId === profile.id && selection.model === model}
-              onClick={() => void selectModel(profile.id, model, true)}>{model}</button>)}
+              onClick={() => void selectModel(profile.id, model, true)}>{modelName(profile.id, model)}</button>)}
           </fieldset>) : <button type="button" className="settings-button"
             onClick={openModelSettings || (() => navigateToSettingsTab('ai'))}>{t('notchModels.configure')}</button>}
           {switchError && <small role="alert">{t('notchModels.errors.' + switchError, {defaultValue: t('notchModels.errors.model_storage')})}</small>}
@@ -315,7 +332,7 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
         isOllamaModel={state.isOllamaModel}
         isCustomApiModel={state.isCustomApiModel}
         modelToggleIcon={state.modelToggleIcon}
-        customApiDisplayLabel={selection?.model || state.customApiDisplayLabel}
+        customApiDisplayLabel={selection ? modelName(selection.profileId, selection.model) : state.customApiDisplayLabel}
         ollamaDisplayLabel={state.ollamaDisplayLabel}
         isProUser={isProUser}
         hasCustomApiCredentials={state.hasCustomApiCredentials}
@@ -361,7 +378,7 @@ export function AiChatContent({ loading = false, sendDisabled = false, openModel
         pendingQuote={state.pendingQuote}
         setPendingQuote={state.setPendingQuote}
         handleSend={handleSend}
-        sendDisabled={sendDisabled || Boolean(api && (!selection || switchingModel))}
+        sendDisabled={sendDisabled || Boolean(api && (!selection || switchingModel || exhausted))}
         handleStop={state.handleStop}
         handleKeyDown={handleKeyDown}
         inputRef={inputRef}

@@ -14,8 +14,8 @@ const log={steps:[],problems:[],platform:process.platform,sandbox:false};
 fs.mkdirSync(dir,{recursive:true});
 const store=path.join(profile,'eIsland_store');
 fs.mkdirSync(store);
-const pages=['todo'];
-fs.writeFileSync(path.join(store,'notchshare-page-layout.json'),JSON.stringify(pages.map(id=>({id,visible:true}))));
+const legacy=process.env.NOTCH_QA_LEGACY_LAYOUT==='1';
+if(legacy)fs.writeFileSync(path.join(store,'notchshare-page-layout.json'),JSON.stringify([{id:'todo',visible:true}]));
 Object.assign(process.env,{NOTCH_CANDIDATE_DATA:profile,NOTCH_WORKSPACE:'1',NOTCH_QA_HIDDEN:'1',NOTCH_QA_RELEASE:'1',NOTCH_EISLAND_TEST:'1',NOTCH_RELEASE_VERSION:process.env.NOTCH_QA_VERSION||'100'});
 delete process.env.NOTCH_INSTALL_ROOT;delete process.env.NOTCH_UPDATE_HEALTH_FILE;delete process.env.NOTCH_UPDATE_HEALTH_TOKEN;
 delete process.env.NOTCH_TEST_LAN;
@@ -66,7 +66,7 @@ async function checkIsland(){
     return !!find('.strip:not([hidden])');
   })()`,true);
   check(ok,'island_content_or_history');
-  log.island={hidden:true,sandbox:true,tabs:4,history:true};
+  log.island={hidden:true,sandbox:true,tabs:legacy?4:6,history:true};
 }
 const evaluate=js=>main.webContents.executeJavaScript(js,true);
 async function fill(selector,value){
@@ -225,9 +225,11 @@ async function run(){
     check(!await query('.timeChoices [aria-label=到点未完成的待办]'),'duplicate_todo_alert_setting');
   }
   await nav('layout');
-  check(!await query('[data-nav=models],[data-nav=siteSettings],[data-nav=sshSettings]'),'disabled_settings');
-  check(await evaluate("document.querySelectorAll('[data-module][data-enabled=true]').length===4"),'initial_module_count');
+  check((await query('[data-nav=models]'))===!legacy&&(await query('[data-nav=siteSettings]'))===!legacy&&!await query('[data-nav=sshSettings]'),'initial_settings');
+  check(await evaluate("document.querySelectorAll('[data-module][data-enabled=true]').length")===(legacy?4:6),'initial_module_count');
   await capture('01-layout-default');
+  if(!legacy)for(const id of ['ai','site'])await click('[data-module='+id+'] [role=switch]');
+  await until(async()=>!await query('[data-nav=models],[data-nav=siteSettings]'),'disabled_settings');
   for(const [id,section] of [['ai','models'],['site','siteSettings'],['ssh','sshSettings'],['tools',null]]){
     await click('[data-module='+id+'] [role=switch]');
     if(section)await until(()=>query('[data-nav='+section+']'),'missing_module_settings '+section);
@@ -343,7 +345,7 @@ async function run(){
       await fill('[data-issue-title]','');await fill('[data-issue-body]','');
     }
     if(name==='updates'){
-      check(await evaluate("document.querySelector('[data-updates]').textContent.includes('NotchShare V1.1')"),'product_version');
+      check(await evaluate("document.querySelector('[data-updates]').textContent.includes('NotchShare V1.2')"),'product_version');
       check(!await query('#releaseKey'),'unrequested_credential');
       const automatic=()=>evaluate("document.querySelector('[data-updates] [role=switch]').getAttribute('aria-checked')");
       check(await automatic()==='true','automatic_default');
@@ -364,10 +366,41 @@ async function run(){
       log.updateControls=true;
     }
     if(name==='models'){
+      await until(()=>query('[data-model-trial-check]'),'ai_trial_loaded');
+      check(await query('[data-model-trial]') && await query('[data-model-account-state]') &&
+        await query('details[data-model-developer]:not([open])'),'ai_trial_account_advanced');
+      await click('[data-model-local-use]');
+      await until(()=>query('[data-model-local-use][aria-pressed=true]'),'ai_local_selected');
+      await click('[data-model-trial-use]');
+      await until(()=>query('[data-model-trial-use][aria-pressed=true]'),'ai_trial_selected');
+      await click('[data-model-developer] > summary');
       await click('[data-model-provider-custom]');await capture('29-provider');
       await click('.notch-provider-back');
     }
     if(name==='siteSettings'){
+      check(await query('[data-web-choice=url] form')&&await query('[data-web-choice=webhook]')&&
+        !await query('[data-web-choice=advanced][open]'),'quick_connect_first');
+      await capture('28-website-quick');
+      if(process.env.NOTCH_QA_HOOK_LIVE==='1'){
+        await fill('[data-web-choice=webhook] input','NotchShare Demo');
+        await click('[data-hook=create]');
+        await until(()=>query('[data-hook=test]:not(:disabled)'),'hook_link_unavailable');
+        // The previous step opened Tools. An open editor deliberately keeps
+        // focus, so exercise the notification from the collapsed island.
+        if(expectIsland)await island.webContents.executeJavaScript("document.querySelector('[data-act=small]').click();true");
+        await click('[data-hook=test]');
+        await until(()=>evaluate("document.querySelector('[data-hook-link] [role=status]')?.textContent.includes('送达')||document.querySelector('[data-hook-link] [role=status]')?.textContent.includes('收到')"),'hook_receipt');
+        await capture('28-website-receipt');
+        if(expectIsland){
+          await until(()=>island.webContents.executeJavaScript("document.querySelector('.peek-body:not([hidden]) strong')?.textContent.includes('NotchShare Demo')"),'hook_island_delivery',12000);
+          await island.webContents.executeJavaScript("document.querySelector('.peek-body').click();true");
+          await until(()=>island.webContents.executeJavaScript("document.querySelector('.page.active')?.textContent.includes('NotchShare Demo')"),'hook_card_visible',4000);
+          await delay(1100);
+          fs.writeFileSync(path.join(dir,'28-island-delivered.png'),(await island.webContents.capturePage()).toPNG());
+        }
+        await click('[data-hook=more]');await click('[data-hook=remove]');await click('[data-hook=confirm]');
+        await until(()=>query('[data-hook=create]'),'hook_remove');
+      }else check(await query('[data-web-choice=webhook] .web-note'),'hook_storage_message');
       await click('[data-site-management] > details:last-of-type > summary');
       await capture('28-addresses');
       await click('.secondaryServices>summary');await capture('28-service');

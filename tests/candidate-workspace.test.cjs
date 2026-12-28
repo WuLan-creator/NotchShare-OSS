@@ -16,13 +16,13 @@ function scratch(t) {
   return dir;
 }
 
-test('start with four usable tabs, opt into tools and retain the machine power policy', t => {
+test('start with chat and website access, opt into tools and retain the machine power policy', t => {
   const dir = scratch(t);
   for (const platform of ['linux','darwin','win32']) {
     const p = new Preferences(dir,platform);
     assert.ok(p.first && p.value.autoUpdate);
     assert.equal(p.value.workload,platform === 'win32' ? 'balanced' : 'economy');
-    assert.deepEqual(p.value.hide,['ai','site','ssh','tools']);
+    assert.deepEqual(p.value.hide,['ssh','tools']);
     assert.deepEqual(p.value.order.slice(0,4),['todo','alerts','clip','files']);
   }
   const p = new Preferences(dir,'linux');

@@ -1,14 +1,15 @@
 export type ModelProtocol='chat'|'responses'|'anthropic'|'anthropic-bearer'|'gemini';
 export interface ModelConnection {id?:string;protocol:ModelProtocol;url:string;key:string}
 export interface ModelProfile {id:string;name:string;protocol:ModelProtocol;url:string;models:string[];hasKey:boolean;legacy?:boolean;account?:'codex'}
-export interface ModelSelection {profileId:string;model:string}
+export interface ModelSelection {profileId:string;model:string;contextId?:string}
 export interface ModelQuota {remaining:number;resetsAt:number}
 export interface ModelAccountStatus {
   state:'signedOut'|'signingIn'|'signedIn'|'missing';
   error:string|null;
   limits:Partial<Record<'week'|'month',ModelQuota>>;
 }
-export interface ModelStatus {secure:boolean;profiles:ModelProfile[];selected:ModelSelection|null;account?:ModelAccountStatus}
+export interface ModelTrial {available:boolean|null; remaining:number|null; limit:number|null; mode:'daily'|'lifetime'}
+export interface ModelStatus {secure:boolean;profiles:ModelProfile[];selected:ModelSelection|null;contextId?:string;account?:ModelAccountStatus;trial?:ModelTrial;local?:ModelSelection}
 export interface SystemSample {platform:string;cpu_percent:number|null;memory_total:number;memory_used:number;received_at?:number}
 export interface FocusedTodo {id:number;text:string;done:boolean;createdAt:number;dueAt?:number|null;dueDate?:string;nextPrompt?:number;priority?:string;description?:string;subTodos?:{id:number;text:string;done:boolean}[]}
 export interface TodoAdvanceReminder {id:number;dueAt:number;lead:number;text:string}
@@ -114,6 +115,8 @@ export interface SiteV2Preview {
   status:{id:string;name:string;state:'ok'|'warning'|'error'|'unknown';reason?:string}[];
 }
 export interface CandidateState {siteV2?:SiteV2View}
+export interface WebhookAlert {id:string; name:string; since:number; at:number; title:string; detail:string; count:number; kind:'recovered'|'issue'|'info'}
+export interface CandidateState {webhook?:{secure:boolean;online:boolean;links:Array<{id:string;name:string;online:boolean}>;alerts?:WebhookAlert[]}}
 export interface TailConnection {
   enabled:boolean; installed:boolean; supported:boolean;
   state:'off'|'checking'|'download'|'install'|'login'|'running'|'error';
@@ -164,11 +167,11 @@ export interface CandidateSDK {
     onChange:(callback:()=>void)=>()=>void;
   };
   models?: {
-    status:()=>Promise<Response<ModelStatus>>;
+    status:(checkTrial?:boolean)=>Promise<Response<ModelStatus>>;
     login:()=>Promise<Response<ModelStatus>>;
     cancelLogin:()=>Promise<Response<ModelStatus>>;
     logout:()=>Promise<Response<ModelStatus>>;
-    openAccountSite:(provider:'claude'|'copilot'|'grok')=>Promise<Response<void>>;
+    openAccountSite:(provider:'codex'|'claude'|'copilot'|'grok')=>Promise<Response<void>>;
     save:(fields:ModelConnection&{name:string;models:string[]})=>Promise<Response<ModelStatus>>;
     remove:(id:string)=>Promise<Response<ModelStatus>>;
     select:(selection:ModelSelection)=>Promise<Response<ModelStatus>>;

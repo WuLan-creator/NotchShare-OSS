@@ -7,6 +7,9 @@ function password(text){return text.length>=8&&text.length<=64&&!/\s/u.test(text
 // mirror its endpoint addresses and single-use nonce to other paired devices.
 // Bound parsing by the core's invitation size limit, including history reads.
 function privateText(value){
+  // A send link is a credential. Even copying it inside a command or a
+  // longer message must not add it to local history or cross-device sync.
+  if(/hook\.tendercctegiec\.top\/v1\/push\/[a-f0-9]{64}/i.test(value))return true;
   if(value.length>8192)return false;
   const text=typeof value==='string'?value:value.toString('utf8');
   if(password(text))return true;

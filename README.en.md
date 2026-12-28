@@ -31,14 +31,23 @@ The Windows installer has no Authenticode signature. The macOS app is ad hoc sig
 
 The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
-> Screenshots show the development build. The new island, editable time presets and global chat shortcut require a build containing these changes.
+**V1.2 (1.2.0)** lets you [ask a question](#ask-your-first-question) and [monitor a website](#connect-a-website-you-maintain) on a single computer, even before pairing a second device.
 
 - The Windows installer follows the display language. The app follows the system on all three platforms, with English as the fallback. Choose Simplified Chinese, Traditional Chinese, English or Japanese in **Settings → General → Language**. You can also enable **Launch at startup**.
-- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, Server monitoring and Toolbox. Tabs divide the available width evenly. The panel stays at 584 × 582 pixels and adapts to smaller work areas. Reopening the island restores the last tab you selected.
+- New installations start with six pages. They are To-do, Alerts, Clipboard, Files, AI chat and Websites. Upgrades keep your previous visibility and order. To bring back a hidden page or add Server monitoring and Toolbox, open **Settings → Manage pages** from the desktop app. Choose between one and eight pages and drag to reorder. Tabs divide the available width evenly. The panel stays at 584 × 582 pixels and adapts to smaller work areas. Reopening the island restores the last tab you selected.
 - Scroll over the bottom bar to move one tab at a time. Scrolling stops at the first or last tab. Scroll over a header or the page to move its list. Use the pin to switch between floating and top docking.
 - In **Settings → To-do settings**, choose a default time, hide presets, add custom delays such as 15 or 30 minutes and reorder by dragging or using the arrows. Disabling the default selects the first active option. Existing tasks keep their deadlines.
-- Press **Ctrl + Alt + Space** or **⌘ + ⌥ + Space** on Mac to type directly into AI chat. First use enables the tab. Choose J or K with the same modifiers in **Settings → Island** if the default key is already in use. You can also turn the shortcut off.
 - Desktop pages link to their settings. Toolbox opens its layout editor directly. Enabling AI chat, Websites or Server monitoring reveals the corresponding settings. Hiding a page preserves your data.
+
+### Ask your first question
+
+Press **Ctrl + Alt + Space** or **⌘ + ⌥ + Space** on Mac and type “Write a short invitation to a team meeting.” The reply appears as it is generated. The shortcut can also open a hidden AI tab. Under **Settings → Island**, replace Space with J or K, or turn the shortcut off.
+
+New installations include **10 free questions per local installation ID** by default. There is no sign-in or API key to set up. The app displays your remaining turns. Existing users keep their working accounts and model selections. Open **Settings → Models & accounts** to switch.
+
+- **Free trial** sends text to Cloudflare Workers AI. Each question can contain up to 2,000 characters. The question and up to three recent exchanges can total 6,000 characters. The gateway streams text back over SSE and keeps no chat history. It stores salted digests of the random installation ID and IP address with usage counters. Avoid sensitive information. Shared service quotas and daily IP limits may temporarily restrict access even if you have turns left.
+- **Account sign-in** lets you continue with a supported ChatGPT account through the official Codex client. You can also select the local helper for offline calculations, conversions and dates, or use an available [Ollama](https://docs.ollama.com/api/tags) model on this computer.
+- **Developer options** expands to show your own API endpoint, model and key. Check the provider's pricing and privacy terms before sending a request.
 
 ### Choosing reminders
 
@@ -56,7 +65,7 @@ Open **Clipboard** on the island or desktop to see text and images copied since 
 
 - **Local clipboard history** is on by default. Pause it under **Clipboard → Clipboard settings**. Encrypted history is limited to three days, 1,024 items and 64 MiB. If secure storage is unavailable, history stays in memory for the current session. Locking the screen suspends capture and hides previews.
 - **Sync across devices** is independent. After pairing, select a partner and enable sync on both computers. New copies are shared when connected. Reconnecting does not upload the offline history. Choosing a history entry counts as a new copy.
-- Each item is limited to 20 MiB. The app skips private clipboard formats, some password patterns and pairing invitations. Pause both features before handling sensitive content. Linux clipboard monitoring currently requires X11.
+- Each item is limited to 20 MiB. The app skips private clipboard formats, some password patterns, pairing invitations and NotchShare webhook links. Other clipboard tools may still read copied links. Pause both features before handling sensitive content. Linux clipboard monitoring currently requires X11.
 
 ### Arrange your toolbox
 
@@ -106,7 +115,7 @@ Choose a position in **Settings → Island**. The preview follows the live islan
 - **Left or right** docks a vertical capsule at the center of the edge. It rotates through SSH hosts every three seconds, showing CPU, RAM and system disk use. Rotation reuses cached samples. An unavailable value is shown as a dash.
 - **Floating** starts just below the top edge. Drag to reposition the island, or use **Reset to top** to recenter it.
 
-Enable **Server monitoring** in **Settings → Manage pages** to view hosts from the island. This development screenshot shows all eight tabs, with sample host names and readings.
+Enable **Server monitoring** in **Settings → Manage pages** to view hosts from the island. The screenshot shows all eight tabs, with sample host names and readings.
 
 ![Expanded island with eight tabs and CPU, RAM and disk usage for four sample servers](docs/images/servers-en-US.png)
 
@@ -118,19 +127,33 @@ Enable **Server monitoring** in **Settings → Manage pages** to view hosts from
 - **Keyboard and mouse** follows a draggable layout of nearby computers. Enable sharing on trusted devices.
 - **Remote control** supports console sessions and Windows RDP. RDP can lock the local console and requires an eligible Windows host, separate credentials and host configuration. On UOS, console hosting uses system x11vnc and RDP uses the user-installed FreeRDP Flatpak.
 - **Tasks and reminders** share the same local list in the desktop app and the island. Set a deadline, priority and effort, then review upcoming work on the calendar.
-- **Website monitoring** checks public URLs or connects to an authenticated business endpoint for incident details, approvals, short answers and manually entered image challenges. Acknowledge, snooze for one hour or revisit tomorrow morning. Persistent problems move to details instead of occupying the island indefinitely.
+- **Website monitoring** checks public URLs, receives alerts from scripts and handles approvals, short replies and manually entered verification codes from connected websites.
 - **Server monitoring** reads Linux metrics over SSH. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
-- **AI chat** uses your configured provider first. Without one, opening chat checks for a small [Ollama model](https://docs.ollama.com/api/tags) on this computer. If none is available, a rule-based offline helper handles arithmetic, conversions, dates and local alerts. It does not download models or send prompts to a public service. External providers you select may charge fees.
+- **AI chat** opens directly in the input field. Choose the free trial, an existing account, the local helper or your own model.
 - **Toolbox** has a 4 × 4 layout with a calculator, world clock, bookmarks, notes, timer and other utilities.
 - **Preferences** include startup, appearance, notifications, security and updates. Interface languages include Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Connect a website you maintain
 
-Enable **Websites** in **Settings → Manage pages**. Under **Website management**, add a public URL for basic monitoring, or import a single-use connection file from your own backend for interactive tasks.
+Open **Settings → Website management**. All three options work without opening an inbound port on the desktop.
 
-Use your existing public HTTPS server on TCP 443. Serve `POST enroll`, `GET snapshot` and `POST action` under `/notchshare/v2/`. NotchShare initiates all requests. No public inbound listener is required on the user's computer. The Python example binds to loopback port 8765 behind your HTTPS reverse proxy.
+| Goal | Choose | Steps |
+| --- | --- | --- |
+| Learn when a site stops responding | URL monitoring | Enter a public URL and select **Start monitoring**. This computer checks once a minute, alerts after three consecutive failures and reports recovery once. |
+| Receive an error from a job | Incoming webhooks | Create one link per website or job. Wait for **Connected**, select **Send test message** and check for a delivery confirmation. |
+| Approve a request or enter a verification code | Developer options | Import a single-use `.notchshare` file or enter the site's address and pairing code. Check the domain and permissions before enabling interactive tasks. |
 
-Issue a ten-minute, single-use `.notchshare` file from your authenticated admin page. Open or import it in the desktop app, verify the domain, select the required permissions and save after preview. Read-only is the default. Task handlers must check user permissions at submission time.
+**Incoming webhooks are one-way.** Select **Copy setup instructions** and share the text with your developer or AI assistant. Use **Copy link** separately to set the private environment variable `NOTCHSHARE_WEBHOOK_URL` on your server. Once it is set, you can test delivery with this HTTPS POST from a POSIX shell.
+
+```sh
+curl --fail --silent --show-error -H 'Content-Type: application/json' \
+  --data '{"title":"Import failed","message":"The source timed out"}' \
+  "$NOTCHSHARE_WEBHOOK_URL"
+```
+
+HTTP 200 confirms that the client received the message. The island groups bursts of errors on the same link within a minute. The relay keeps no message history and cannot replay alerts missed while offline. If alerts are paused, check the delivery confirmation in Settings. To revoke a leaked URL, select **More → Reset link** and replace the variable on your server.
+
+**Interactive sites** serve `POST enroll`, `GET snapshot` and `POST action` under `/notchshare/v2/` over public HTTPS on port 443. The desktop contacts the website directly. Only the example implementation uses loopback port 8765 behind the HTTPS reverse proxy. The reference connector issues a single-use file valid for ten minutes. Read-only is the default. The website must check permissions again when accepting replies.
 
 [Python connector](examples/website/notchshare.py) · [Local interactive example](examples/site-connector-python/README.md) · [Nginx and button examples](docs/website.md)
 

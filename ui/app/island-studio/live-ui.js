@@ -450,7 +450,7 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const site=next.siteNotices && next.sites.alerts.find(x=>!seen.has(epoch(x)) && !acknowledged.has(epoch(x)))
     for (const item of next.sites.alerts) remember(seen,epoch(item))
     const siteWake=siteV2.ingest(next.siteV2,!next.offline && next.siteNotices,ready)
-    lastIncident=siteV2.newIncident || (site && site.kind!=='recovered' ? {id:site.id,since:site.since,name:site.name,detail:site.detail}:null)
+    lastIncident=siteV2.newIncident || (site && site.kind!=='recovered' ? {id:site.id,since:site.since,name:site.name,detail:site.detail,kind:site.kind}:null)
     // Existing actionable tasks can wake the island once after a restart.
     const focus=siteV2.taskWake?'interaction':siteWake?'alerts':ready && !next.offline ? file?'files':site?'alerts':null : null
     data=next
@@ -471,7 +471,10 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     })
     const sites=(data.publicStatus||[]).map(site=>row(site.name,site.state,
       site.state==='healthy'?t.siteHealthy:site.state==='issue'?t.siteIssue:t.siteChecking))
-    return connectors.length||sites.length?'<ul class="site-status">'+[...connectors,...sites].join('')+'</ul>':''
+    const hooks=(data.hooks||[]).map(link=>row(link.name,link.online?'online':'waiting',
+      link.online?t.siteOnline:t.siteWaiting))
+    const statuses=[...connectors,...sites,...hooks]
+    return statuses.length?'<ul class="site-status">'+statuses.join('')+'</ul>':''
   }
   function legacy(text) {
     if(Object.hasOwn(t.siteLegacy,text))return t.siteLegacy[text]
@@ -488,8 +491,8 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     if(enabled)siteV2.render(el.querySelector('.site-v2'))
     else siteV2.hide()
     const rows=(enabled?visibleSites():[]).map(s=>{
-      const title=s.kind==='recovered'?t.siteRecovered:s.kind==='login'?t.siteLogin:t.web
-      return card('web',title,legacy(s.name),legacy(s.detail),
+      const title=s.kind==='recovered'?t.siteRecovered:s.kind==='login'?t.siteLogin:s.kind==='info'?t.webMessage:t.web
+      return card('web',title,s.hook?s.name:legacy(s.name),s.hook?s.detail:legacy(s.detail),
         (s.publicId?secondary('live-recheck',t.siteRetry):primary('live-sites',t.siteAll))+
         secondary('live-ack',s.kind==='recovered'?t.ok:t.ack),s.id)
     }).join('')
@@ -609,7 +612,7 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     hideSite:siteV2.hide,
     get ready(){return ready},
     get workspace(){return data.workspace},
-    get siteHeadline(){return siteV2.hasTasks?t.sitePending:t.web},
+    get siteHeadline(){return siteV2.hasTasks?t.sitePending:siteV2.count()||visibleSites().some(s=>s.kind!=='info'&&s.kind!=='recovered')?t.web:t.webMessage},
     get editingSite(){return siteV2.editing},
     get busy(){return processing},
     get newIncident(){return lastIncident},

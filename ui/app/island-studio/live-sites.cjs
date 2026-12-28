@@ -147,6 +147,19 @@ function createSites() {
     for (const [key, previous] of episodes) {
       if (!monitored.has(key) && now - previous.lastSeen >= recoveryWindow) episodes.delete(key)
     }
+    // Webhook events are plain text, never active content or v2 actions.
+    const hookIds = new Set()
+    for (const link of rows(state?.webhook?.links)) {
+      hookIds.add(link.id)
+      monitored.add('hook/' + link.id)
+      if (link.online) online = true
+      else unconfirmed++
+    }
+    for (const hook of rows(state?.webhook?.alerts)) {
+      if (!hookIds.has(hook.id.replace(/-(?:test|info)$/, ''))) continue
+      alerts.push({id:alertId('hook/' + hook.id),kind:['info','recovered'].includes(hook.kind)?hook.kind:'issue',
+        name:hook.name,since:hook.since,hook:true,detail:[hook.title + (hook.count>1?' × '+hook.count:''),hook.detail].filter(Boolean).join(' · ')})
+    }
     alerts.sort((a, b) => Number(a.kind === 'recovered') - Number(b.kind === 'recovered') || b.since - a.since)
     return {online, total:monitored.size, unconfirmed, alerts}
   }

@@ -94,6 +94,7 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
         count:handler.clip.state.enabled?handler.clip.state.peers?.length||0:0},
       sites:hasSites ? (siteState?.readOnly || sites.snapshot(state,handler.isMuted)) : {total:0,online:false,alerts:[]},
       publicStatus:hasSites?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
+      hooks:hasSites?(state.webhook?.links||[]).map(({name,online})=>({name,online})):[],
       siteV2:hasSites ? siteView(siteState) : {locked:true,sources:[]},siteNotices:hasSites && allowed('siteNotices'),
       fileNotices:allowed('fileNotices'),todoNotices:allowed('todoNotices')}
     const key=JSON.stringify(next)
@@ -163,7 +164,8 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     }
     if(action==='ai-profile'){
       if(!active('ai')||!siteAllowed())throw Error('chat_locked')
-      if(!handler?.models?.status()?.selected)await local.prepare()
+      if(handler?.models?.prepare)await handler.models.prepare()
+      else if(!handler?.models?.status()?.selected)await local.prepare()
       return chat.profile()
     }
     if(action==='ai-send')return chat.send(a,b)
