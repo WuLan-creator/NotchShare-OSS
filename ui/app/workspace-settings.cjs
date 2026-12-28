@@ -47,6 +47,9 @@ function migrated(directory){
     if(!order.includes(id))order.push(id);
     if(row.visible===true)visible.add(id);
   }
+  // Preserve explicit choices from the original layout. New installs can
+  // start a chat or add a website without first finding Page Management.
+  if(!order.length){visible.add('ai');visible.add('site');}
   return expandLegacy([...order,...legacyPages.filter(id=>!order.includes(id))],legacyPages.filter(id=>!visible.has(id)));
 }
 const pauses=[0,5,30,60,360,720,1440];

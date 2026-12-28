@@ -49,6 +49,8 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(sharing)sharing.locked=locks.size>0;
    if(clip){clip.locked=locks.size>0;if(clip.locked)workspace?.studio?.parent?.webContents.send('studio:collapse');}
    tailscale?.lock();siteCenter.reset();
+   if(locks.size)webhooks.pause();else webhooks.start();
+   publish();
    if(locks.size){
      void kvm?.pause().catch(()=>{});
      void remote?.lock?.(true).catch(()=>{});
@@ -79,7 +81,12 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const modelUpdate=status=>{workspace?.studio?.modelsChanged?.();if(awakeUI())win.webContents.send('candidate:models-update',status);};
  const account=new CodexAccount({directory,enabled:!test,openExternal:url=>shell.openExternal(url),
    changed:()=>{try{modelUpdate(models.status());}catch{/* Keep independently stored profiles usable. */}}});
- const models=new ModelProfiles({directory,storage:kimi.storage,kimi,codex:account,changed:modelUpdate});
+ const aiLocale=()=>require('./workspace-settings.cjs').languageFor(workspace?.language,app.getLocale());
+ const trial=new (require('./ai-trial.cjs').AiTrial)({directory,locale:aiLocale,
+   fetch:test?null:(url,options)=>net.fetch(url,options)});
+ const local=require('./island-studio/local-chat.cjs').createLocalChat({
+   context:()=>({...lastState?.workspace,language:aiLocale()}),discover:!test});
+ const models=new ModelProfiles({directory,storage:kimi.storage,kimi,codex:account,trial,local,changed:modelUpdate});
  const held=new Set();
  const ownedHold=owner=>value=>{if(value)held.add(owner);else held.delete(owner);hold(held.size>0);};
  let pairCodePrompt='';
@@ -137,6 +144,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    lastState.websiteManualTasks=verificationPortal.tasks(modules?.state);
    if(workspace&&awakeUI())lastState.mutedSites=verificationPortal.mutedSites();
    lastState.publicSites=publicSites.view();
+   lastState.webhook=webhooks.view();
    try{lastState.monitorSources=monitorSources.view();lastState.monitorSourcesError='';}
    catch{lastState.monitorSources={sources:[]};lastState.monitorSourcesError='storage_error';}
    lastState.localNetworkOffline=!net.isOnline();
@@ -155,6 +163,11 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    },
  });
  const storage=test?{isEncryptionAvailable:()=>false,getSelectedStorageBackend:()=> 'basic_text'}:safeStorage;
+ const hookDemo=hiddenQA&&!process.env.NOTCH_INSTALL_ROOT&&process.env.NOTCH_QA_HOOK_LIVE==='1';
+ const webhooks=new (require('./website-hooks.cjs').WebsiteHooks)({
+   directory,storage:hookDemo?safeStorage:storage,clipboard,changed:publish,
+   locked:()=>closed||locks.size>0||!!clip?.locked,language:()=>workspace?.language||app.getLocale()
+ });
  const {SiteCenter}=require('./site-center.cjs');
  const localSiteDemo=process.env.NOTCH_SITE_V2_DEMO==='1'&&test&&!process.env.NOTCH_INSTALL_ROOT;
  const siteCenter=new SiteCenter({directory,storage:localSiteDemo?safeStorage:storage,localDemo:localSiteDemo,
@@ -163,6 +176,9 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const siteV2=(action,fields,island=false)=>{
    if(!fields||typeof fields!=='object'||Array.isArray(fields)||JSON.stringify(fields).length>4096)throw Error('invalid_request');
    if(locks.size||clip?.locked)throw Error('site_unavailable');
+   if(!island&&action.startsWith('site_v2_hook_')&&awakeUI()&&
+      ((win.isVisible()&&!win.isMinimized())||(hookDemo&&!['site_v2_hook_copy','site_v2_hook_guide'].includes(action))))
+     return webhooks.act(action.slice('site_v2_hook_'.length),fields);
    switch(action){
     case 'site_v2_import':if(!island&&invitations&&awakeUI()&&win.isVisible())return invitations.connect();break;
     case 'site_v2_help':if(!island)return shell.openExternal('https://github.com/WuLan-creator/NotchShare-OSS/blob/main/docs/website.md');break;
@@ -256,12 +272,13 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  }
  instance={stop,stage,health:null,startup:enabled=>typeof enabled==='boolean'?startup.set(app,process.env.NOTCH_INSTALL_ROOT||'',enabled):startup.get(app,process.env.NOTCH_INSTALL_ROOT||'')};
  handler('candidate:ready',()=>ready);
- handler('candidate:models-status',async()=>{await account.refresh();return models.status();});
+ handler('candidate:models-status',checkTrial=>models.prepare(checkTrial===true));
  handler('candidate:models-account-login',async()=>{await account.login();return models.status();});
  handler('candidate:models-account-cancel',async()=>{await account.cancel();return models.status();});
  handler('candidate:models-account-logout',async()=>{await account.logout();return models.status();});
  handler('candidate:models-account-link',provider=>{
    const sites=new Map([
+     ['codex','https://openai.com/codex/'],
      ['claude','https://claude.ai/login'],['copilot','https://github.com/settings/copilot'],['grok','https://grok.com/'],
    ]);
    const url=sites.get(provider);
@@ -270,12 +287,13 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  });
  handler('candidate:models-save',fields=>models.save(fields));
  handler('candidate:models-remove',id=>models.remove(id));
- handler('candidate:models-select',selection=>models.select(selection));
+ handler('candidate:models-select',selection=>{models.select(selection);return models.prepare();});
  handler('candidate:models-discover',fields=>models.discover(fields));
  handler('candidate:models-abort',id=>models.abort(id));
  handler('candidate:models-chat',fields=>models.chat(fields,event=>{if(awakeUI())win.webContents.send('candidate:models-event',event);}));
  async function stop(){
   if(closed)return;closed=true;
+  webhooks.close();
   showPairCodeRequest(null);
   tailscale?.stop();feedIpc.close();feeds.close();sshInteraction.close();sshStatus.close();demo.close();monitorSources.close();publicSites.close();invitations?.close();siteCenter.close();
   for(const [name,fn] of Object.entries(lockEvents))powerMonitor.removeListener(name,fn);
@@ -505,6 +523,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   handler('candidate:monitor-select',(id,ids)=>monitorSources.select(id,ids));
   monitorSources.start();
   publicSites.start();
+  webhooks.start();
   siteCenter.start();
   handler('candidate:kimi-status',()=>kimi.status());
   handler('candidate:verification-read',()=>captchaAssistant.conversation.read());

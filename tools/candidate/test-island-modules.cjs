@@ -84,6 +84,12 @@ function attach(win) {
       return {result:model}
     }
     if(action==='ai-send'){
+      if(model?.trial){
+        assert.equal(b,model.revision)
+        const trial=model.trial={...model.trial,remaining:0}
+        win.webContents.send('studio:ai-text',{revision:b,text:'Trial'})
+        return {result:{revision:b,text:'Trial answer',trial}}
+      }
       win.webContents.send('studio:ai-text',{revision:'m1',text:'Reply'})
       return {result:{revision:'m1',text:'Reply to '+a}}
     }
@@ -535,6 +541,20 @@ async function test() {
   wc.send('studio:ai-profile-changed')
   await waitFor('.ask-text:enabled')
   await wait(()=>run(get('.model-label')+".textContent.includes('Second')"),'new provider')
+  model={revision:'m3',name:'NotchShare',model:'NotchShare',mode:'notch-free',
+    trial:{remaining:1,limit:10,available:true,mode:'lifetime'}}
+  wc.send('studio:ai-profile-changed')
+  await wait(()=>run(get('.conversation')+".textContent.includes('Cloudflare')"),'trial disclosure before sending')
+  await run(get('.ask-text')+'.value="trial text"')
+  await click('[data-module=send]')
+  await waitFor('.trial-end button')
+  assert.equal(await run(get('.assistant')+'.textContent'),'Trial answer')
+  const sent=calls.filter(([a])=>a==='ai-send').length
+  const opened=calls.filter(([a,b])=>a==='desktop'&&b==='models').length
+  await click('.trial-end button')
+  await wait(()=>calls.filter(([a,b])=>a==='desktop'&&b==='models').length===opened+1,'trial account path')
+  assert.equal(calls.filter(([a])=>a==='ai-send').length,sent,'no extra question after quota exhausted')
+  console.log('ok free trial notice, last answer, account handoff')
   event({locked:true})
   await wait(()=>run('!'+get('.ask-text')),'clear AI on lock')
   event({locked:false})

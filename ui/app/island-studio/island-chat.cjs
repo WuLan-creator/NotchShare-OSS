@@ -1,5 +1,6 @@
 'use strict'
 const {randomUUID}=require('node:crypto')
+const {TRIAL,LOCAL}=require('../ai-trial.cjs')
 
 // Keep a short conversation in main-process memory. Neither profile credentials
 // nor provider URLs, tool calls or private reasoning are forwarded to the island.
@@ -30,12 +31,16 @@ function createQuickChat({models,allowed,emit,local}) {
     const provider=picked && status.profiles.find(item=>item.id===picked.profileId)
     if(!provider) {clear();return null}
     // Never continue an existing conversation with a newly selected endpoint.
-    const key=JSON.stringify([picked.profileId,picked.model,provider.url,provider.protocol])
+    const key=JSON.stringify([status.contextId,picked.profileId,picked.model,provider.url,provider.protocol,
+      picked.profileId===LOCAL?status.local:undefined])
     if(selected?.key!==key) {
       clear()
-      selected={key,service,revision:randomUUID(),selection:{profileId:picked.profileId,model:picked.model}}
+      selected={key,service,revision:randomUUID(),selection:{profileId:picked.profileId,model:picked.model,contextId:status.contextId}}
     }
-    return {...(service===local?{mode:picked.profileId}:{}),revision:selected.revision,name:String(provider.name||'').slice(0,80),model:picked.model.slice(0,96)}
+    const display={revision:selected.revision,name:String(provider.name||'').slice(0,80),model:picked.model.slice(0,96)}
+    if(picked.profileId===TRIAL)return {...display,mode:TRIAL,trial:status.trial}
+    if(picked.profileId===LOCAL&&status.local)return {...display,mode:status.local.profileId,model:status.local.model}
+    return {...(service===local?{mode:picked.profileId}:{}),...display}
   }
   async function send(text,revision) {
     authorize()
@@ -59,15 +64,17 @@ function createQuickChat({models,allowed,emit,local}) {
         if(typeof event.text!=='string'||!event.text)return
         if(output.length+event.text.length>65536){cancel();throw Error('model_context')}
         output+=event.text
-        if(!job.timer)job.timer=setTimeout(flush,80)
+        if(!sent)flush()
+        else if(!job.timer)job.timer=setTimeout(flush,80)
       })
       authorize()
       if(request!==job)throw Error('chat_cancelled')
       if(!output.trim())throw Error('model_empty')
-      if(profile()?.revision!==revision)throw Error('model_changed')
+      const current=profile()
+      if(current?.revision!==revision)throw Error('model_changed')
       turns=[...turns,input,{role:'assistant',content:output}].slice(-12)
       while(turns.length>2 && JSON.stringify(turns).length>180000)turns.splice(0,2)
-      return {revision,text:output}
+      return {revision,text:output,...(current.trial?{trial:current.trial}:{})}
     }finally{
       clearTimeout(job.timer)
       if(request===job)request=null

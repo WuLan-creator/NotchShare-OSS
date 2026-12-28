@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { ModelConnection, ModelProfile, ModelProtocol } from '@notchshare/../sdk/candidate';
 import { NotchKimiSettings } from './NotchKimiSettings';
 import { useNotchModels } from './useNotchModels';
-import { NotchProviderPicker, openAiPreset, type AccountProvider } from './NotchProviderPicker';
+import { NotchProviderPicker, type AccountProvider } from './NotchProviderPicker';
+import { TrialStatus } from './TrialStatus';
 import './notchModels.css';
 
 const protocols: ModelProtocol[] = ['chat', 'responses', 'anthropic', 'anthropic-bearer', 'gemini'];
@@ -20,6 +21,7 @@ export function NotchModelSettings() {
   const [legacy, setLegacy] = useState(false);
   const [externalAccount, setExternalAccount] = useState<Exclude<AccountProvider, 'codex'>>();
   const [accountBusy, setAccountBusy] = useState(false);
+  const [checkingTrial, setCheckingTrial] = useState(false);
   const [available, setAvailable] = useState<string[]>([]);
   const [modelSearch, setModelSearch] = useState('');
   const [modelInput, setModelInput] = useState('');
@@ -29,7 +31,12 @@ export function NotchModelSettings() {
   const [discovering, setDiscovering] = useState(false);
   const discovery = useRef(0);
   const lastKey = useRef('');
-  const hadProfiles = Boolean(status?.profiles.length);
+  const saved = status?.profiles.filter(item => !item.account && !['notch-free','notch-local'].includes(item.id)) ?? [];
+  const trial = status?.profiles.find(item => item.id === 'notch-free');
+  const local = status?.profiles.find(item => item.id === 'notch-local');
+  const usingTrial = status?.selected?.profileId === 'notch-free';
+  const usingLocal = status?.selected?.profileId === 'notch-local';
+  const loginCard = useRef<HTMLElement>(null);
   const active = status?.profiles.find(profile => profile.id === draft.id);
   const choices = split(modelInput);
 
@@ -75,8 +82,21 @@ export function NotchModelSettings() {
     if (chosen?.group === 'local') void discover(next);
   };
   const openAccount = (provider: AccountProvider) => {
-    if (provider === 'codex') choosePreset(openAiPreset);
+    if (provider === 'codex') {
+      loginCard.current?.scrollIntoView({block:'nearest'});
+      loginCard.current?.querySelector<HTMLElement>('button, select')?.focus();
+    }
     else { setExternalAccount(provider); setEditing(true); setError(''); setMessage(''); }
+  };
+  const checkTrial = async () => {
+    if (!api || checkingTrial) return;
+    setCheckingTrial(true); setError('');
+    try {
+      const result = await api.status(true);
+      if (result.ok) setStatus(result.result);
+      else setError(result.error ?? 'model_trial_unavailable');
+    } catch { setError('model_trial_unavailable'); }
+    finally { setCheckingTrial(false); }
   };
   const accountAction = async (action: 'login' | 'cancelLogin' | 'logout') => {
     if (!api || accountBusy) return;
@@ -111,8 +131,6 @@ export function NotchModelSettings() {
     localEndpoint.test(draft.url)));
   const account = status?.account;
   const connected = status?.profiles.find(profile => profile.account === 'codex');
-  const isOpenAi = /^https:\/\/api\.openai\.com(?:\/|$)/.test(draft.url) &&
-    (draft.protocol === 'responses' || draft.protocol === 'chat');
   const failure = error || loadError;
   const accountPanel = <div className="notch-account-panel" data-model-account-state={account?.state}>
     {account?.state === 'signedIn' ? <>
@@ -130,25 +148,59 @@ export function NotchModelSettings() {
     </> : account?.state === 'signingIn' ? <>
       <span role="status">{label('accountWaiting')}</span>
       <button className="settings-button" type="button" disabled={accountBusy} onClick={() => void accountAction('cancelLogin')}>{label('accountCancel')}</button>
+    </> : account?.state === 'missing' ? <>
+      <button className="settings-button" type="button" data-model-account-install onClick={() => {
+        void api?.openAccountSite('codex').then(result => {
+          if (!result.ok) setError('model_account_request');
+        }).catch(() => setError('model_account_request'));
+      }}>{label('accountInstall')}</button>
+      <small>{label('accountMissing')}</small>
     </> : <>
-      <button className="settings-button" data-model-account-login type="button" disabled={accountBusy || !api || account?.state === 'missing'}
+      <button className="settings-button" data-model-account-login type="button" disabled={accountBusy || !api || !account}
         onClick={() => void accountAction('login')}>{label('accountLogin')}</button>
-      <small>{label(account?.state === 'missing' ? 'accountMissing' : 'accountLoginHint')}</small>
+      <small>{label('accountLoginHint')}</small>
     </>}
     {account?.error && <small role="status">{label('errors.' + account.error)}</small>}
   </div>;
 
   return <div className="settings-cards notch-model-settings" data-notch-model-settings>
-    {!editing && hadProfiles && <details className="settings-card notch-saved-profiles">
-      <summary>{label('profiles')} <small>{status?.profiles.length}</small></summary>
-      {status?.profiles.map(profile => <div className="notch-model-profile" key={profile.id}>
+    {trial && <section className="settings-card notch-trial-settings" data-model-trial>
+      <div className="notch-model-heading">
+        <h3 className="settings-card-title">{label('trial')}</h3>
+        {(usingTrial || status?.trial?.available != null) && <TrialStatus trial={status?.trial}/>}
+      </div>
+      <p>{label('trialPrivacy')}</p>
+      {status?.trial?.remaining === 0 && <p>{label(status.trial.mode === 'daily' ? 'trialTomorrow' : 'trialContinue')}</p>}
+      <div className="notch-model-actions">
+        <button type="button" className="settings-button" data-model-trial-use aria-pressed={usingTrial}
+          disabled={busy || usingTrial} onClick={() => void mutate('select', trial)}>
+          {label(usingTrial ? 'active' : 'trialUse')}
+        </button>
+        {local && <button type="button" className="settings-button" data-model-local-use aria-pressed={usingLocal}
+          disabled={busy || usingLocal} onClick={() => void mutate('select', local)}>
+          {label(usingLocal ? 'trialLocalActive' : 'trialLocal')}
+        </button>}
+        <button type="button" className="settings-button" data-model-trial-check
+          disabled={busy || checkingTrial} onClick={() => void checkTrial()}>
+          {label(checkingTrial ? 'trialPending' : 'trialCheck')}
+        </button>
+      </div>
+      {usingLocal && <p>{status?.local?.profileId === 'loopback-ollama' ? 'Ollama · ' + status.local.model : label('trialLocalHint')}</p>}
+    </section>}
+    <section className="settings-card notch-linked-account" ref={loginCard}>
+      <h3 className="settings-card-title">{label('trialAccount')}</h3>
+      {accountPanel}
+    </section>
+    <details className="settings-card notch-developer-settings" data-model-developer>
+      <summary>{label('trialDeveloper')}</summary>
+      <div className="notch-model-advanced">
+    {!editing && saved.length > 0 && <details className="settings-card notch-saved-profiles">
+      <summary>{label('profiles')} <small>{saved.length}</small></summary>
+      {saved.map(profile => <div className="notch-model-profile" key={profile.id}>
         <div><strong>{profile.name}</strong><small>{profile.models.join(' · ')}</small></div>
-        {status.selected?.profileId === profile.id ? <span>{label('active')}</span> :
+        {status?.selected?.profileId === profile.id ? <span>{label('active')}</span> :
           <button type="button" className="settings-button" onClick={() => void mutate('select', profile)} disabled={busy}>{label('use')}</button>}
-        <button type="button" className="settings-button" onClick={() => {
-          if (profile.account === 'codex') choosePreset(openAiPreset);
-          else reset(profile);
-        }} disabled={busy}>{label('edit')}</button>
+        <button type="button" className="settings-button" onClick={() => reset(profile)} disabled={busy}>{label('edit')}</button>
       </div>)}
     </details>}
     {!editing && <NotchProviderPicker choose={choosePreset} openAccount={openAccount}/>}
@@ -185,7 +237,6 @@ export function NotchModelSettings() {
               placeholder={active?.hasKey ? label('keySaved') : undefined}
               onChange={event => { invalidate(); setDraft({ ...draft, key: event.target.value }); }}
               onBlur={() => { if (draft.key.trim() && lastKey.current !== draft.key) void discover(draft); }} /></label>
-          {isOpenAi && accountPanel}
         </div>
         <section data-api-models className="notch-model-catalog" aria-labelledby="notch-api-models-title" aria-busy={discovering}>
           <div className="notch-model-heading">
@@ -211,12 +262,16 @@ export function NotchModelSettings() {
       </div>
       {status && !status.secure && <small>{label('errors.model_key_store')}</small>}
       <div className="notch-model-actions">
-        <button type="submit" className="settings-ai-workspace-add-btn" disabled={!status || busy || !choices.length || choices.length > 64}>{label('save')}</button>
+        <button type="submit" className="settings-ai-workspace-add-btn" disabled={!status || busy || !choices.length || choices.length > 64}>
+          {label(draft.id ? 'save' : usingTrial || !status?.selected ? 'saveAndUse' : 'saveOnly')}
+        </button>
         {active && <button type="button" className="settings-button" disabled={busy} onClick={() => {
           if (window.confirm(label('confirmRemove'))) void mutate('remove');
         }}>{label('remove')}</button>}
       </div>
     </form>)}
+      </div>
+    </details>
     {(failure || message) && <p role="status" className="notch-model-status">
       {failure ? t('notchModels.errors.' + failure, { defaultValue: label('errors.model_provider') }) : message}
     </p>}

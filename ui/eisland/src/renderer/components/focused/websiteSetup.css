@@ -1,0 +1,101 @@
+/* These controls inherit the active desktop tone and theme, including reduced motion. */
+.web-setup {display:grid; gap:14px; min-width:0; container:website / inline-size}
+.web-setup,.web-setup :is(.web-card,.web-list,.web-entry,.web-heading),.web-overview,.web-overview .web-message {
+  grid-template-columns:minmax(0,1fr)
+}
+.web-setup :is(section,details) {min-width:0}
+.web-setup .web-card {
+  min-width:0; border-radius:var(--curve); border:1px solid var(--line);
+  padding:18px 20px; background:var(--paper); overflow-wrap:anywhere
+}
+.web-setup section.web-card {display:grid; gap:14px}
+:is(.web-setup,.web-overview) .web-line,.web-setup .web-form,.web-setup .web-actions {
+  display:flex; min-width:0; gap:12px; align-items:center
+}
+.web-setup .web-form,.web-setup .web-actions {flex-wrap:wrap; gap:9px}
+.web-setup .web-form input {
+  flex:1 1 165px; min-width:0; width:100%; min-height:38px; box-sizing:border-box;
+  border-radius:10px; border:1px solid var(--line); background:var(--fill);
+  padding:7px 12px; color:var(--ink); font-size:14px; user-select:text
+}
+.web-setup .web-form input::placeholder {color:var(--muted)}
+.web-setup .web-form input:focus {background:var(--paper); border-color:var(--accent)}
+.web-setup .web-form button {min-height:38px; padding-inline:16px}
+.web-setup [data-hook=create] {border-color:transparent; background:var(--tint); color:var(--accent); box-shadow:none}
+.web-setup [data-hook=create]:enabled:hover {border-color:var(--accent)}
+.web-setup .web-symbol {
+  display:grid; place-items:center; flex:none; width:38px; height:38px;
+  border-radius:12px; color:var(--accent); background:var(--tint); --sz:21px
+}
+.web-setup .web-heading {flex:1; display:grid; gap:3px; min-width:0}
+.web-setup .web-heading strong {font-size:16px; letter-spacing:-.015em}
+.web-setup .web-heading small {font-size:13px; line-height:1.55}
+.web-setup .web-entry {display:grid; gap:10px; border-top:1px solid var(--hair); padding-top:13px; min-width:0}
+.web-setup .web-list:not(:empty) {display:grid; gap:12px; padding-top:14px}
+:is(.web-setup,.web-overview) .web-name {flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap}
+:is(.web-setup,.web-overview) .web-pill {
+  display:inline-flex; align-items:center; gap:6px; color:var(--muted); background:var(--fill);
+  font-size:12px; line-height:1.55; font-variant-numeric:tabular-nums; padding:3px 9px; border-radius:11px; max-width:58%
+}
+:is(.web-setup,.web-overview) .web-pill::before {content:""; width:6px; height:6px; flex:none; background:currentColor; border-radius:50%}
+:is(.web-setup,.web-overview) .web-pill[data-online=true] {background:var(--mint); color:var(--green)}
+.web-setup .web-pill[data-alert=true] {background:var(--warm); color:var(--orange)}
+.web-setup .web-details,.web-setup .web-evidence button {color:var(--accent); font-size:13px}
+.web-setup .web-evidence {margin-top:8px; color:var(--muted); font-size:13px; user-select:text}
+.web-setup .web-address {overflow-wrap:anywhere; color:var(--ink)}
+.web-setup .web-evidence button {padding:5px 10px; border-radius:8px; background:var(--fill); margin:6px 7px 0 0}
+.web-setup .web-evidence button:hover {background:var(--tint)}
+.web-setup .web-add {justify-self:start; min-height:26px; padding:0 4px; --sz:16px}
+.web-setup .web-confirm {padding:12px; border-radius:11px; background:var(--fill); font-size:13px}
+.web-setup .web-confirm .web-actions {margin-top:8px}
+.web-setup .web-danger {color:var(--red)}
+.web-setup .web-feedback,.web-setup .web-note,.web-setup [role=alert] {font-size:13px; line-height:1.6}
+.web-setup .web-feedback {color:var(--green)}
+.web-setup [role=alert] {color:var(--red)}
+.web-setup .web-form+[role=alert] {padding-top:8px}
+.web-setup .web-note {color:var(--muted)}
+.web-setup summary.web-line {cursor:pointer; list-style:none}
+.web-setup summary.web-line::-webkit-details-marker {display:none}
+.web-setup summary.web-line:focus-visible {outline:2px solid var(--accent); outline-offset:4px; border-radius:6px}
+.web-setup details.web-card {padding:0}
+.web-setup details.web-card>summary {padding:16px 20px; border-radius:var(--curve)}
+.web-setup details.web-card>summary:hover {background:var(--fill)}
+.web-setup details.web-card>summary .web-symbol {color:var(--muted); background:var(--solid)}
+.web-setup details.web-card>summary>svg {color:var(--muted)}
+.web-setup details.web-card[open]>summary>svg {transform:rotate(90deg)}
+.web-setup .web-advanced {box-sizing:border-box; padding:16px 20px; border-top:1px solid var(--hair)}
+.web-setup .web-advanced>details {border-top:1px solid var(--hair)}
+.web-empty {
+  display:grid; justify-items:center; gap:10px; border-radius:var(--curve); text-align:center;
+  padding:36px 18px; color:var(--ink); background:var(--fill); font-size:16px
+}
+.web-empty .i {color:var(--accent); --sz:30px}
+.web-empty p {max-width:46ch; color:var(--muted); font-size:13px}
+#window .legacy .web-empty button.settings-button:not(.icon) {background:var(--accent); color:var(--on); margin-top:4px}
+.web-overview {display:grid; min-width:0; gap:10px}
+.web-overview .web-source {
+  min-width:0; border-radius:var(--curve); border:1px solid var(--line);
+  padding:14px 16px; color:var(--ink); background:var(--paper)
+}
+.web-overview .web-line .i {color:var(--accent)}
+.web-overview .web-message {
+  padding:12px 0 0; margin-top:12px; display:grid; gap:4px; border-top:1px solid var(--hair);
+  user-select:text; white-space:pre-wrap; overflow-wrap:anywhere
+}
+.web-overview .web-caption {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;
+  font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums
+}
+.web-overview .web-caption time {margin-inline-start:auto}
+.web-overview .web-caption strong {color:var(--accent)}
+.web-overview [data-hook-message=issue] .web-caption strong {color:var(--red)}
+.web-overview [data-hook-message=recovered] .web-caption strong {color:var(--green)}
+.web-overview .web-message p {font-size:13px; color:var(--muted)}
+@container website (max-width:540px) {
+  .web-setup section.web-card,.web-setup details.web-card>summary,.web-setup .web-advanced {padding:14px}
+  .web-setup .web-line {gap:9px}
+  .web-setup .web-form input {flex-basis:140px}
+  .web-setup .web-form button {padding-inline:10px}
+  .web-setup .web-actions {gap:6px}
+  .web-setup .web-actions button {padding-inline:9px}
+}

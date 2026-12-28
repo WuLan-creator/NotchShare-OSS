@@ -319,7 +319,7 @@
     }
     if(focus==='alerts'&&linked?.newIncident){
       const item=linked.newIncident
-      if(deliver({type:'site',target:enabled('alerts')?'alerts':'site',item,title:t.web,
+      if(deliver({type:'site',target:enabled('alerts')?'alerts':'site',item,title:item.kind==='info'?t.webMessage:t.web,
         key:JSON.stringify([item.source,item.id,item.since]),text:[item.name,item.detail].filter(Boolean).join(' · ')}))return
     }
     const shown=peek||reading

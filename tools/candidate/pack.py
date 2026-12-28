@@ -159,6 +159,10 @@ def application(destination,public_key,desktop_host=None,intel_runtime=None):
                 dirs[:]=[d for d in dirs if d not in skip]
                 for name in files:
                     if name in DEV_FILES:continue
+                    # Match the documented --ignore-scripts install. A local
+                    # postinstall can download a host-only 79 MiB executable.
+                    # Format conversion uses the user's external FFmpeg.
+                    if package['name']=='ffmpeg-static' and name in ('ffmpeg','ffmpeg.exe'):continue
                     # Node's Tesseract loader uses .js + external .wasm; the
                     # inline browser-only .wasm.js duplicates are not imported.
                     if package['name']=='tesseract.js-core' and name.endswith('.wasm.js'):continue

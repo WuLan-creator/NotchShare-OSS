@@ -19,7 +19,7 @@ export const navigation:Record<string,string>={todoSettings:'todo',alerts:'bell'
 export const keywords:Record<string,string>={
   general:'语言 language 登录 启动 自启 名称 节能 低功耗 性能 内存 默认 重置 退出',look:'主题 紧凑 颜色 深色 浅色 动画 密度',island:'位置 悬停 灵动岛 停靠 显示器 连接',
   layout:'排序 隐藏 显示 页面 工作区 工具',sharing:'键盘 鼠标 键鼠 共享 剪贴板 本机 历史 同步 clipboard history sync 远程控制 主屏 免确认 授权 撤销 无人值守 remote access RDP 方向 屏幕 权限 排列 桌面 穿屏 拖动 辅助功能 录屏',
-  bell:'免打扰 提醒 静音 恢复 通知 传输 alerts notifications',todoSettings:'待办 提醒 时间 到期 deadline reminder tasks',siteSettings:'网站 导入 监控 管理 模块 授权 website monitor',sshSettings:'SSH 主机 服务器 凭证 密码 监控 server password',models:'AI 账号 对话 模型 Kimi Codex',
+  bell:'免打扰 提醒 静音 恢复 通知 传输 alerts notifications',todoSettings:'待办 提醒 时间 到期 deadline reminder tasks',siteSettings:'网站 网址 监控 管理 专属 收消息 链接 开发者 选项 导入 模块 授权 website monitor webhook URL developer JSON',sshSettings:'SSH 主机 服务器 凭证 密码 监控 server password',models:'AI 账号 对话 模型 Kimi Codex',
   updates:'版本 安装 下载 自动更新 GitHub 令牌 许可 更新',help:'问题 反馈 建议'};
 const dependencies:Record<string,string>={todoSettings:'todo',models:'ai',siteSettings:'site',sshSettings:'ssh'};
 export const availableSections=(pages:string[])=>sections.filter(name=>!dependencies[name]||pages.includes(dependencies[name]));
@@ -154,15 +154,15 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
       </div>
       {enabled.has('site')&&<><Section title="muted"/><div className="box">{s.mutedSites?.length?s.mutedSites.map(site=><Row key={site.key} title={site.name}><Button label="unmute" onClick={()=>void act('website_unmute',{key:site.key})}/></Row>):<Row title={t('noneMuted')}/>}</div></>}
     </>}
-    {section==='siteSettings'&&enabled.has('site')&&<>
-      <div className="legacy notchshare-native"><SiteSettings mode="settings"/></div>
+    {section==='siteSettings'&&enabled.has('site')&&<SiteSettings mode="settings" language={p.language}
+      noticesMuted={!p.siteNotices||p.quiet||p.muteUntil>Date.now()}>
       <details className="secondaryServices" onToggle={e=>setAdvanced(e.currentTarget.open)}>
         <summary>{t('sourceService')}</summary>
         {advanced&&<div className="legacy notchshare-native below"><Collaboration fixedPage="modules"/></div>}
       </details>
-    </>}
+    </SiteSettings>}
     {section==='sshSettings'&&enabled.has('ssh')&&<div className="legacy notchshare-native"><Ssh mode="settings"/></div>}
-    {section==='models'&&enabled.has('ai')&&<><ChatKey pref={p} save={save}/><Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/></>}
+    {section==='models'&&enabled.has('ai')&&<Apps page="models" tool="" choose={()=>{}} settings={()=>{}} data={data}/>}
     {section==='help'&&<Support data={data}/>}
     {section==='updates'&&<UpdateSettings data={data} setAutomatic={autoUpdate=>void save({autoUpdate})}/>}
   </Suspense>;

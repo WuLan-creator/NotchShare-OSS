@@ -9,6 +9,8 @@ test('local checks keep all push, pull request and version tag events off hosted
   for(const target of ['win32','darwin','linux']){
     const tasks=plan(target,false,true).map(c=>c.join(' ')).join('\n');
     assert.match(tasks,/cargo clippy/);
+    assert.match(tasks,/unittest discover -s examples\/website /);
+    assert.match(tasks,/unittest discover -s examples\/site-connector-python /);
     assert.match(tasks,/cargo audit/);
     assert.doesNotMatch(tasks,/cargo test|gh workflow|git push|candidate-nearby/);
   }

@@ -9,6 +9,10 @@ export function reminders(state:State,pref:Preferences,now=Date.now()){
   const sensors=locked?[]:pref.sensors??[];
   const sites:{id:string;name:string;message:string}[]=[];
   if(!locked && pref.siteNotices!==false){
+    for(const item of state.webhook?.alerts??[]){
+      if(item.kind!=='recovered')sites.push({id:'hook/'+item.id,name:item.name,
+        message:[item.title+(item.count>1?' × '+item.count:''),item.detail].filter(Boolean).join(' · ')});
+    }
     const terminal=new Set(['accepted','rejected','refreshed','expired','handled_elsewhere']);
     for(const source of state.siteV2?.sources??[]){
       if(source.availability!=='online')continue;

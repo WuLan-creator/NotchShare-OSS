@@ -81,24 +81,44 @@
       find('.conversation').append(row)
       return row
     }
+    const exhausted=()=>session?.trial?.remaining===0
+    function trialLabel(trial) {
+      if(trial.remaining===0)return t.trialEnded
+      if(trial.available===false)return t.trialOffline
+      if(!Number.isInteger(trial.remaining))return t.trial
+      return (trial.mode==='daily'?t.trialDaily:t.trialLeft).replace('{n}',String(trial.remaining))
+    }
     function compose() {
       const messages=find('.conversation')
       const send=find('[data-module="send"]')
       const box=find('.ask-text')
       messages.replaceChildren()
       for(const turn of history)line(turn.role,turn.text)
-      const guide=session?.mode==='basic-offline'?t.basicHint:session?.mode==='loopback-ollama'?t.ollamaHint:t.quickChatHint
-      if(!history.length&&!inFlight)line('conversation-note',session?guide:t.noModel)
+      const guide=session?.trial?t.trialPrivacy:session?.mode==='basic-offline'?t.basicHint:session?.mode==='loopback-ollama'?t.ollamaHint:t.quickChatHint
+      if(!inFlight && exhausted()){
+        const card=document.createElement('div')
+        card.className='trial-end'
+        card.setAttribute('role','status')
+        const detail=document.createElement('span')
+        detail.textContent=session.trial.mode==='daily'?t.trialTomorrow:t.trialContinue
+        const button=document.createElement('button')
+        button.type='button'
+        button.className='capsule-btn'
+        button.dataset.module='models'
+        button.textContent=t.trialAccount
+        card.append(detail,button)
+        messages.append(card)
+      }else if(!history.length&&!inFlight)line('conversation-note',session?guide:t.noModel)
       box.disabled=!!inFlight
       box.placeholder=t.ask
       const value=inFlight?'':draft
       if(box.value!==value)box.value=value
       send.disabled=!session
       send.classList.toggle('cancel',inFlight)
-      send.textContent=inFlight?t.stop:t.sendChat
+      send.textContent=inFlight?t.stop:exhausted()?t.trialSwitch:t.sendChat
       find('[data-module="reset"]').disabled=!history.length&&!draft&&!inFlight
       const status=find('.model-label')
-      status.textContent=session?[session.name,session.model].filter(Boolean).join(' · '):t.noModelLabel
+      status.textContent=session?.trial?trialLabel(session.trial):session?[session.name,session.model].filter(Boolean).join(' · '):t.noModelLabel
       status.title=status.textContent
       cursorEnd();resize()
     }
@@ -109,7 +129,8 @@
         if(ticket!==epoch||visible!=='ai')return
         if(result.error)throw Error(result.error)
         if(refresh && session && session.revision===result.result?.revision &&
-          session.name===result.result.name && session.model===result.result.model)return
+          session.name===result.result.name && session.model===result.result.model &&
+          JSON.stringify(session.trial)===JSON.stringify(result.result.trial))return
         if(session&&session.revision!==result.result?.revision){
           history=[]
           if(draft)notice(t.modelChanged)
@@ -123,6 +144,7 @@
     }
     async function send() {
       if(inFlight){cancel();compose();notice(t.stopped);return}
+      if(exhausted()){open('models');return}
       const input=find('.ask-text')
       draft=input.value
       if(!draft.trim()){input.focus();return}
@@ -132,6 +154,8 @@
         if(ready!==pendingProfile || find('.ask-text')!==input || draft!==prompt || inFlight)return
       }
       if(!session){input.focus();return}
+      if(exhausted()){open('models');return}
+      if(session.trial&&Array.from(draft.trim()).length>2000){notice(t.trialLength);input.focus();return}
       const ticket=++epoch, text=draft.trim()
       inFlight=true
       notice('')
@@ -144,6 +168,7 @@
         if(epoch!==ticket)return
         if(reply.error)throw Error(reply.error)
         if(reply.result?.revision!==session.revision || !reply.result?.text)throw Error('model_empty')
+        if(reply.result.trial)session.trial=reply.result.trial
         history=[...history,{role:'user',text},{role:'assistant',text:reply.result.text}].slice(-12)
         draft=''
       }catch(error){
@@ -154,7 +179,14 @@
           await load()
           return
         }
-        notice(error.message==='model_busy'?t.modelBusy:error.message==='model_timeout'?t.modelTimeout:t.modelFailed)
+        if(session?.trial){
+          if(error.message==='model_trial_quota')session.trial={...session.trial,remaining:0}
+          else {
+            if(error.message==='model_trial_unavailable')session.trial={...session.trial,available:false}
+            notice(({model_trial_length:t.trialLength,model_trial_rate:t.trialRate,
+              model_busy:t.modelBusy,model_timeout:t.modelTimeout})[error.message]||t.trialRetry)
+          }
+        }else notice(error.message==='model_busy'?t.modelBusy:error.message==='model_timeout'?t.modelTimeout:t.modelFailed)
       }finally{
         if(epoch===ticket&&visible==='ai'){
           inFlight=false

@@ -7,19 +7,24 @@ import WebsiteConnections from './WebsiteConnections';
 import { canRequestSiteRepair,websiteIssues, type DetailField,type SiteIssue } from './websiteIssues';
 import './websiteStatus.css';
 import { MonitorPanel } from './MonitorPanel';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { HookStatus,WebsiteEmpty,WebsiteSetup } from './WebsiteSetup';
+import { websiteCopy } from './websiteSetupStrings';
 import { useNotchShare } from '../states/maxExpand/components/notchShare/useNotchShare';
 import type { PublicSiteMode, PublicSitesView, Response, SiteIssueTarget } from '@notchshare/../sdk/candidate';
 
 /** Local public endpoints have their own fixed capabilities and observation timestamps. */
-export function PublicSiteList({ view, readOnly=false }: { view?: PublicSitesView; readOnly?:boolean }) {
+export function PublicSiteList({ view, readOnly=false, variant='all', language='en-US' }: {
+  view?: PublicSitesView; readOnly?:boolean; variant?:'all'|'url'|'json'; language?:string;
+}) {
   const { t } = useTranslation();
+  const quick=variant==='url', copy=websiteCopy(language);
   const [url, setUrl] = useState('');
-  const [mode, setMode] = useState<PublicSiteMode>('http');
+  const [mode, setMode] = useState<PublicSiteMode>(variant==='json'?'json':'http');
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
-  const api = window.notchCandidate?.publicSites;
+  const api = typeof window==='undefined'?undefined:window.notchCandidate?.publicSites;
   const time = (ms: number) => new Date(ms).toLocaleString();
   async function perform(call: () => Promise<Response<boolean>>) {
     setError('');
@@ -33,34 +38,40 @@ export function PublicSiteList({ view, readOnly=false }: { view?: PublicSitesVie
     return false;
   }
   return <section aria-label={t('publicSites.title')}>
-    <h3 className="settings-card-title">{t('publicSites.title')}</h3>
+    {variant==='all'&&<h3 className="settings-card-title">{t('publicSites.title')}</h3>}
     {!readOnly&&<>
-    {api ? <form onSubmit={async event => {
+    {api ? <form className={quick?'web-form':undefined} onSubmit={async event => {
       event.preventDefault();
-      if (adding) return;
+      if (adding||!url.trim()) return;
       setAdding(true);
-      if (await perform(() => api.add(url.trim(), mode))) setUrl('');
+      const value=url.trim();
+      const address=quick&&!value.includes('://')?'https://'+value:value;
+      if (await perform(() => api.add(address, mode))) setUrl('');
       setAdding(false);
     }}>
-      <label className="settings-field"><span>{t('publicSites.url')}</span>
+      {quick?<input type="text" autoComplete="off" spellCheck={false} required maxLength={1024} dir="ltr"
+        disabled={adding} aria-label={copy.address} placeholder="https://example.com" inputMode="url"
+        value={url} onChange={event=>setUrl(event.target.value)}/>:<label className="settings-field"><span>{t('publicSites.url')}</span>
         <input className="settings-field-input" type="url" autoComplete="off" spellCheck={false} required maxLength={1024}
-          value={url} onChange={event => setUrl(event.target.value)} /></label>
-      <label className="settings-field"><span>{t('publicSites.source')}</span>
+          value={url} onChange={event => setUrl(event.target.value)} /></label>}
+      {variant==='all'&&<label className="settings-field"><span>{t('publicSites.source')}</span>
         <select value={mode} onChange={event => setMode(event.target.value === 'json' ? 'json' : 'http')}>
           <option value="http">{t('publicSites.http')}</option><option value="json">{t('publicSites.json')}</option>
-        </select></label>
-      <button className="settings-button" disabled={!url.trim() || adding}>{t('publicSites.add')}</button>
+        </select></label>}
+      <button className={quick?'primary':'settings-button'} disabled={!url.trim() || adding}>
+        {quick?(adding?copy.checking:copy.start):t('publicSites.add')}</button>
     </form> : <p role="status">{t('publicSites.error.operation')}</p>}
-    <details><summary>{t('publicSites.protocol')}</summary>
+    {!quick&&<details><summary>{t('publicSites.protocol')}</summary>
       <p className="max-expand-settings-desc">{t('publicSites.instructions')}</p>
       <p className="max-expand-settings-desc">{t('publicSites.scope')}</p>
       <code>{'{"version":1,"status":"ok","observed_at":"2026-01-01T00:00:00Z","ttl_seconds":300}'}</code>
-      <p>{t('publicSites.contract')}</p></details>
+      <p>{t('publicSites.contract')}</p></details>}
     </>}
     {error && <p role="alert">{t('publicSites.error.' + error)}</p>}
     {view?.storageError && <p role="alert">{t('publicSites.error.storage')}</p>}
-    <div className="settings-cards">{view?.sites.map(site => <article key={site.id} className="settings-card" data-public-site-state={site.status}>
-      <div className="settings-card-title" style={{overflowWrap:'anywhere'}}>{site.url}</div>
+    <div className={quick?'web-list':'settings-cards'}>{view?.sites.map(site => {
+      if(variant!=='all'&&site.mode!==mode)return null;
+      const evidence=<>
       <p>{t('publicSites.' + site.mode)} · {t('publicSites.current', {status:t(site.checking ? 'publicSites.checking' : 'publicSites.status.' + site.status)})}</p>
       {!site.checking && site.status !== 'local_offline' && site.status !== 'interrupted' && site.responseMs != null &&
         <p>{t('publicSites.latency', {ms:site.responseMs})}{site.code !== null && ' · HTTP ' + site.code}</p>}
@@ -83,11 +94,30 @@ export function PublicSiteList({ view, readOnly=false }: { view?: PublicSitesVie
           {t(site.checking ? 'publicSites.checking' : 'publicSites.check')}</button>
         {!readOnly&&<button type="button" className="settings-button" onClick={() => void perform(() => api.remove(site.id))}>{t('publicSites.remove')}</button>}
       </>}
-    </article>)}</div>
+      </>;
+      return <article key={site.id} className={quick?'web-entry':'settings-card'} data-public-site-state={site.status}>
+        {quick?<details>
+          <summary className="web-line">
+            <span className="web-name" dir="ltr" title={site.url}>{site.url}</span>
+            <span className="web-pill" data-online={!site.checking&&site.status==='healthy'} data-alert={site.alerted}>
+              {t(site.checking?'publicSites.checking':'publicSites.status.'+site.status)}
+              {!site.checking&&site.status==='healthy'&&site.responseMs!=null&&' · '+site.responseMs+' ms'}
+            </span>
+            <span className="web-details">{copy.details}</span>
+          </summary>
+          <div className="web-evidence"><p className="web-address" dir="ltr">{site.url}</p>{evidence}</div>
+        </details>:<>
+          <div className="settings-card-title" style={{overflowWrap:'anywhere'}}>{site.url}</div>
+          {evidence}
+        </>}
+      </article>;
+    })}</div>
   </section>;
 }
 
-export default function WebsiteStatus({issue,mode}: {issue?:SiteIssueTarget;mode?:'status'|'settings'} = {}) {
+export default function WebsiteStatus({issue,mode,language='en-US',noticesMuted,children,configure}: {
+  issue?:SiteIssueTarget;mode?:'status'|'settings';language?:string;noticesMuted?:boolean;children?:ReactNode;configure?:()=>void;
+} = {}) {
   const {t}=useTranslation();
   const {state,act,error}=useNotchShare();
   const [repairFailed,setRepairFailed]=useState(false),[busy,setBusy]=useState(''),[requested,setRequested]=useState(''),[query,setQuery]=useState('');
@@ -148,13 +178,37 @@ export default function WebsiteStatus({issue,mode}: {issue?:SiteIssueTarget;mode
     try{if(await act('module_action',{module:'server-ops',name:'repair_request',data:{server:row.sourceId,incident_id:id,request_id:crypto.randomUUID()}}))setRequested(key);else setRepairFailed(true);}
     finally{setBusy('');}
   }
+  const copy=websiteCopy(language);
+  const locked=state?.siteV2?.locked||state?.clipboard?.locked;
+  if(mode==='settings'){
+    return <WebsiteSetup copy={copy} webhook={state?.webhook} muted={noticesMuted}
+      locked={locked?t('siteV2.locked'):undefined}
+      addresses={<PublicSiteList view={state?.publicSites} variant="url" language={language}/>}>
+      {state?.siteV2&&<WebsiteConnections view={state.siteV2} settings/>}
+      <WebsiteImport/>
+      <WebsiteFeedManagement feeds={feeds}/>
+      {state?.monitorSourcesError&&<p role="alert">{t('monitor.error.storage')}</p>}
+      <MonitorPanel sources={state?.monitorSources?.sources||[]}/>
+      <details><summary>{copy.healthJson}</summary><PublicSiteList view={state?.publicSites} variant="json"/></details>
+      {children}
+    </WebsiteSetup>;
+  }
+  const legacy=mode!=='status'||!!state?.modules?.views['server-ops']?.servers.length||!!feeds.length;
+  const v2=state?.siteV2;
+  const connected=!!(v2?.sources.length||v2?.readOnly?.total||v2?.error);
+  const hooked=!!state?.webhook?.links.length;
+  const empty=!legacy&&!connected&&!hooked&&!state?.monitorSources?.sources.length&&!state?.publicSites?.sites.length;
+  if(mode==='status'&&locked)return <p role="status">{t('siteV2.locked')}</p>;
   return <section className="max-expand-settings-section notchshare-native wi-site-status" data-website-status>
-    {mode&&state?.siteV2&&<WebsiteConnections view={state.siteV2} settings={mode==='settings'}/>}
+    {mode==='status'&&state&&!error&&empty&&<WebsiteEmpty copy={copy} configure={configure}/>}
+    {mode==='status'&&v2&&connected&&<WebsiteConnections view={v2} settings={false}/>}
+    {mode==='status'&&hooked&&state?.webhook&&<HookStatus view={state.webhook} copy={copy} language={language}/>}
     {mode!=='status'&&<WebsiteImport/>}
-    {mode!=='settings'&&<>
+    {!state&&!error&&<p role="status">{t('notchShare.starting')}</p>}
+    {!state&&error&&<p role="alert" data-site-gap="missing">{t('wiSite.readFailure')}</p>}
+    {legacy&&<>
     <section data-site-incidents aria-labelledby="wi-site-incidents-title">
       <h3 className="settings-card-title" id="wi-site-incidents-title">{t('wiSite.issues')}{issues.length>0&&<span className="wi-site-count">{issues.length}</span>}</h3>
-      {!state&&!error&&<p role="status">{t('notchShare.starting')}</p>}
       {state&&!issues.length&&!gaps.length&&<p data-site-no-issues>{t('wiSite.noIssues')}</p>}
       {!!issues.length&&(issues.length>5||query)&&<label className="settings-field">
         <span className="settings-field-label">{t('notchSites.search')}</span>
@@ -187,7 +241,6 @@ export default function WebsiteStatus({issue,mode}: {issue?:SiteIssueTarget;mode
         </article>;
       })}</div>
     </section>
-    {!state&&error&&<p role="alert" data-site-gap="missing">{t('wiSite.readFailure')}</p>}
     {!!gaps.length&&state&&<section className="wi-site-evidence" data-site-evidence aria-labelledby="wi-site-evidence-title">
       <h3 className="settings-card-title" id="wi-site-evidence-title">{t('wiSite.evidence')}</h3>
       <ul>{gaps.map(g=><li key={g.sourceId+'/'+g.kind} data-site-gap={g.kind} data-site-source={g.sourceId}>
@@ -204,9 +257,9 @@ export default function WebsiteStatus({issue,mode}: {issue?:SiteIssueTarget;mode
       {state?.monitorSourcesError&&<p role="alert">{t('monitor.error.storage')}</p>}
       {state?.publicSites?.storageError&&!state.publicSites.sites.length&&<p role="alert">{t('publicSites.error.storage')}</p>}
     </>}
-    {mode!=='status'&&<details className="wi-site-management" open={mode==='settings'?true:undefined} data-site-management onToggle={e=>{if(e.currentTarget.open)setManageMounted(true);}}>
+    {mode!=='status'&&<details className="wi-site-management" data-site-management onToggle={e=>{if(e.currentTarget.open)setManageMounted(true);}}>
       <summary>{t('wiImport.management')}</summary>
-      {(mode==='settings'||manageMounted)&&<>
+      {manageMounted&&<>
         <WebsiteFeedManagement feeds={feeds}/>
         {state?.monitorSourcesError&&<p role="alert">{t('monitor.error.storage')}</p>}
         <MonitorPanel sources={state?.monitorSources?.sources||[]}/>

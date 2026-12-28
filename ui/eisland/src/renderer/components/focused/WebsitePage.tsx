@@ -39,7 +39,7 @@ function ManualWebsiteTask({task}: {task:WebsiteManualTask}) {
   </article>;
 }
 
-export default function WebsitePage({workspace=false}:{workspace?:boolean}={}){
+export default function WebsitePage({workspace=false,language,configure}:{workspace?:boolean;language?:string;configure?:()=>void}={}){
   const {t}=useTranslation(),{state,report,error}=useNotchShare();
   const [tab,setTab]=useState<SiteSection>(lastManual);
   const [issue,setIssue]=useState<SiteIssueTarget>();
@@ -60,7 +60,9 @@ export default function WebsitePage({workspace=false}:{workspace?:boolean}={}){
     </nav>
     <div key={tab} className="max-expand-settings-panel wi-site-content" data-site-section={tab}>
       {error&&<p role="alert">{error}</p>}
-      {tab==='status'&&<Suspense fallback={<p>{t('notchShare.starting')}</p>}><Status issue={issue} mode={workspace?'status':undefined}/></Suspense>}
+      {tab==='status'&&<Suspense fallback={<p>{t('notchShare.starting')}</p>}>
+        <Status issue={issue} mode={workspace?'status':undefined} language={language} configure={configure}/>
+      </Suspense>}
       {tab==='requests'&&<div className="wi-verification-grid">
         <section className="wi-verification-group" aria-labelledby="wi-verification-pending" data-verification-pending>
           <h3 id="wi-verification-pending">{t('wiSite.pendingGroup')}</h3>

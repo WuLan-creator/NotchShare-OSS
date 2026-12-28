@@ -13,6 +13,7 @@ test('user facing release names do not expose anti-rollback counters',()=>{
   assert.equal(productVersion,require('../package.json').version);
   assert.ok(build>109);
   assert.equal(display(110),'V1.1');
+  assert.equal(display(111),'V1.2');
   assert.equal(display(111,'1.1.1'),'V1.1.1');
   assert.match(updateNotification('en-US',110).body,/V1\.1 /);
   assert.match(updateNotification('zh-CN',111,true,'1.2.0').body,/V1\.2 已/);
@@ -33,7 +34,7 @@ test('system preference, manually chosen locale and eight page preferences survi
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ns-settings-'));
   t.after(()=>{fs.rmSync(path.join(dir,'workspace-settings.json'),{force:true});fs.rmdirSync(dir);});
   const prefs=new Preferences(dir,'win32');
-  assert.deepEqual(visiblePages(prefs.value),['todo','alerts','clip','files']);
+  assert.deepEqual(visiblePages(prefs.value),['todo','alerts','clip','files','ai','site']);
   assert.equal(presentation(prefs.value,null,'en').language,'en-US');
   prefs.save({locale:'zh-CN',hide:[],dock:'right'});
   const next=new Preferences(dir,'win32');

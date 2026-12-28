@@ -24,7 +24,7 @@
  * @author 鸡哥
  */
 
-import { streamNotchModel } from '../../../../../../api/ai/notchModel';
+import { modelConversation, streamNotchModel } from '../../../../../../api/ai/notchModel';
 import type { ModelSelection } from '@notchshare/../sdk/candidate';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -250,6 +250,7 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
     if (useIslandStore.getState().aiChatLoading || !useIslandStore.getState().aiChatReady) return;
     if (window.notchCandidate?.models && !nativeSelection) return;
     const text = input.trim();
+    const isTrial = nativeSelection?.profileId === 'notch-free';
     const targetSessionId = activeAiChatSessionId;
     if (!text) return;
     if (SESSION_STREAMING_IDS.has(targetSessionId)) {
@@ -290,7 +291,7 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
       return;
     }
 
-    if (contextUsageTokens >= selectedContextLimit) {
+    if (!isTrial && contextUsageTokens >= selectedContextLimit) {
       updateTargetMessages(prev => ([
         ...prev,
         { role: 'user', content: text },
@@ -316,6 +317,7 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
     const userMsg: AiChatMessage = {
       role: 'user',
       content: fullContent,
+      ...(nativeSelection?.contextId ? {modelContext:nativeSelection.contextId} : {}),
       ...(attachmentMeta.length > 0 ? { attachments: attachmentMeta } : {}),
       ...(state.pendingQuote && agentMode === 'r1pxc' ? { quote: state.pendingQuote } : {}),
     };
@@ -333,10 +335,11 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
 
     // 构建 API 请求消息（含 system prompt）
     const apiMessages: { role: string; content: string }[] = [];
-    if (aiConfig.systemPrompt) {
+    if (!isTrial && aiConfig.systemPrompt) {
       apiMessages.push({ role: 'system', content: aiConfig.systemPrompt });
     }
-    nextMessages.forEach((m) => {
+    const conversation = nativeSelection ? modelConversation(nextMessages, nativeSelection) : nextMessages;
+    conversation.forEach((m) => {
       apiMessages.push({ role: m.role, content: m.content });
     });
 
@@ -366,7 +369,8 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
             return copy;
           });
         }, controller.signal, nativeSelection);
-        updateTargetMessages(prev => prev.map((m, i) => i === prev.length - 1 ? {...m, finalized: true} : m));
+        updateTargetMessages(prev => prev.map((m, i) => i === prev.length - 1 ?
+          {...m, finalized: true, modelContext:nativeSelection?.contextId} : m));
       } else if (isOllamaModel) {
         let receivedOllamaChunk = false;
         let ollamaErrorMessage: string | null = null;
@@ -1081,6 +1085,13 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
     } catch (err: unknown) {
       if ((err as Error).name === 'AbortError') return;
       const code = err instanceof Error ? err.message : 'model_network';
+      if (isTrial && code === 'model_trial_quota') {
+        // Keep the draft for a provider switch. The quota card explains what happened.
+        updateTargetMessages(prev => prev.at(-1)?.role === 'assistant' && !prev.at(-1)?.content
+          ? prev.slice(0,-2) : prev);
+        setInput(text);
+        return;
+      }
       const errMsg = window.notchCandidate?.kimi
         ? t(code.startsWith('kimi_') ? `notchShare.kimi.errors.${code}` : `notchModels.errors.${code}`,
           {defaultValue: t('notchModels.errors.model_network')})
@@ -1091,7 +1102,7 @@ export function useChatSend({ state, nativeSelection }: UseChatSendParams): UseC
         const copy = [...prev];
         const last = copy[copy.length - 1];
         if (last && last.role === 'assistant' && !last.content) {
-          copy[copy.length - 1] = { ...last, content: `❌ ${errMsg}` };
+          copy[copy.length - 1] = { ...last, content: isTrial ? errMsg : `❌ ${errMsg}` };
         } else {
           copy.push({ role: 'assistant', content: `❌ ${errMsg}` });
         }

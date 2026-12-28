@@ -1,4 +1,5 @@
 import {reminders} from './reminder-data';
+import {openSiteSection} from '../focused/monitorNavigation';
 import {lazy,Suspense,useEffect,useState} from 'react';
 import ToolLayout from './ToolLayout';
 import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
@@ -110,7 +111,7 @@ function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?
     {alerts&&!total&&<p className="note">{t('noReminders')}</p>}
     {alerts&&!!sites.length&&<div className="box"><Section title="siteNotices"/>
       {sites.map(site=><Row key={site.id} title={site.name} detail={site.message} icon="site">
-        <Button label="viewSite" onClick={()=>navigate?.('site')}/></Row>)}</div>}
+        <Button label="viewSite" onClick={()=>{navigate?.('site');openSiteSection(site.id.includes('/task/')?'requests':'status');}}/></Row>)}</div>}
     {alerts&&!!sensors.length&&<div className="box">{sensors.map(({name,index,metric,value})=>{
       const latency=metric==='latency';
       const unit=latency?' ms':'%';
@@ -136,7 +137,7 @@ export default function Applications({page,tool,choose,data,settings,navigate}:{
     {(page==='todo'||page==='alerts')&&<Tasks data={data} alerts={page==='alerts'} navigate={navigate}/>}
     {page==='ai'&&<Assistant workspace="chat" configure={()=>settings('models')}/>}
     {page==='models'&&<Assistant workspace="models"/>}
-    {page==='site'&&<Sites workspace/>}
+    {page==='site'&&<Sites workspace language={data.pref.language} configure={()=>settings('siteSettings')}/>}
     {page==='ssh'&&<>
       <Ssh mode="status"/>
       {s.modules?.views['server-ops']?.servers.some(server=>server.allowed&&!server.id.startsWith('feed-'))&&
