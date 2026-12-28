@@ -2194,15 +2194,56 @@
       },
       "software": {
         "title": "よく使うソフトウェア",
-        "subtitle": "よく使うソフトウェアにすばやくアクセスし、管理できます。",
-        "empty": "ソフトウェアはまだ追加されていません",
+        "subtitle": "クリックで開きます。先頭の4件または8件がウィジェットに表示されます。",
+        "empty": "上からアプリまたはフォルダーを選んでショートカットを追加します。",
         "loading": "読み込み中...",
-        "refresh": "ページを更新",
+        "refresh": "再読み込み",
         "feedback": "問題を報告",
         "download": "ダウンロード",
         "items": {
           "steam": "世界最大のゲームプラットフォーム。"
-        }
+        },
+        "local": "ショートカット",
+        "more": "アプリを探す",
+        "add": "追加",
+        "open": "開く",
+        "manage": "管理",
+        "remove": "外す",
+        "done": "完了",
+        "search": "ショートカットを検索",
+        "reset": "標準アプリを戻す",
+        "noMatch": "ショートカットが見つかりません。",
+        "manageHint": "矢印で並べ替えます。削除しても元のアプリやフォルダーは残ります。",
+        "downloadHint": "公式サイトでお使いの OS に合うバージョンを選択してください。",
+        "apps": {
+          "files": "ファイル",
+          "editor": "テキストエディタ",
+          "calc": "電卓",
+          "paint": "ペイント",
+          "preview": "プレビュー",
+          "finder": "Finder",
+          "edge": "Edge",
+          "chrome": "Chrome",
+          "firefox": "Firefox",
+          "safari": "Safari",
+          "notepad": "メモ帳"
+        },
+        "errors": {
+          "unavailable": "このツールを開き直してください。",
+          "unsupported": "ローカルのアプリかショートカットを選んでください。",
+          "storage": "保存場所を確認してください。ショートカットを読み書きできません。",
+          "duplicate": "この項目は既に追加されています。",
+          "full": "登録できるのは32件までです。先に1件外してください。",
+          "missing": "移動済みか利用不可",
+          "launch": "開けません。登録先を確認してください。",
+          "busy": "実行中の操作を完了してください。",
+          "offline": "開けません。再試行してください。",
+          "unsupportedFolder": "開けるローカルフォルダーを選んでください。"
+        },
+        "folder": "フォルダーを追加",
+        "folderName": "フォルダー",
+        "up": "上へ",
+        "down": "下へ"
       },
       "download": {
         "title": "マルチスレッドダウンロード",
@@ -2259,7 +2300,7 @@
       },
       "translate": {
         "title": "テキスト翻訳",
-        "subtitle": "Tencent Cloud による機械翻訳",
+        "subtitle": "翻訳ボタンで原文を MyMemory に送信します。機密情報は入力しないでください。",
         "inputPlaceholder": "翻訳するテキストを入力...",
         "outputPlaceholder": "ここに翻訳結果が表示されます",
         "translateBtn": "翻訳",
@@ -2267,7 +2308,6 @@
         "swap": "言語を入れ替え",
         "clear": "クリア",
         "copy": "コピー",
-        "loginRequired": "翻訳を利用するにはログインしてください",
         "error": "翻訳できませんでした。しばらくしてから再試行してください",
         "lang": {
           "auto": "自動検出",
@@ -2279,6 +2319,19 @@
           "de": "ドイツ語",
           "es": "スペイン語",
           "ru": "ロシア語"
+        },
+        "copied": "コピー済み",
+        "openWebsite": "ブラウザで翻訳",
+        "errors": {
+          "length": "3,000 バイト以内に分けてください。",
+          "quota": "翻訳の利用上限に達しました。時間をおいてお試しください。",
+          "language": "原文の言語を指定して再試行してください。",
+          "offline": "サービスに接続できません。原文は保持されています。",
+          "copy": "訳文を選択してコピーしてください。",
+          "browser": "ブラウザを開けません。",
+          "invalid": "原文と言語を確認してください。",
+          "unavailable": "翻訳を開き直してください。",
+          "busy": "前の翻訳が終わるまでお待ちください。"
         }
       },
       "fileService": {
@@ -2319,7 +2372,7 @@
       },
       "networkService": {
         "title": "IP 情報の照会",
-        "subtitle": "IP 情報を調べるツール",
+        "subtitle": "ローカル IP は端末内で判定し、公開 IP だけを UApi に送ります。",
         "ipinfo": {
           "ipPlaceholder": "IP アドレスを入力",
           "fillLocal": "自分の IP",
@@ -2334,7 +2387,10 @@
           "llc": "組織",
           "latitude": "緯度",
           "longitude": "経度",
-          "ipRange": "IP 範囲"
+          "ipRange": "IP 範囲",
+          "invalid": "有効な IPv4 または IPv6 アドレスを入力してください。",
+          "loopback": "この端末自身を指すループバックアドレスです。",
+          "local": "プライベートまたは予約済み IP のため、公開位置情報はありません。"
         },
         "librespeed": {
           "urlPlaceholder": "LibreSpeed の URL を入力（例: http://127.0.0.1:19366）",
@@ -2381,7 +2437,8 @@
         "taskMeta": "状態: {{status}} · 品質: {{quality}}",
         "status": {
           "completed": "完了",
-          "failed": "失敗"
+          "failed": "失敗",
+          "skipped": "スキップ"
         },
         "messages": {
           "pickFailed": "画像を選択できませんでした",
@@ -2389,8 +2446,12 @@
           "startFailed": "圧縮を開始できませんでした。しばらくしてから再試行してください",
           "done": "圧縮完了: {{success}} / {{total}}",
           "openFolderFailed": "出力先を開けませんでした",
-          "removeFailed": "タスクを削除できませんでした"
-        }
+          "removeFailed": "タスクを削除できませんでした",
+          "skipped": "{{count}} 件をスキップ"
+        },
+        "limited": "PNG と JPEG に対応。BMP と WebP には「形式変換 → 動画」から FFmpeg を入手してください。",
+        "kept": "圧縮しても小さくならないため、元の画像をそのまま残しました。",
+        "cleanupFailed": "余分なコピーを削除できません。元の画像は残っています。"
       },
       "formatFactory": {
         "pages": {
@@ -2420,7 +2481,8 @@
             "aspectRatio": "アスペクト比",
             "targetFormat": "変換先の形式",
             "path": "フルパス"
-          }
+          },
+          "tooLarge": "24 MiB 以下の画像を選択してください。"
         },
         "video": {
           "title": "動画のトラック抽出",
@@ -2439,7 +2501,11 @@
             "format": "コンテナ",
             "size": "ファイルサイズ",
             "path": "フルパス"
-          }
+          },
+          "unavailable": "トラックの抽出には FFmpeg が必要です。インストール後に再確認してください。",
+          "install": "FFmpeg を入手",
+          "recheck": "再確認",
+          "noBrowser": "ブラウザで ffmpeg.org/download.html を開いてください。"
         }
       }
     },

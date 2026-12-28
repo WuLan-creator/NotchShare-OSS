@@ -19,6 +19,16 @@ const copy={
   engine:['切换搜索引擎','切換搜尋引擎','Search engine','検索エンジン'],
   search:['搜索','搜尋','Go','検索'],
   query:['请输入搜索内容','請輸入搜尋內容','Search the web','キーワードを入力'],
+  addShortcut:['添加快捷入口','加入捷徑','Add shortcut','追加'],
+  shortcutMissing:['快捷入口已失效，点标题重新添加','捷徑已失效，請點標題重新加入','Shortcut unavailable. Select the title to edit.','項目が見つかりません。タイトルから再追加してください'],
+  folder:['文件夹','資料夾','Folder','フォルダー'],
+  appFiles:['文件管理器','檔案管理員','File manager','ファイル'],
+  appEditor:['文本编辑器','文字編輯器','Text editor','テキストエディット'],
+  appNotepad:['记事本','記事本','Notepad','メモ帳'],
+  appCalc:['计算器','計算機','Calculator','電卓'],
+  appPaint:['画图','小畫家','Paint','ペイント'],
+  appPreview:['预览','預覽','Preview','プレビュー'],
+  appFinder:['访达','Finder','Finder','Finder'],
   addLink:['添加收藏','加入收藏','Add bookmark','追加'],
   addCity:['添加城市','新增城市','Add city','都市を追加'],
   write:['记下想法…','記下想法…','Write a note…','メモを入力…'],
@@ -111,6 +121,22 @@ export function engineName(engine,t){
 export function engineIcon(engine,t){
   return logo(engine)+glyph('arrow')+'<span class="tg-sr">'+engineName(engine,t)+'</span>'
 }
+export function shortcutsHTML(items,t,count){
+  const names={files:t.appFiles,editor:t.appEditor,notepad:t.appNotepad,calc:t.appCalc,paint:t.appPaint,
+    preview:t.appPreview,finder:t.appFinder,edge:'Edge',chrome:'Chrome',firefox:'Firefox',safari:'Safari'}
+  return Array.from({length:count},(_,i)=>{
+    const item=items?.[i]
+    if(!item||!/^[0-9a-f]{32}$/.test(item.id))return '<button type="button" class="tg-book tg-book-add" data-tool-open="software" title="'+t.addShortcut+'">'+
+      '<span class="tg-mark">'+glyph('add')+'</span><span>'+(i===(items?.length||0)?t.addShortcut:'&nbsp;')+'</span></button>'
+    const name=escape(Object.hasOwn(names,item.label)?names[item.label]:item.name)
+    const title=item.available?(item.folder?t.folder:t.open)+' · '+name:t.shortcutMissing
+    const icon=item.folder?'<svg aria-hidden="true" viewBox="0 0 32 32" class="no-filter"><path fill="#4899e3" d="M2 7q0-3 3-3h7l4 4h11q3 0 3 3v13q0 3-3 3H5q-3 0-3-3Z"/><rect x="4" y="10" width="24" height="8" rx="2" fill="#c8e7ff"/><rect x="2" y="12" width="28" height="15" rx="3" fill="#6ac6ff"/></svg>':
+      /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon)&&item.icon.length<100000?
+        '<img draggable="false" alt="" class="no-filter" src="'+item.icon+'"/>':glyph('software')
+    return '<button type="button" class="tg-book tg-local" data-shortcut="'+item.id+'" data-missing="'+!item.available+
+      '" title="'+title+'" aria-label="'+title+'"><span class="tg-mark">'+icon+'</span><span dir="auto">'+name+'</span></button>'
+  }).join('')
+}
 export function linksHTML(links,t,icons){
   return Array.from({length:4},(_,i)=>{
     const link=links?.[i]
@@ -142,6 +168,8 @@ export function tileHTML(id,locale,data={},engine='bing',now=Date.now()){
   if(w===1)return '<button class="tg-shortcut" type="button" data-tool-open="'+app+'" title="'+t[app]+'">'+badge(app)+'<span>'+t[app]+'</span></button>'
   const heading='<button type="button" class="tg-heading" data-tool-open="'+app+'" title="'+t.open+' · '+t[app]+'">'+glyph(app)+'<span>'+t[app]+'</span>'+glyph('open')+'</button>'
   switch(app){
+    case 'software':
+      return heading+'<div class="tg-shortcuts" data-count="'+(w*2)+'">'+shortcutsHTML(data.shortcuts,t,w*2)+'</div>'
     case 'urlFavorites':
       return heading+(w===4?searchHTML(engine,t):'')+'<div class="tg-links">'+linksHTML(data.links,t,data.icons)+'</div>'
     case 'worldClock':

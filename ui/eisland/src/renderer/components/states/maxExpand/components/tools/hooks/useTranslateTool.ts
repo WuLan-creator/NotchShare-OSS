@@ -24,10 +24,8 @@
  * @author 鸡哥
  */
 
-import { useCallback, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchTranslate } from '../../../../../../api/tools/toolboxTranslateApi';
-import { readLocalToken } from '../../../../../../utils/userAccount';
 
 export interface UseTranslateToolResult {
   sourceLang: string;
@@ -35,6 +33,10 @@ export interface UseTranslateToolResult {
   sourceText: string;
   resultText: string;
   translating: boolean;
+  error?: string;
+  detected?: string;
+  copied?: boolean;
+  openWebsite?: () => void;
   setSourceLang: (lang: string) => void;
   setTargetLang: (lang: string) => void;
   setSourceText: (text: string) => void;
@@ -47,63 +49,78 @@ export interface UseTranslateToolResult {
 /** 复用工具箱翻译服务，并暴露 UI 状态与操作。 */
 export function useTranslateTool(): UseTranslateToolResult {
   const { t } = useTranslation();
-  const [sourceLang, setSourceLang] = useState('auto');
-  const [targetLang, setTargetLang] = useState('en');
-  const [sourceText, setSourceText] = useState('');
+  const [sourceLang, changeFrom] = useState('auto');
+  const [targetLang, changeTo] = useState('en');
+  const [sourceText, changeText] = useState('');
   const [resultText, setResultText] = useState('');
+  const [error, setError] = useState('');
+  const [detected, setDetected] = useState('');
+  const [copied, setCopied] = useState(false);
   const [translating, setTranslating] = useState(false);
-
-  const handleSwapLanguages = useCallback((): void => {
-    if (sourceLang === 'auto') return;
-    const prevSource = sourceLang;
-    const prevTarget = targetLang;
-    setSourceLang(prevTarget);
-    setTargetLang(prevSource);
-    setSourceText(resultText);
-    setResultText(sourceText);
-  }, [sourceLang, targetLang, sourceText, resultText]);
-
-  const handleTranslate = useCallback((): void => {
-    if (!sourceText.trim() || translating) return;
-    const token = readLocalToken();
-    if (!token) {
-      setResultText(t('maxExpand.toolbox.translate.loginRequired', { defaultValue: '请先登录后再使用翻译服务' }));
+  const current = useRef(0);
+  const busy = useRef(false);
+  function reset(): void {
+    ++current.current;
+    setError('');
+    setResultText('');
+    setCopied(false);
+    setDetected('');
+  }
+  function setSourceLang(lang: string): void { reset(); changeFrom(lang); }
+  function setTargetLang(lang: string): void { reset(); changeTo(lang); }
+  function setSourceText(value: string): void { reset(); changeText(value); }
+  function handleSwapLanguages(): void {
+    const source = sourceLang === 'auto' ? detected : sourceLang;
+    if (!source) return;
+    reset();
+    changeFrom(targetLang);
+    changeTo(source);
+    if (resultText) {
+      changeText(resultText);
+      setResultText(sourceText);
+    }
+  }
+  async function handleTranslate(): Promise<void> {
+    if (!sourceText.trim() || busy.current) return;
+    reset();
+    const id = current.current;
+    if (new TextEncoder().encode(sourceText).length > 3000) {
+      setError('length');
       return;
     }
+    busy.current = true;
     setTranslating(true);
-    fetchTranslate(token, sourceText, sourceLang, targetLang)
-      .then((result) => {
-        if (result.success && result.data) {
-          setResultText(result.data.targetText);
-        } else {
-          setResultText(result.message ?? t('maxExpand.toolbox.translate.error'));
-        }
-      })
-      .finally(() => setTranslating(false));
-  }, [sourceText, sourceLang, targetLang, translating, t]);
-
-  const handleCopyResult = useCallback((): void => {
+    try {
+      const value = await window.api.toolTranslate(sourceText,sourceLang,targetLang);
+      if (current.current !== id) return;
+      if (!value.text) setError(value.error || 'offline');
+      else {
+        setDetected(value.detected || '');
+        setResultText(value.text);
+      }
+    } catch {
+      if (current.current === id) setError('offline');
+    } finally {
+      busy.current = false;
+      setTranslating(false);
+    }
+  }
+  async function handleCopyResult(): Promise<void> {
     if (!resultText) return;
-    navigator.clipboard.writeText(resultText).catch(() => {});
-  }, [resultText]);
-
-  const handleClearAll = useCallback((): void => {
-    setSourceText('');
-    setResultText('');
-  }, []);
-
+    const id = current.current;
+    try {
+      await navigator.clipboard.writeText(resultText);
+      if (id === current.current) { setCopied(true); setError(''); }
+    } catch { if (id === current.current) setError('copy'); }
+  }
+  async function openWebsite(): Promise<void> {
+    try { if ((await window.api.toolWebsite('translator')).opened) return; } catch {}
+    setError('browser');
+  }
   return {
-    sourceLang,
-    targetLang,
-    sourceText,
-    resultText,
-    translating,
-    setSourceLang,
-    setTargetLang,
-    setSourceText,
-    handleSwapLanguages,
-    handleTranslate,
-    handleCopyResult,
-    handleClearAll,
+    sourceLang,targetLang,sourceText,resultText,translating,detected,copied,
+    error:error ? t('maxExpand.toolbox.translate.errors.'+error) : '',
+    setSourceLang,setTargetLang,setSourceText,handleSwapLanguages,handleTranslate,handleCopyResult,
+    handleClearAll: () => setSourceText(''),openWebsite,
   };
 }

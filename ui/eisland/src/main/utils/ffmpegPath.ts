@@ -28,7 +28,7 @@
 
 import { app } from 'electron';
 import { existsSync } from 'fs';
-import { join, resolve } from 'path';
+import { delimiter, isAbsolute, join, resolve } from 'path';
 
 /**
  * 获取 ffmpeg 可执行文件绝对路径
@@ -37,7 +37,7 @@ import { join, resolve } from 'path';
 export function getFfmpegPath(): string | null {
   // 打包后：process.resourcesPath 指向 resources/
   if (app.isPackaged) {
-    const packed = resolve(join(process.resourcesPath, 'ffmpeg', 'ffmpeg.exe'));
+    const packed = resolve(join(process.resourcesPath, 'ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'));
     if (existsSync(packed)) return packed;
   }
 
@@ -60,4 +60,12 @@ export function getFfmpegPath(): string | null {
  */
 export function getFfmpegBinary(): string {
   return getFfmpegPath() ?? (process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+}
+
+/** Check once on entering the video tab or when the user presses Check again. */
+export function canRunFfmpeg(): boolean {
+  const command = getFfmpegBinary();
+  if (isAbsolute(command)) return existsSync(command);
+  return (process.env.PATH || '').split(delimiter).some(folder =>
+    isAbsolute(folder) && existsSync(join(folder, command)));
 }

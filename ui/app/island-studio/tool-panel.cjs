@@ -20,7 +20,7 @@ function panelRect(box,bounds){
   return {x:left,y:top,width:w,height:h};
 }
 
-function createPanel(win,hiddenQA=false){
+function createPanel(win,hiddenQA=false,permitted=()=>true){
   const {WebContentsView,session,screen}=require('electron');
   let current,isolated;
   const alive=()=>!win.isDestroyed()&&!win.webContents.isDestroyed();
@@ -57,8 +57,7 @@ function createPanel(win,hiddenQA=false){
       const local=u===current?.url||u.startsWith(assets)&&!u.substring(assets.length).includes('/');
       const icon=details.resourceType==='image'&&u.startsWith(icons)&&/^(?:app|countries)\/[\w.-]+\.svg$/i.test(u.slice(icons.length));
       const blob=u.startsWith('blob:')&&current?.name==='formatFactory';
-      const image=details.resourceType==='image'&&u.startsWith('https:')&&!hiddenQA&&current?.name==='software';
-      reply({cancel:!(local||icon||blob||image)});
+      reply({cancel:!(local||icon||blob)});
     });
     isolated.on('will-download',(event,item,contents)=>{
       if(!current||contents!==current.wc||current.name!=='formatFactory'||!item.getURL().startsWith('blob:')){
@@ -113,6 +112,8 @@ function createPanel(win,hiddenQA=false){
         else if(type==='input'||type==='busy')send(item,type,{value:!!flag});
         else if(type==='back')send(item,'back');
       });
+      require('../tool-services.cjs').attach(wc,{win,tool:name,hidden:hiddenQA,
+        allowed:()=>current===item&&wc.getURL()===item.url&&permitted()});
       await wc.loadURL(item.url);
       if(current!==item)return false;
       view.setVisible(true);

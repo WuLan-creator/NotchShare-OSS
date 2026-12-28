@@ -72,6 +72,11 @@ beforeEach(async () => {
     api: {
       pickFileForHash: leaves.pick,
       computeFileHash: leaves.compute,
+      toolLookup: leaves.fetch,
+      toolApps: async(operation:string) => {
+        if (operation === 'add') throw Error('picker unavailable');
+        return {items:[]};
+      },
       netFetch: leaves.fetch,
       storeWrite: leaves.write
     }
@@ -141,23 +146,16 @@ describe('tool service native failure boundaries', () => {
     expect(text(renderHook(NetworkService))).toContain('ipinfo.failed');
     expect(leaves.fetch).toHaveBeenCalledOnce();
   });
-  it('real empty software API result still navigates when persistence rejects', async () => {
-    const onFeedbackNavigate = vi.fn();
-    renderHook(SoftwareService, {
-      onFeedbackNavigate
-    });
+  it('a missing native picker surfaces an error and leaves the local app controls usable', async () => {
+    renderHook(SoftwareService, {});
     flushHookEffects();
     await settleHook();
-    const tree = renderHook(SoftwareService, {
-      onFeedbackNavigate
-    });
+    const tree = renderHook(SoftwareService, {});
     expect(text(tree)).toContain('software.empty');
-    leaves.write.mockRejectedValue(new Error('store unavailable'));
-    invoke(elements(tree).filter((n) => n.type === 'button')[1], 'onClick');
+    invoke(byClass(tree,'quick-add'),'onClick');
     await settleHook();
-    expect(leaves.fetch).toHaveBeenCalledOnce();
-    expect(leaves.write).toHaveBeenCalledWith('settings-open-tab', 'about-feedback');
-    expect(onFeedbackNavigate).toHaveBeenCalledOnce();
+    expect(text(renderHook(SoftwareService, {}))).toContain('software.errors.unavailable');
+    expect(leaves.fetch).not.toHaveBeenCalled();
   });
   it('real translate source dropdown commits initial closed state and actual inside/outside clicks', () => {
     const contains = vi.fn<(target: Node) => boolean>().mockReturnValue(true);

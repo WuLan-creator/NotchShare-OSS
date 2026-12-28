@@ -1,6 +1,7 @@
 export type Item={id:string;x:number;y:number}
 export type Timer={deadline:number;remaining:number;completed:boolean}
-export type Data={icons?:Record<string,string>;note?:string;timer?:Timer;cities?:{timezone:string;label:string}[];links?:{name:string;host:string;key:string}[];error?:string}
+export type Shortcut={id:string;name:string;label?:string;icon?:string;folder?:boolean;available:boolean}
+export type Data={shortcuts?:Shortcut[];icons?:Record<string,string>;note?:string;timer?:Timer;cities?:{timezone:string;label:string}[];links?:{name:string;host:string;key:string}[];error?:string}
 export const GRID:number,engines:string[],apps:string[],suites:string[],catalog:string[]
 export const widgets:Record<string,[string,number,number]>
 export function tile(id:string):{app:string;w:number;h:number}|null

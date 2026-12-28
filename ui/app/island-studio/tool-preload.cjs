@@ -26,19 +26,15 @@ const api={
   storeWrite:(key,value)=>readKeys.includes(key)?ipcRenderer.invoke('store:write',key,value):Promise.resolve(false),
   onSettingsChanged:cb=>subscribe('settings:changed')((key,value)=>{if(readKeys.includes(key))cb(key,value);})
 };
-const permitted={
-  software:'https://server.pyisland.com/api/v1/toolbox/software/list',
-  translate:'https://server.pyisland.com/api/v1/toolbox/translate',
-  networkService:'https://uapis.cn/api/v1/network/ipinfo'
-};
-if(Object.hasOwn(permitted,name)){
-  api.netFetch=async(url,options)=>{
-    const target=new URL(url);
-    if(hidden||target.origin+target.pathname!==permitted[name]||target.username||target.password)throw Error('unavailable');
-    return ipcRenderer.invoke('net:fetch',target.href,options);
-  };
+const utility=call('notch:utility');
+if(name==='software'){
+  api.onToolAppsChanged=subscribe('notch:apps-changed');
+  api.toolApps=(operation,id)=>['add','folder'].includes(operation)?picker('notch:utility')('apps',{operation}):utility('apps',{operation,id});
 }
-if(name==='urlFavorites'||name==='software'){
+if(name==='translate')api.toolTranslate=(text,from,to)=>utility('translate',{text,from,to});
+if(name==='networkService')api.toolLookup=ip=>utility('ip',{ip});
+if(['software','translate','formatFactory'].includes(name))api.toolWebsite=id=>utility('website',{id});
+if(name==='urlFavorites'){
   api.clipboardOpenUrl=async raw=>{
     const url=new URL(raw);
     if(hidden||!['https:','http:'].includes(url.protocol)||url.username||url.password)return false;
@@ -56,8 +52,17 @@ if(name==='fileService'||name==='formatFactory'){
   api.computeFileHash=(path,algorithm)=>picked.has(path)?ipcRenderer.invoke('app:compute-file-hash',path,algorithm):Promise.resolve(null);
   if(name==='formatFactory'){
     api.loadWallpaperFile=path=>picked.has(path)?ipcRenderer.invoke('wallpaper:load-file',path):Promise.resolve(null);
-    api.pickVideoForExtract=picker('format-factory:pick-video');
-    api.extractVideoTrack=picker('format-factory:extract-track');
+    api.toolVideoAvailable=call('format-factory:available');
+    api.toolPickImage=()=>picker('notch:utility')('pickImage',{});
+    api.toolSaveImage=(fileName,bytes)=>picker('notch:utility')('saveImage',{fileName,bytes});
+    let video;
+    api.pickVideoForExtract=async()=>{
+      const entry=await picker('format-factory:pick-video')();
+      if(entry?.filePath)video=entry.filePath;
+      return entry;
+    };
+    api.extractVideoTrack=params=>video&&params?.filePath===video?
+      picker('format-factory:extract-track')(params):Promise.resolve({success:false});
   }
 }
 if(name==='download'){
@@ -71,6 +76,7 @@ if(name==='download'){
 }
 if(name==='fileCompression'){
   Object.assign(api,{
+    toolVideoAvailable:call('format-factory:available'),
     imageCompressionPickImages:picker('image-compression:pick-images'),
     imageCompressionPickOutputDir:picker('image-compression:pick-output-dir'),
     imageCompressionStart:picker('image-compression:start'),imageCompressionList:call('image-compression:list'),

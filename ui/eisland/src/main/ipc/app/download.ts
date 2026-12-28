@@ -24,6 +24,7 @@
  * @author 鸡哥
  */
 
+import { toolWindow } from './toolWindow';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
@@ -289,7 +290,7 @@ export function registerDownloadIpcHandlers(options: RegisterDownloadIpcHandlers
 
   ipcMain.handle('download:pick-save-path', async (event, suggestedName: unknown) => {
     try {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow();
+      const win = toolWindow(event.sender);
       if (!win) return null;
       const fileName = sanitizeSuggestedName(suggestedName);
       const result = await dialog.showSaveDialog(win, {

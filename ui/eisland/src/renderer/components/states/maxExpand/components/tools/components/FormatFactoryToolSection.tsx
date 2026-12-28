@@ -26,6 +26,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import './utility-panel.css';
 import {
   convertImageInRenderer,
 } from '../utils/imageConverter';
@@ -153,6 +154,19 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
   const [extractResultMessage, setExtractResultMessage] = useState('');
   const [extractResultType, setExtractResultType] = useState<'success' | 'error' | ''>('');
 
+  const [videoReady,setVideoReady]=useState<boolean|null>(null);
+  const checkVideo=useCallback(async()=>{
+    if(!window.api?.toolVideoAvailable)return;
+    try { setVideoReady(await window.api.toolVideoAvailable()); }
+    catch { setVideoReady(false); }
+  },[]);
+  useEffect(()=>{if(formatFactoryPage==='video')void checkVideo();},[checkVideo,formatFactoryPage]);
+  const getFfmpeg=async()=>{
+    try{if((await window.api.toolWebsite('ffmpeg')).opened)return;}catch{}
+    setExtractResultType('error');
+    setExtractResultMessage(t('maxExpand.toolbox.formatFactory.video.noBrowser'));
+  };
+
   const handlePickVideoFile = useCallback(async (): Promise<void> => {
     try {
       const picked = await window.api?.pickVideoForExtract?.();
@@ -171,7 +185,7 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
   }, []);
 
   const handleExtractTrack = useCallback(async (): Promise<void> => {
-    if (!videoFilePath || extracting) return;
+    if (!videoFilePath || videoReady===false || extracting) return;
     setExtracting(true);
     setExtractProgress(3);
     setExtractResultMessage('');
@@ -218,7 +232,14 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
 
   const handlePickFile = useCallback(async (): Promise<void> => {
     try {
-      const picked = await window.api?.pickFileForHash?.();
+      const entry = await window.api?.toolPickImage?.();
+      if(entry?.canceled)return;
+      if(entry?.error){
+        setResultType('error');
+        setResultMessage(t(entry.error==='tooLarge'?'maxExpand.toolbox.formatFactory.image.tooLarge':'maxExpand.toolbox.formatFactory.image.failed'));
+        return;
+      }
+      const picked = entry ? entry.name : await window.api?.pickFileForHash?.();
       if (picked) {
         setFilePath(picked);
         setFileName(getFileName(picked));
@@ -233,10 +254,11 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
         setImgFileSize(null);
         setPreviewDataUrl('');
         try {
-          const dataUrl = await window.api?.loadWallpaperFile?.(picked);
+          const dataUrl = entry?.dataUrl || await window.api?.loadWallpaperFile?.(picked);
           if (dataUrl) {
             setPreviewDataUrl(dataUrl);
-            if (imgFileSize === null) {
+            if(entry?.size)setImgFileSize(entry.size);
+            else {
               const estimated = estimateBytesFromDataUrl(dataUrl);
               if (estimated > 0) setImgFileSize(estimated);
             }
@@ -277,9 +299,11 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
       const result = await convertImageInRenderer({
         filePath,
         targetFormat,
+        ...(typeof window.api.toolPickImage === 'function' && previewDataUrl?{source:previewDataUrl}:{}),
         icoSize: targetIcoSize,
         quality: 1,
       });
+      if(result?.canceled){setConvertProgress(0);return;}
       setConvertProgress(100);
       if (result?.success) {
         setResultMessage(t('maxExpand.toolbox.formatFactory.image.success', { path: result.outputPath ?? '' }));
@@ -300,7 +324,7 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
         setConvertProgress(0);
       }, 700);
     }
-  }, [filePath, converting, targetFormat, targetIcoSize, t]);
+  }, [filePath, converting, targetFormat, targetIcoSize, previewDataUrl, t]);
 
   const renderImagePage = (): ReactElement => (
     <div className="settings-cards format-factory-panel">
@@ -477,13 +501,18 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
       <div className="settings-card">
         <div className="settings-card-header">
           <div className="settings-card-title">{t('maxExpand.toolbox.formatFactory.video.title')}</div>
-          <div className="settings-card-subtitle">{t('maxExpand.toolbox.formatFactory.video.subtitle')}</div>
+          {videoReady===false?<div className="tool-problem" role="status">
+            {t('maxExpand.toolbox.formatFactory.video.unavailable')}
+            <button type="button" onClick={getFfmpeg}>{t('maxExpand.toolbox.formatFactory.video.install')} ↗</button>
+            <button type="button" onClick={checkVideo}>{t('maxExpand.toolbox.formatFactory.video.recheck')}</button>
+          </div>:<div className="settings-card-subtitle">{t('maxExpand.toolbox.formatFactory.video.subtitle')}</div>}
         </div>
         <div className="settings-card-body">
           <div className="file-hash-row">
             <button
               type="button"
               className="file-hash-pick-btn"
+              disabled={videoReady===false || extracting}
               onClick={handlePickVideoFile}
             >
               {t('maxExpand.toolbox.formatFactory.video.pickFile')}
@@ -564,9 +593,9 @@ export function FormatFactoryToolSection({ formatFactoryPage, setFormatFactoryPa
 
           <div className="settings-hotkey-row">
             <button
-              className={`settings-lyrics-source-btn download-start-btn-full ff-convert-btn ${(!videoFilePath || extracting) ? 'disabled' : ''}`}
+              className={`settings-lyrics-source-btn download-start-btn-full ff-convert-btn ${(!videoFilePath || videoReady===false || extracting) ? 'disabled' : ''}`}
               type="button"
-              disabled={!videoFilePath || extracting}
+              disabled={!videoFilePath || videoReady===false || extracting}
               onClick={handleExtractTrack}
             >
               {extracting

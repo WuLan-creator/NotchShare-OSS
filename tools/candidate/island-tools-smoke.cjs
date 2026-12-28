@@ -68,10 +68,41 @@ async function exercise({evaluate,island,islandRun,until,delay,query,log,dir,che
         await tap('.settings-app-page-dot:last-child');
         await until(()=>run("!!document.querySelector('.settings-app-page-dot:last-child.active')"),'tab_'+name,2200);
         await capture(wc,name+'-tab');
+      }else if(name==='software'){
+        await until(()=>run("!!document.querySelector('.quick-add:not(:disabled)')&&!document.querySelector('.quick-error')"),'local_apps',4500);
+        const count=()=>run("document.querySelectorAll('[data-quick],.quick-edit-row').length");
+        const total=await count();
+        if(process.platform==='win32')check(await run("!!document.querySelector('[data-quick=files]:not(:disabled)')"),'explorer_missing');
+        await capture(wc,name);
+        // This is a disposable QA profile. Removing a shortcut must be reversible.
+        if(total){
+          await tap('.quick-manage');
+          await until(()=>run("!!document.querySelector('.quick-edit-row .quick-remove')"),'manage_apps',2000);
+          await tap('.quick-remove');
+          await until(async()=>await count()===total-1,'remove_shortcut',2500);
+          await tap('.quick-reset');
+          await until(async()=>await count()===total,'restore_shortcut',2500);
+        }
+        await tap('.quick-tabs button:last-child');
+        await until(()=>run("document.querySelectorAll('.quick-links button[title]').length===6"),'official_downloads',2000);
+        await capture(wc,'software-links');
+      }else if(name==='networkService'){
+        await type('.ipinfo-input','127.0.0.1');
+        await tap('.ipinfo-btn-query');
+        await until(()=>run("!!document.querySelector('.ipinfo-result-card[role=status]')?.textContent.trim()"),'local_ip',2000);
+        await capture(wc,'local-ip');
       }else if(name==='translate'){
         await tap('.translate-lang-dropdown-trigger');
         await until(()=>run("!!document.querySelector('.translate-lang-dropdown-item')"),'languages',2000);
         await capture(wc,'languages');
+        await tap('.translate-lang-dropdown-trigger');
+        await type('.translate-textarea','你好');
+        await tap('.download-start-btn-full');
+        // The hidden profile forbids outgoing requests. An offline error must
+        // offer a retry, never end up as copyable translated content.
+        await until(()=>run("!!document.querySelector('.tool-problem[role=alert] button')"),'translation_offline',2500);
+        check(await run("!document.querySelector('.translate-textarea-result').value && !!document.querySelector('.download-start-btn-full:not(:disabled)')"),'translation_retry');
+        await capture(wc,'offline');
       }else if(name==='encodingService'){
         await type('textarea','NotchShare');
         await tap('.settings-hotkey-row button');
@@ -85,5 +116,40 @@ async function exercise({evaluate,island,islandRun,until,delay,query,log,dir,che
     log.toolPanels.push(name);
   }
   check(suites.every(id=>log.toolPanels.includes(id)),'missing_suite');
+
+  // Populate only the disposable profile. These are real directories, with
+  // outgoing OS launches forbidden by the hidden workspace test mode.
+  const profile=fs.realpathSync(process.env.NOTCH_QA_PROFILE);
+  check(fs.realpathSync(require('electron').app.getPath('userData'))===profile&&
+    /^ns-work-[\w-]{6}$/.test(path.basename(profile))&&process.env.NOTCH_QA_HIDDEN==='1','shortcut_sandbox');
+  const folders=['Projects','Design'].map(label=>{
+    const file=path.join(profile,label);
+    fs.mkdirSync(file);
+    return {file,folder:true};
+  });
+  const storage=path.join(profile,'tool-apps.json');
+  const old=fs.existsSync(storage)?JSON.parse(fs.readFileSync(storage,'utf8')):[];
+  fs.writeFileSync(storage,JSON.stringify([...folders,...old]));
+  const duo=[{id:'software2',x:0,y:0},{id:'clock2',x:2,y:0},{id:'software4',x:0,y:2}];
+  await evaluate("window.notchCandidate.action('workspace_settings',{toolGrid:"+JSON.stringify(duo)+"})");
+  await until(()=>islandRun("document.querySelectorAll('.tg-shortcuts .tg-book').length===12 && document.querySelector('.tg-shortcuts [data-shortcut]')?.textContent.includes('Projects')"),'quick_widgets',5000);
+  await capture(island.webContents,'shortcuts');
+  await click('[data-item=software2] .tg-heading');
+  await until(()=>!!child()&&!child().isLoadingMainFrame()&&child().executeJavaScript("!!document.querySelector('.quick-manage:not(:disabled)')"),'manage_widget',4000);
+  child().setBackgroundThrottling(false);
+  const edit=js=>child().executeJavaScript(js,true);
+  await edit("document.querySelector('.quick-manage').click();true");
+  await until(()=>edit("!!document.querySelector('.quick-down:not(:disabled)')"),'widget_order',2300);
+  await edit("document.querySelector('.quick-down').click();true");
+  await until(()=>edit("document.querySelector('.quick-edit-row')?.textContent.includes('Design')"),'reorder_widget',2500);
+  await delay(150);
+  await capture(child(),'shortcut-order');
+  await click('[data-module=tool-home]');
+  const synced="document.querySelectorAll('.tg-shortcuts').length===2&&[...document.querySelectorAll('.tg-shortcuts')].every(x=>x.querySelector('[data-shortcut]')?.textContent.includes('Design'))";
+  await until(()=>islandRun(synced),'island_widget_order',3000);
+  await until(()=>evaluate(synced),'desktop_widget_order',3000);
+  check(folders.every(row=>fs.statSync(row.file).isDirectory()),'folder_removed');
+  await capture(island.webContents,'updated-shortcuts');
+  log.shortcuts=true;
 }
 module.exports={exercise};

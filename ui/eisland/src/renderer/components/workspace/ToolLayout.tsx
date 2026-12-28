@@ -1,6 +1,6 @@
 import {useLayoutEffect,useEffect,useRef,useState} from 'react';
 import type {PointerEvent,KeyboardEvent} from 'react';
-import {GRID,apps,widgets,initialGrid,firstFit,place,placement,cells,tile,type Item} from '../../../../../app/island-studio/tool-model.mjs';
+import {GRID,apps,widgets,initialGrid,firstFit,place,placement,cells,tile,type Item,type Shortcut} from '../../../../../app/island-studio/tool-model.mjs';
 import {builtinMark,labels,badge,tileHTML} from '../../../../../app/island-studio/tool-view.mjs';
 import {Icon,type Data} from './shared';
 import '../../../../../app/island-studio/tool-grid.css';
@@ -15,9 +15,9 @@ const gridWidth=554,gridHeight=380;
 
 // Keep the same pixels, proportions and ordering as the island, including at
 // fractional desktop scale factors. Only the editor controls receive focus.
-function ToolArt({id,data,now,icons,preview=false}:{id:string;data:Data;now:number;icons:Record<string,string>;preview?:boolean}){
+function ToolArt({id,data,now,icons,shortcuts,preview=false}:{id:string;data:Data;now:number;icons:Record<string,string>;shortcuts:Shortcut[];preview?:boolean}){
   const {pref,state}=data;
-  const html=tileHTML(id,pref.language,{...pref.toolSources,...state.widgets,icons},pref.searchEngine,now);
+  const html=tileHTML(id,pref.language,{...pref.toolSources,...state.widgets,icons,shortcuts},pref.searchEngine,now);
   return <div className="tg-art" data-draft="false" aria-hidden="true" inert dangerouslySetInnerHTML={{__html:preview?html.replaceAll("tg-providers","tg-preview-providers"):html}}/>;
 }
 
@@ -32,6 +32,22 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
   const [previous,setPrevious]=useState<Item[]|null>(null);
   const [status,setStatus]=useState(''),[scale,setScale]=useState(1),[now,setNow]=useState(Date.now);
   const [icons,setIcons]=useState<Record<string,string>>({});
+  const [shortcuts,setShortcuts]=useState<Shortcut[]>([]);
+  const locked=data.state.siteV2?.locked===true;
+  useEffect(()=>{
+    if(locked){setShortcuts([]);return;}
+    let version=0;
+    const reload=()=>{
+      const request=++version;
+      void window.api?.toolApps?.('list').then(result=>{
+        if(request===version)setShortcuts(result?.items?.slice(0,8)??[]);
+      }).catch(()=>{if(request===version)setShortcuts([]);});
+    };
+    reload();
+    const off=window.api?.onToolAppsChanged?.(reload);
+    document.addEventListener('visibilitychange',reload);
+    return ()=>{version++;off?.();document.removeEventListener('visibilitychange',reload);};
+  },[locked]);
   const iconKey=(placed.has('search4')||placed.has('favorites2'))&&
     pref.toolSources?.links?.filter(l=>!builtinMark(l.host)).map(l=>l.key).join(',');
   useEffect(()=>{
@@ -208,7 +224,7 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
               style={{gridArea:(y+1)+' / '+(x+1)+' / span '+h+' / span '+w}}
               data-collision={!!hitInfo&&!hitInfo.next&&hitInfo.collisions.some(row=>row.id===id)}
               data-lifted={target?.id===id} onPointerDown={e=>start(e,id,true)}>
-              <ToolArt id={id} data={data} now={now} icons={icons}/>
+              <ToolArt id={id} data={data} now={now} icons={icons} shortcuts={shortcuts}/>
               <button type="button" className="tg-grab" title={label+' · '+t.move} aria-label={t.open+' · '+label}
                 onKeyDown={e=>key(e,item)} onClick={()=>open(app)}/>
               <button type="button" className="tg-minus" title={t.remove+' · '+label} aria-label={t.remove+' · '+label}
@@ -219,7 +235,7 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
             inert aria-hidden="true" data-preview={target.id} data-app={ghost.app}
             data-drop={!hitInfo?target.area:hitInfo.next?'valid':'blocked'}
             style={{gridArea:'1 / 1 / span '+ghost.h+' / span '+ghost.w}}>
-            <ToolArt id={target.id} data={data} now={now} icons={icons} preview/>
+            <ToolArt id={target.id} data={data} now={now} icons={icons} shortcuts={shortcuts} preview/>
           </div>}
         </div>
       </div>

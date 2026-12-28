@@ -133,6 +133,14 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
   async function invoke(action,a,b) {
     if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
     if(action==='tool'){
+      if(a==='shortcuts'){
+        const limit=()=>settings?.toolGrid?.some(item=>item.id==='software4')?8:
+          settings?.toolGrid?.some(item=>item.id==='software2')?4:0
+        const count=limit()
+        const allowed=()=>count>0&&count===limit()&&active('tools')&&!siteLocked()&&
+          win&&!win.isDestroyed()&&(qa&&!preview||win.isVisible()&&!win.isMinimized())
+        return require('../tool-services.cjs').widgetApps(win,b,count,qa&&!preview,allowed)
+      }
       if(a==='panel'){
         if(b?.action==='close')return panel?.handle(b)
         if(!active('tools')||siteLocked()||!panel||(!win.isVisible()&&!(qa&&!preview)))throw Error('clipboard_locked')
@@ -258,7 +266,8 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     },
     attach(window,url) {
       win=window
-      panel=require('./tool-panel.cjs').createPanel(win,qa&&!preview)
+      require('../tool-services.cjs').observe(win.webContents)
+      panel=require('./tool-panel.cjs').createPanel(win,qa&&!preview,()=>active('tools')&&!siteLocked())
       const wc=win.webContents
       ipcMain.handle('studio:request',async(event,action,a,b)=>{
         if(event.sender!==wc || event.senderFrame!==wc.mainFrame || wc.getURL()!==url) return {error:'denied'}

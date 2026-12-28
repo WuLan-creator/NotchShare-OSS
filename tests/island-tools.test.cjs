@@ -70,7 +70,7 @@ test('old profiles get defaults, moves, engine and mute survive restart without 
 
 test('all tile sizes fit exactly within the 4 by 4 board at valid origins only',()=>{
   assert.equal(apps.length,14);
-  assert.equal(Object.keys(widgets).length,8);
+  assert.equal(Object.keys(widgets).length,10);
   assert.equal(tile('wallpaperMarket'),null);
   for(const id of catalog){
     const {w,h}=tile(id);
@@ -161,6 +161,21 @@ test('desktop and island share localized markup, escape user content and show co
   assert.equal(timerText({deadline:60000},100),'01:00');
   assert.equal(timerText({deadline:60000},60001),'00:00');
   assert.equal(timerText({remaining:1500000}),'25:00');
+});
+
+test('software widgets render real folder and app targets, safe names and empty slots',()=>{
+  const entries=Array.from({length:10},(_,i)=>({id:String(i).padStart(32,'0'),available:true,
+    name:i===0?'Team <Plan>':('app'+i),folder:i===0,icon:i===1?'data:image/png;base64,AQ==':'https://external.example/'}));
+  for(const [id,slots] of [['software2',4],['software4',8]]){
+    const html=tileHTML(id,'zh-CN',{shortcuts:entries});
+    assert.equal((html.match(/data-shortcut=/g)||[]).length,slots);
+    assert.match(html,/Team &lt;Plan&gt;/);
+    assert.ok(html.includes('data:image/png;base64,AQ=='));
+    assert.doesNotMatch(html,/https:|app8|<Plan>/);
+    const empty=tileHTML(id,'en-US',{shortcuts:[]});
+    assert.equal((empty.match(/tg-book-add/g)||[]).length,slots);
+    assert.match(empty,/Add shortcut/);
+  }
 });
 
 test('optional favicon requests are restricted to the origin and shared across both layouts',async t=>{

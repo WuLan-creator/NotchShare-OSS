@@ -26,49 +26,70 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushEffects, nodes, render, text, value } from '../../../../test/componentHarness';
-import { SETTINGS_OPEN_TAB_STORE_KEY } from '../../config/commonToolboxConfig';
 import { SoftwareToolSection } from '../SoftwareToolSection';
 import { fire } from './toolTestEvents';
-import type { fetchToolboxSoftwareList } from '../../../../../../../api/tools/toolboxSoftwareApi';
 
-const mocks = vi.hoisted(() => ({
-  fetch: vi.fn<typeof fetchToolboxSoftwareList>(), write: vi.fn<(key: string, value: string) => Promise<boolean>>(), open: vi.fn(),
-}));
-vi.mock('../../../../../../../api/tools/toolboxSoftwareApi', () => ({ fetchToolboxSoftwareList: mocks.fetch }));
+const apps=vi.fn<Window['api']['toolApps']>();
+const website=vi.fn<Window['api']['toolWebsite']>();
+const entry={id:'handle',name:'Editor',available:true,icon:'data:image/png;base64,AA=='};
 
-describe('SoftwareToolSection', () => {
-  beforeEach(() => {
-    mocks.fetch.mockResolvedValue([]);
-    mocks.write.mockResolvedValue(true);
-    vi.stubGlobal('window', { api: { storeWrite: mocks.write, clipboardOpenUrl: mocks.open } });
+describe('SoftwareToolSection',()=>{
+  beforeEach(()=>{
+    apps.mockReset().mockResolvedValue({items:[entry]});
+    website.mockReset().mockResolvedValue({opened:true});
+    vi.stubGlobal('window',{api:{toolApps:apps,toolWebsite:website}});
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
-
-  it('加载完成后的空态提供刷新和反馈导航', async () => {
-    const onFeedbackNavigate = vi.fn();
-    let tree = render(SoftwareToolSection, { onFeedbackNavigate });
-    expect(text(tree)).toContain('software.loading');
-    flushEffects();
-    await vi.waitFor(() => { expect(text(render(SoftwareToolSection, { onFeedbackNavigate }))).toContain('software.empty'); });
-    tree = render(SoftwareToolSection, { onFeedbackNavigate });
-    fire(tree, 'button', 'onClick', 1);
-    expect(mocks.write).toHaveBeenCalledWith(SETTINGS_OPEN_TAB_STORE_KEY, 'about-feedback');
-    expect(onFeedbackNavigate).toHaveBeenCalledOnce();
-    fire(tree, 'button', 'onClick');
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  afterEach(()=>{vi.unstubAllGlobals();});
+  const draw=()=>render(SoftwareToolSection,{});
+  async function init(){
+    draw();flushEffects();
+    await vi.waitFor(()=>{expect(text(draw())).not.toContain('software.loading');});
+    return draw();
+  }
+  it('opens local software by handle and removes only a shortcut in edit mode',async()=>{
+    const tree=await init();
+    expect(text(tree)).toContain('Editor');
+    expect(value(tree,'img','draggable')).toBe(false);
+    fire(tree,'.quick-open','onClick');
+    await Promise.resolve();
+    expect(apps).toHaveBeenCalledWith('open','handle');
+    fire(draw(),'.quick-manage','onClick');
+    fire(draw(),'.quick-remove','onClick');
+    expect(apps).toHaveBeenLastCalledWith('remove','handle');
   });
-
-  it('返回的软件展示元数据并将下载地址交给系统打开', async () => {
-    mocks.fetch.mockResolvedValue([{ id: 1, name: 'Editor', description: 'Description', iconUrl: 'icon.png', url: 'https://example.test/download' }]);
-    const initial = render(SoftwareToolSection, { onFeedbackNavigate: vi.fn() });
-    expect(nodes(initial, '.software-list-card')).toHaveLength(0);
-    flushEffects();
-    await vi.waitFor(() => { expect(nodes(render(SoftwareToolSection, { onFeedbackNavigate: vi.fn() }), '.software-list-card')).toHaveLength(1); });
-    const tree = render(SoftwareToolSection, { onFeedbackNavigate: vi.fn() });
-    expect(text(tree)).toContain('EditorDescription');
-    expect(value(tree, 'img', 'alt')).toBe('Editor');
-    expect(value(tree, 'img', 'draggable')).toBe(false);
-    fire(tree, 'button', 'onClick');
-    expect(mocks.open).toHaveBeenCalledWith('https://example.test/download');
+  it('continues to offer a picker when nothing is installed and handles cancellation',async()=>{
+    apps.mockResolvedValueOnce({items:[]}).mockResolvedValueOnce({canceled:true});
+    const tree=await init();
+    expect(text(tree)).toContain('software.empty');
+    fire(tree,'.quick-add','onClick');
+    await Promise.resolve();
+    expect(apps).toHaveBeenLastCalledWith('add',undefined);
+    expect(nodes(draw(),'.quick-error')).toHaveLength(0);
+  });
+  it('adds a directory through the OS picker and lets the user change widget order',async()=>{
+    apps.mockResolvedValueOnce({items:[]}).mockResolvedValue({
+      items:[{...entry,id:'folder',folder:true,name:'Projects'},entry],
+    });
+    fire(await init(),'.quick-folder','onClick');
+    await Promise.resolve();
+    expect(apps).toHaveBeenCalledWith('folder',undefined);
+    expect(text(draw())).toContain('Projects');
+    fire(draw(),'.quick-manage','onClick');
+    fire(draw(),'.quick-down','onClick');
+    expect(apps).toHaveBeenLastCalledWith('down','folder');
+  });
+  it('can open a curated official download page without any account or remote software list',async()=>{
+    const tree=await init();
+    fire(tree,'button','onClick',1);
+    const links=draw();
+    expect(text(links)).toContain('Firefox');
+    fire(links,'button','onClick',2);
+    expect(website).toHaveBeenCalledWith('firefox');
+  });
+  it('leaves the picker available when a previously saved entry no longer works',async()=>{
+    apps.mockResolvedValueOnce({items:[{...entry,available:false}]});
+    const tree=await init();
+    expect(text(tree)).toContain('errors.missing');
+    expect(value(tree,'.quick-add','disabled')).toBe(false);
   });
 });

@@ -144,7 +144,7 @@ vi.mock('../../agent', () => ({ registerAgentIpcHandlers: mocks.registerAgent })
 vi.mock('../../../system/runningProcesses', () => ({ queryOpenWindowsWithIcons: mocks.windows }));
 vi.mock('../../../utils/broadcast', () => ({ broadcastSettingChange: mocks.broadcast }));
 vi.mock('../../../music/smtcAccessor', () => ({ getSmtcNowPlaying: mocks.nowPlaying }));
-vi.mock('@eisland/windows-application-icon-helper', () => ({ getIconByPath: mocks.icon, getIconByShortcutPath: mocks.shortcutIcon }));
+vi.mock('../../../system/nativeControls', () => ({ getIconByPath: mocks.icon, getIconByShortcutPath: mocks.shortcutIcon }));
 
 vi.mock('os', () => ({ default: { platform: mocks.platform, arch: mocks.arch, release: mocks.release, hostname: mocks.hostname, homedir: mocks.homedir, tmpdir: mocks.tmpdir, cpus: mocks.cpus, totalmem: mocks.totalmem, freemem: mocks.freemem, uptime: mocks.uptime, userInfo: mocks.userInfo } }));
 

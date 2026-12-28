@@ -2194,15 +2194,56 @@
       },
       "software": {
         "title": "常用软件",
-        "subtitle": "快速访问和管理常用软件。",
-        "empty": "暂无常用软件",
+        "subtitle": "点击打开，前 4 个或 8 个入口会显示在常用软件小组件上。",
+        "empty": "从上方选择应用或文件夹，添加第一个快捷入口。",
         "loading": "加载中…",
-        "refresh": "刷新界面",
+        "refresh": "刷新",
         "feedback": "反馈问题",
         "download": "前往下载",
         "items": {
           "steam": "全球最大的游戏平台，海量游戏资源。"
-        }
+        },
+        "local": "本机快捷入口",
+        "more": "获取软件",
+        "add": "添加应用",
+        "open": "打开",
+        "manage": "管理",
+        "remove": "移除",
+        "done": "完成",
+        "search": "搜索本机快捷入口",
+        "reset": "补回默认应用",
+        "noMatch": "没有匹配的快捷入口。",
+        "manageHint": "用箭头调整小组件顺序。移除只取消快捷入口，原文件和应用会保留。",
+        "downloadHint": "点击打开软件官网，在浏览器中选择适合系统的版本。",
+        "apps": {
+          "files": "文件管理器",
+          "editor": "文本编辑器",
+          "calc": "计算器",
+          "paint": "画图",
+          "preview": "预览",
+          "finder": "访达",
+          "edge": "Edge",
+          "chrome": "Chrome",
+          "firefox": "Firefox",
+          "safari": "Safari",
+          "notepad": "记事本"
+        },
+        "errors": {
+          "unavailable": "当前无法使用，请重新打开工具。",
+          "unsupported": "请选择本机应用或指向程序的快捷方式。",
+          "storage": "无法保存或读取快捷入口，请检查本机存储。",
+          "duplicate": "已经添加过这个快捷入口了。",
+          "full": "最多可放 32 个快捷入口，请先移除一个。",
+          "missing": "已移动或不可用",
+          "launch": "打开失败，请检查快捷入口。",
+          "busy": "请先完成当前操作。",
+          "offline": "无法打开，请重试。",
+          "unsupportedFolder": "请选择这台电脑上能打开的文件夹。"
+        },
+        "folder": "添加文件夹",
+        "folderName": "文件夹",
+        "up": "前移",
+        "down": "后移"
       },
       "download": {
         "title": "多线程下载",
@@ -2259,7 +2300,7 @@
       },
       "translate": {
         "title": "文本翻译",
-        "subtitle": "由腾讯云提供机器翻译服务",
+        "subtitle": "点击翻译才会将原文发送到 MyMemory。请勿输入敏感信息。",
         "inputPlaceholder": "输入要翻译的文本…",
         "outputPlaceholder": "翻译结果将显示在此处",
         "translateBtn": "翻译",
@@ -2267,7 +2308,6 @@
         "swap": "交换语言",
         "clear": "清空",
         "copy": "复制",
-        "loginRequired": "请先登录后再使用翻译服务",
         "error": "翻译失败，请稍后重试",
         "lang": {
           "auto": "自动检测",
@@ -2279,6 +2319,19 @@
           "de": "德语",
           "es": "西班牙语",
           "ru": "俄语"
+        },
+        "copied": "已复制",
+        "openWebsite": "打开网页翻译",
+        "errors": {
+          "length": "原文超过 3000 字节，请分段翻译。",
+          "quota": "在线翻译额度已用完，请稍后再试。",
+          "language": "未获得译文，请指定原文语言再试。",
+          "offline": "暂时连不上翻译服务，原文已保留。",
+          "copy": "无法复制，请选中译文手动复制。",
+          "browser": "无法打开默认浏览器。",
+          "invalid": "请检查原文和语言选择。",
+          "unavailable": "请重新打开翻译工具。",
+          "busy": "请等待上一次翻译完成。"
         }
       },
       "fileService": {
@@ -2319,7 +2372,7 @@
       },
       "networkService": {
         "title": "IP 信息查询",
-        "subtitle": "IP 信息查询工具",
+        "subtitle": "本地地址在本机识别，公网 IP 交由 UApi 查询。",
         "ipinfo": {
           "ipPlaceholder": "输入要查询的 IP 地址",
           "fillLocal": "本机 IP",
@@ -2334,7 +2387,10 @@
           "llc": "归属机构",
           "latitude": "纬度",
           "longitude": "经度",
-          "ipRange": "IP 段"
+          "ipRange": "IP 段",
+          "invalid": "请输入有效的 IPv4 或 IPv6 地址。",
+          "loopback": "这是本机回环地址，指向当前电脑。",
+          "local": "这是内网或保留地址，没有公网归属地。"
         },
         "librespeed": {
           "urlPlaceholder": "输入 LibreSpeed 地址，例如 http://127.0.0.1:19366",
@@ -2381,7 +2437,8 @@
         "taskMeta": "状态：{{status}} · 质量：{{quality}}",
         "status": {
           "completed": "已完成",
-          "failed": "失败"
+          "failed": "失败",
+          "skipped": "无需压缩"
         },
         "messages": {
           "pickFailed": "选择图片失败",
@@ -2389,8 +2446,12 @@
           "startFailed": "启动压缩失败，请稍后重试",
           "done": "压缩完成：成功 {{success}} / {{total}}",
           "openFolderFailed": "打开输出位置失败",
-          "removeFailed": "删除任务失败"
-        }
+          "removeFailed": "删除任务失败",
+          "skipped": "{{count}} 张无需压缩"
+        },
+        "limited": "支持 PNG、JPG。BMP、WebP 需安装 FFmpeg，可在「格式转换 → 视频转换」中获取。",
+        "kept": "原图更小或与压缩结果相同，已保留原图。",
+        "cleanupFailed": "无法清理无效的副本，原图已保留。"
       },
       "formatFactory": {
         "pages": {
@@ -2420,7 +2481,8 @@
             "aspectRatio": "宽高比",
             "targetFormat": "目标格式",
             "path": "完整路径"
-          }
+          },
+          "tooLarge": "请选择不超过 24 MiB 的图片。"
         },
         "video": {
           "title": "视频轨道提取",
@@ -2439,7 +2501,11 @@
             "format": "封装格式",
             "size": "文件大小",
             "path": "完整路径"
-          }
+          },
+          "unavailable": "提取视频轨道需要 FFmpeg。安装后请重新检测。",
+          "install": "下载 FFmpeg",
+          "recheck": "重新检测",
+          "noBrowser": "无法打开浏览器。请访问 ffmpeg.org/download.html"
         }
       }
     },

@@ -66,10 +66,14 @@ Enable Toolbox in **Settings → Manage pages**, then click **Tools → Customiz
 2. Drag to move or swap items of the same size. Click **−** or drag back to remove. The changes appear on the island immediately. You can undo the last change or restore the default layout.
 3. Apps use one cell. Bookmarks, calculator, two clocks, notes and timer have 2 × 2 widgets. The 2 × 4 and 4 × 2 note widgets share the same note.
 4. The first four distinct bookmarks show their notes or titles. Choose Bing, Google, Baidu or DuckDuckGo in the wide widget. Press Enter or click **Go** to open your default browser. The app remembers the engine. The clock shows the first two time zones in World Clock.
+5. **Software** offers a 2 × 2 widget for the first four local shortcuts and a horizontal 4 × 2 widget for the first eight. Click the widget title to add an app or a folder. New shortcuts appear first. Use the arrows under **Manage** to reorder them. Click any icon on the island to open it. Removing a shortcut leaves the app or folder intact. The picker supports local executables and shortcuts on Windows, application bundles on macOS and system desktop entries on Linux. Shortcut arguments are ignored.
+6. **Translate** needs no account. Clicking **Translate** or pressing Ctrl / ⌘ + Enter sends your text to [MyMemory](https://mymemory.translated.net/doc/usagelimits.php). Avoid sending sensitive content. If the service is offline or over quota, your text stays in the editor. The link to a web translator opens without your text. **Network** recognizes local and loopback addresses on this device. Public IP lookups send the entered address to UApi.
+7. **File tools** calculates checksums locally. **Compress** keeps originals and skips larger or equal copies. **Convert** works with images and extracts media tracks. Video extraction requires FFmpeg. If it is missing, open the official website from the tool, install it and check again.
 
 <p align="center">
-  <img src="docs/images/tools.png" alt="Search, four bookmarks, app icons and two time zones" width="48%">
-  <img src="docs/images/tool-widgets.png" alt="Bookmarks, note, calculator and timer widgets" width="48%">
+  <img src="docs/images/tools.png" alt="Search, four bookmarks, app icons and two time zones" width="32%">
+  <img src="docs/images/tool-widgets.png" alt="Bookmarks, note, calculator and timer widgets" width="32%">
+  <img src="docs/images/tool-shortcuts.png" alt="Local folders and apps in the square and wide Software widgets" width="32%">
 </p>
 
 Common sites have built-in icons. When the widget is visible, the app can request <code>/favicon.ico</code> from other public HTTPS sites. The request omits the saved path, query and cookies. If the icon is unavailable, the first letter of the hostname appears instead.

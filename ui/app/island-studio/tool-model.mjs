@@ -6,6 +6,7 @@ export const suites=['download','software','translate','fileService','encodingSe
 export const apps=['calculator','worldClock','urlFavorites','note','timer','toolbox',...suites]
 export const widgets={
   favorites2:['urlFavorites',2,2],search4:['urlFavorites',4,2],
+  software2:['software',2,2],software4:['software',4,2],
   calculator2:['calculator',2,2],clock2:['worldClock',2,2],
   note2:['note',2,2],noteTall:['note',2,4],noteWide:['note',4,2],timer2:['timer',2,2]
 }

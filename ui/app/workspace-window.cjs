@@ -150,6 +150,11 @@ function create({out,test,changed}){
     noteWindow(current);isReady=false;
     if(!mac)current.setMenu(null);
     current.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    const toolPages=[path.join(out,'renderer/html/Workspace.html'),path.join(__dirname,'../trial-renderer/html/Workspace.html')]
+      .map(file=>require('node:url').pathToFileURL(file).href);
+    require('./tool-services.cjs').attach(current.webContents,{win:current,hidden,
+      allowed:()=>current===win&&!disposed&&!lastState?.siteV2?.locked&&
+        toolPages.includes(current.webContents.getURL())});
     current.webContents.on('will-navigate',e=>e.preventDefault());
     current.webContents.on('will-attach-webview',e=>e.preventDefault());
     current.webContents.on('render-process-gone',()=>{if(!current.isDestroyed())current.destroy();});

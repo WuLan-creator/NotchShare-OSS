@@ -1,0 +1,56 @@
+/* Shared styling for the workspace and the compact island WebContentsView. */
+.quick-software {
+  --soft:color-mix(in srgb,currentColor 6%,transparent);
+  --edge:color-mix(in srgb,currentColor 10%,transparent);
+  --caption:color-mix(in srgb,currentColor 72%,transparent);
+  --tint:var(--accent,#5cb5ff);
+  --tinted:color-mix(in srgb,var(--tint) 15%,transparent);
+  width:100%;max-width:850px;align-self:center;min-width:0;container-type:inline-size;
+  display:flex;flex-direction:column;gap:10px;padding:1px;font-size:13px;
+}
+.quick-software * {box-sizing:border-box}
+.quick-software button,.quick-search {
+  display:flex;align-items:center;gap:8px;border:0;color:inherit;min-width:0;
+  background:none;padding:7px 10px;border-radius:10px;font:inherit;line-height:17px;
+}
+.quick-software button {cursor:pointer}
+.quick-software button:disabled {opacity:.6;cursor:default}
+.quick-software button:focus-visible {outline:2px solid var(--tint);outline-offset:-2px}
+.quick-head,.quick-tabs,.quick-error,.tool-problem {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.quick-tabs {margin-right:auto;background:var(--soft);border-radius:12px;padding:3px;gap:1px}
+.quick-tabs button {color:var(--caption);padding:5px 12px;border-radius:9px}
+.quick-tabs button[aria-pressed=true] {background:var(--edge);color:inherit;font-weight:600;box-shadow:0 1px 4px #0001}
+.quick-software button.quick-add {background:var(--tinted);color:var(--tint);font-weight:600}
+.quick-software button.quick-reset {color:var(--tint);align-self:flex-start}
+.quick-software .quick-help {font-size:12px;line-height:17px;padding:0 2px;color:var(--caption);margin:0}
+.quick-software .quick-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.quick-software .quick-links {grid-template-columns:repeat(2,minmax(0,1fr))}
+.quick-software .quick-grid button,.quick-software .quick-search {
+  background:var(--soft);border:.5px solid var(--edge);text-align:left;
+  min-height:56px;border-radius:14px;padding:10px;
+}
+.quick-software .quick-search {min-height:32px;padding:6px 10px;border-radius:10px}
+.quick-grid img.no-filter,.quick-directory.no-filter,.quick-letter {
+  width:32px;height:32px;flex:none;object-fit:contain;filter:none;opacity:1;
+}
+.quick-letter {display:grid;place-items:center;background:var(--tinted);color:var(--tint);border-radius:9px}
+.quick-grid button span,.quick-grid button small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.quick-grid button small {font-size:11px;line-height:16px;font-weight:400;color:var(--caption)}
+.quick-grid button b:last-child {margin-left:auto;color:var(--tint);font-size:15px}
+.quick-software .quick-grid.quick-edit {display:flex;flex-direction:column;gap:4px}
+.quick-edit-row {display:flex;align-items:center;gap:7px;border-radius:12px;padding:5px 8px;background:var(--soft)}
+.quick-edit-row>small {width:18px;text-align:center;color:var(--caption);font-variant-numeric:tabular-nums}
+.quick-edit-row>span {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.quick-edit-row>span small {margin-left:6px;color:var(--caption)}
+.quick-software .quick-edit-row button {border:0;border-radius:8px;padding:4px 10px;min-height:29px;font-size:15px}
+.quick-software .quick-edit-row button:disabled {opacity:.3}
+.quick-software .quick-edit-row .quick-remove {font-size:12px;color:light-dark(#aa2d32,#ff9898)}
+.quick-software button:not(:disabled):hover {background:var(--tinted);box-shadow:inset 0 0 0 1px var(--tint)}
+.quick-software button:not(:disabled):active {opacity:.78}
+.quick-error,.tool-problem {font-size:12px;color:#ff9696;line-height:17px}
+.quick-error button,.tool-problem button {color:inherit;border:0;background:none;padding:1px 2px;text-decoration:underline;cursor:pointer}
+[data-theme=light] :is(.quick-error,.tool-problem) {color:#b62932}
+@container (max-width:430px) {
+  .quick-software .quick-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quick-tabs button {padding-inline:8px}
+}

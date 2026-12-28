@@ -2194,15 +2194,56 @@
       },
       "software": {
         "title": "Common Software",
-        "subtitle": "Quick access and manage frequently used software.",
-        "empty": "No software added yet",
+        "subtitle": "Click to open. Widgets show the first 4 or 8 shortcuts.",
+        "empty": "Choose an app or folder above to add your first shortcut.",
         "loading": "Loading...",
-        "refresh": "Refresh Page",
+        "refresh": "Refresh",
         "feedback": "Report Issue",
         "download": "Download",
         "items": {
           "steam": "The world's largest gaming platform."
-        }
+        },
+        "local": "Local shortcuts",
+        "more": "Get apps",
+        "add": "Add app",
+        "open": "Open",
+        "manage": "Manage",
+        "remove": "Remove",
+        "done": "Done",
+        "search": "Find a shortcut",
+        "reset": "Restore default apps",
+        "noMatch": "No shortcuts found.",
+        "manageHint": "Use the arrows to reorder. Removing a shortcut keeps the original app or folder.",
+        "downloadHint": "Open the official site to choose a version for your system.",
+        "apps": {
+          "files": "Files",
+          "editor": "Text editor",
+          "calc": "Calculator",
+          "paint": "Paint",
+          "preview": "Preview",
+          "finder": "Finder",
+          "edge": "Edge",
+          "chrome": "Chrome",
+          "firefox": "Firefox",
+          "safari": "Safari",
+          "notepad": "Notepad"
+        },
+        "errors": {
+          "unavailable": "Reopen this tool and try again.",
+          "unsupported": "Choose a local application or program shortcut.",
+          "storage": "Check your storage. Shortcuts could not be read or saved.",
+          "duplicate": "This shortcut is already on the list.",
+          "full": "Remove a shortcut first. The limit is 32.",
+          "missing": "Moved or unavailable",
+          "launch": "Cannot open. Check the shortcut.",
+          "busy": "Finish the current action first.",
+          "offline": "Could not open. Try again.",
+          "unsupportedFolder": "Select an accessible local folder."
+        },
+        "folder": "Add folder",
+        "folderName": "Folder",
+        "up": "Move up",
+        "down": "Move down"
       },
       "download": {
         "title": "Multi-Thread Download",
@@ -2259,7 +2300,7 @@
       },
       "translate": {
         "title": "Text Translation",
-        "subtitle": "Machine translation powered by Tencent Cloud",
+        "subtitle": "Translate sends text to MyMemory. Avoid sensitive data.",
         "inputPlaceholder": "Enter text to translate...",
         "outputPlaceholder": "Translation result will appear here",
         "translateBtn": "Translate",
@@ -2267,7 +2308,6 @@
         "swap": "Swap Languages",
         "clear": "Clear",
         "copy": "Copy",
-        "loginRequired": "Please sign in before using translation",
         "error": "Translation failed. Please try again later",
         "lang": {
           "auto": "Auto Detect",
@@ -2279,6 +2319,19 @@
           "de": "German",
           "es": "Spanish",
           "ru": "Russian"
+        },
+        "copied": "Copied",
+        "openWebsite": "Open web translator",
+        "errors": {
+          "length": "Split the text into sections up to 3,000 bytes.",
+          "quota": "Translation limit reached. Try again later.",
+          "language": "Select the source language and retry.",
+          "offline": "Service unavailable. Your text is still here.",
+          "copy": "Select and copy the result manually.",
+          "browser": "Could not open your browser.",
+          "invalid": "Check the text and languages.",
+          "unavailable": "Reopen Translate.",
+          "busy": "Please wait for the previous translation."
         }
       },
       "fileService": {
@@ -2319,7 +2372,7 @@
       },
       "networkService": {
         "title": "IP Info Lookup",
-        "subtitle": "IP information lookup tool",
+        "subtitle": "Local addresses stay on this device. Public IPs are sent to UApi.",
         "ipinfo": {
           "ipPlaceholder": "Enter IP address",
           "fillLocal": "My IP",
@@ -2334,7 +2387,10 @@
           "llc": "Organization",
           "latitude": "Latitude",
           "longitude": "Longitude",
-          "ipRange": "IP Range"
+          "ipRange": "IP Range",
+          "invalid": "Enter a valid IPv4 or IPv6 address.",
+          "loopback": "This loopback address points to your computer.",
+          "local": "Private or reserved addresses have no public location."
         },
         "librespeed": {
           "urlPlaceholder": "Enter LibreSpeed URL, e.g. http://127.0.0.1:19366",
@@ -2381,7 +2437,8 @@
         "taskMeta": "Status: {{status}} · Quality: {{quality}}",
         "status": {
           "completed": "Completed",
-          "failed": "Failed"
+          "failed": "Failed",
+          "skipped": "Skipped"
         },
         "messages": {
           "pickFailed": "Failed to select images",
@@ -2389,8 +2446,12 @@
           "startFailed": "Failed to start compression. Please try again later",
           "done": "Compression finished: {{success}} / {{total}}",
           "openFolderFailed": "Failed to open output location",
-          "removeFailed": "Failed to remove task"
-        }
+          "removeFailed": "Failed to remove task",
+          "skipped": "{{count}} skipped"
+        },
+        "limited": "PNG and JPEG work locally. For BMP and WebP get FFmpeg in Format conversion → Video.",
+        "kept": "The original was as small or smaller. No copy was saved.",
+        "cleanupFailed": "Could not discard the extra copy. Your original is intact."
       },
       "formatFactory": {
         "pages": {
@@ -2420,7 +2481,8 @@
             "aspectRatio": "Aspect Ratio",
             "targetFormat": "Target Format",
             "path": "Full Path"
-          }
+          },
+          "tooLarge": "Choose an image up to 24 MiB."
         },
         "video": {
           "title": "Video Track Extraction",
@@ -2439,7 +2501,11 @@
             "format": "Container",
             "size": "File Size",
             "path": "Full Path"
-          }
+          },
+          "unavailable": "Track extraction requires FFmpeg. Install it and check again.",
+          "install": "Get FFmpeg",
+          "recheck": "Check again",
+          "noBrowser": "Visit ffmpeg.org/download.html in your browser."
         }
       }
     },

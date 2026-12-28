@@ -66,6 +66,12 @@ contextBridge.exposeInMainWorld('studio', {
     open:id=>request('open',id),
     recheck:id=>request('recheck',id),
     tool:(name,value)=>request('tool',name,value),
+    onToolAppsChanged(callback) {
+      if(typeof callback!=='function')return;
+      const listener=()=>callback();
+      ipcRenderer.on('notch:apps-changed',listener);
+      return ()=>ipcRenderer.removeListener('notch:apps-changed',listener);
+    },
     onToolEvent(callback) {
       if(typeof callback!=='function')return;
       const listener=(_event,payload)=>callback(payload);

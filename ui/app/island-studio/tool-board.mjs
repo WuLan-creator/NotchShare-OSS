@@ -1,5 +1,5 @@
 import {engines,initialGrid,tile,validGrid,timerText,cells,suites} from './tool-model.mjs'
-import {builtinMark,labels,tileHTML,clocksHTML,linksHTML,engineIcon} from './tool-view.mjs'
+import {builtinMark,labels,tileHTML,clocksHTML,linksHTML,shortcutsHTML,engineIcon} from './tool-view.mjs'
 
 // The grid is mounted only on the open Tools page. Telemetry must not replace
 // focused inputs, interrupt an IME or create background countdown intervals.
@@ -131,7 +131,35 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
     control.innerHTML=engineIcon(engine,t)
     for(const item of all('[data-engine]'))item.setAttribute('aria-pressed',String(item.dataset.engine===engine))
   }
+  let shortcutVersion=0,launching=false
+  async function refreshShortcuts(){
+    const version=++shortcutVersion
+    if(signal.aborted||!find('.tg-shortcuts'))return
+    try{
+      const result=await call('shortcuts')
+      if(signal.aborted||version!==shortcutVersion)return
+      if(!result?.items)throw Error('unavailable')
+      for(const node of all('.tg-shortcuts')){
+        node.innerHTML=shortcutsHTML(result.items,t,Number(node.dataset.count))
+      }
+    }catch{if(!signal.aborted&&version===shortcutVersion)tell(t.failure)}
+  }
+  const unsubscribe=api.onToolAppsChanged?.(refreshShortcuts)
+  signal.addEventListener('abort',()=>unsubscribe?.(),{once:true})
   async function click(button){
+    if(button.dataset.shortcut){
+      if(launching)return
+      if(button.dataset.missing==='true')return launch('software')
+      launching=true
+      try{
+        const result=await call('shortcuts',button.dataset.shortcut)
+        if(!result?.opened){
+          tell(result?.error==='missing'?t.shortcutMissing:t.failure)
+          void refreshShortcuts()
+        }
+      }finally{launching=false}
+      return
+    }
     const {toolOpen,bookmark,symbol,engine:name}=button.dataset
     if(toolOpen)return launch(toolOpen==='settings'?undefined:toolOpen)
     if(symbol)return calc(symbol)
@@ -258,6 +286,7 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
         for(const node of all('.tg-links'))node.innerHTML=linksHTML(data.links,t)
       }
     }
+    if(changed)void refreshShortcuts()
     if(changed||JSON.stringify(before.links)!==JSON.stringify(data.links))void loadMarks()
     if(!writing&&draft===undefined){
       lastNote=data.note??''

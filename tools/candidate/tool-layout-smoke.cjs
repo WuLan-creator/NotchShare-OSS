@@ -62,8 +62,12 @@ function dragDriver({main,evaluate,check,delay,until,capture}){
     await capture('tool-blocked');
     await input('mouseUp',p.end);
     check(!await size('.tg-ghost,[data-item=noteWide]'),'no_invalid_drop');
-    for(const [name,last] of [['noteTall',14],['calculator2',15],['clock2',15]]){
-      const n=name==='noteTall'?1:10;
+    for(const [name,last] of [['noteTall',14],['calculator2',15],['clock2',15],['software2',15],['software4',7]]){
+      if(name==='software4'){
+        await evaluate("document.querySelector('[data-remove=search4]').click();true");
+        await until(()=>size(selector('search4')),'clear_top',2400);
+      }
+      const n=name==='noteTall'?1:name==='software4'?0:10;
       const t=await begin(selector(name),n,last);
       await input('mouseMove',t.end);
       const ghost=await size('[data-preview='+name+']');
@@ -80,7 +84,11 @@ function dragDriver({main,evaluate,check,delay,until,capture}){
       await until(()=>size(placed),'place_'+name,2400);
       const r=await size(placed);
       check(same(ghost,r)&&Math.abs(r.left-ghost.left)<1&&Math.abs(r.top-ghost.top)<1,'committed_geometry_'+name);
-      const back=await begin(placed+' .tg-grab',10,15);
+      if(name.startsWith('software')){
+        const count=await evaluate('document.querySelectorAll("'+placed+' .tg-shortcuts .tg-book").length');
+        check(count===(name==='software4'?8:4),'shortcut_slots_'+name);
+      }
+      const back=await begin(placed+' .tg-grab',n,last);
       await input('mouseMove',back.drawer);
       check((await size('.tg-ghost'))?.state==='remove','move_back');
       await input('mouseUp',back.drawer);

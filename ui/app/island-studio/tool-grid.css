@@ -100,10 +100,17 @@
 .tg-board .tg-providers button{width:100%;justify-content:start;gap:12px;padding:6px 8px;border-radius:14px;font-size:14px}
 .tg-board .tg-providers [aria-pressed=true]:after{content:"✓";margin-left:auto;color:var(--tg-active)}
 .tg-board .tg-providers .tg-mark{width:29px;height:29px}
-.tg-links{
+.tg-links,.tg-shortcuts{
   flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;
   padding:5px 0 0;grid-auto-rows:minmax(0,1fr)
 }
+.tg-shortcuts[data-count="8"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tg-shortcuts .tg-local .tg-mark{background:none;box-shadow:none;border-radius:0;overflow:visible}
+.tg-shortcuts .tg-local .no-filter{width:32px;height:32px;filter:none!important}
+.tg-shortcuts .tg-local[data-missing=true]{opacity:.55}
+.tg-shortcuts .tg-local[data-missing=true] span:last-child{text-decoration:line-through}
+.tg-shortcuts .tg-book-add .tg-mark{border:1px dashed var(--tg-line)}
+.tg-board .tg-shortcuts .tg-book{gap:2px}
 .tg-tile[data-item=search4] .tg-links{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .tg-board .tg-book{
   flex-direction:column;gap:4px;padding:0 3px;border-radius:13px;font-size:12px;font-weight:500;
