@@ -3,8 +3,9 @@
 export const GRID=4
 export const engines=['bing','google','baidu','duckduckgo']
 export const suites=['download','software','translate','fileService','encodingService','networkService','fileCompression','formatFactory']
-export const apps=['calculator','worldClock','urlFavorites','note','timer','toolbox',...suites]
+export const apps=['mail','calculator','worldClock','urlFavorites','note','timer','toolbox',...suites]
 export const widgets={
+  mail2:['mail',2,2],mail4:['mail',4,2],
   favorites2:['urlFavorites',2,2],search4:['urlFavorites',4,2],
   software2:['software',2,2],software4:['software',4,2],
   calculator2:['calculator',2,2],clock2:['worldClock',2,2],

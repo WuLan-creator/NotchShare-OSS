@@ -130,7 +130,7 @@ Enable **Server monitoring** in **Settings → Manage pages** to view hosts from
 - **Website monitoring** checks public URLs, receives alerts from scripts and handles approvals, short replies and manually entered verification codes from connected websites.
 - **Server monitoring** reads Linux metrics over SSH. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
 - **AI chat** opens directly in the input field. Choose the free trial, an existing account, the local helper or your own model.
-- **Toolbox** has a 4 × 4 layout with a calculator, world clock, bookmarks, notes, timer and other utilities.
+- **Toolbox** has a 4 × 4 layout with Mail, a calculator, world clock, bookmarks, notes, timer and other utilities. Open an email from a new mail alert or the 2 × 2 and 4 × 2 widgets. Read and compose plain text inside the island. Connect via IMAP with optional SMTP, or use browser sign-in for Gmail and Outlook with a registered desktop client. [Mail setup](docs/mail.md#mail-setup)
 - **Preferences** include startup, appearance, notifications, security and updates. Interface languages include Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Connect a website you maintain
@@ -139,19 +139,17 @@ Open **Settings → Website management**. All three options work without opening
 
 | Goal | Choose | Steps |
 | --- | --- | --- |
-| Learn when a site stops responding | URL monitoring | Enter a public URL and select **Start monitoring**. This computer checks once a minute, alerts after three consecutive failures and reports recovery once. |
-| Receive an error from a job | Incoming webhooks | Create one link per website or job. Wait for **Connected**, select **Send test message** and check for a delivery confirmation. |
+| Learn when a site stops responding | URL monitoring | Enter the homepage domain and select **Start monitoring**. Recognized sign-in redirects show online status and response time. This computer checks once a minute and alerts after three consecutive failures. |
+| Receive job errors or set up approvals | Enable website interactions in one click | Click **One-click link** and paste the private link and prompt into the trusted AI that maintains your website. Watch for the website's test message. |
 | Approve a request or enter a verification code | Developer options | Import a single-use `.notchshare` file or enter the site's address and pairing code. Check the domain and permissions before enabling interactive tasks. |
 
-**Incoming webhooks are one-way.** Select **Copy setup instructions** and share the text with your developer or AI assistant. Use **Copy link** separately to set the private environment variable `NOTCHSHARE_WEBHOOK_URL` on your server. Once it is set, you can test delivery with this HTTPS POST from a POSIX shell.
+The copied prompt contains a private send-only URL. Keep it in the backend secret `NOTCHSHARE_WEBHOOK_URL`. The [integration instructions](docs/website-ai.md) ask your AI to run a real notification test. The approval preview is interactive and changes no permissions. Approving real requests requires the site's authenticated v2 integration and a separate grant. A typical JSON notification looks like this.
 
-```sh
-curl --fail --silent --show-error -H 'Content-Type: application/json' \
-  --data '{"title":"Import failed","message":"The source timed out"}' \
-  "$NOTCHSHARE_WEBHOOK_URL"
+```json
+{"title":"Import failed","message":"The source timed out"}
 ```
 
-HTTP 200 confirms that the client received the message. The island groups bursts of errors on the same link within a minute. The relay keeps no message history and cannot replay alerts missed while offline. If alerts are paused, check the delivery confirmation in Settings. To revoke a leaked URL, select **More → Reset link** and replace the variable on your server.
+HTTP 200 with `{"delivered":true}` confirms client receipt. The island groups bursts of errors on the same link within a minute. The relay keeps no message history and cannot replay alerts missed while offline. If alerts are paused, check the delivery confirmation in Settings. To revoke a leaked URL, select **Manage links → Reset link** and update the variable on your server.
 
 **Interactive sites** serve `POST enroll`, `GET snapshot` and `POST action` under `/notchshare/v2/` over public HTTPS on port 443. The desktop contacts the website directly. Only the example implementation uses loopback port 8765 behind the HTTPS reverse proxy. The reference connector issues a single-use file valid for ten minutes. Read-only is the default. The website must check permissions again when accepting replies.
 

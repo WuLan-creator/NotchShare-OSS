@@ -470,9 +470,10 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       return row(source.name,active?issue?'issue':'online':'waiting',detail)
     })
     const sites=(data.publicStatus||[]).map(site=>row(site.name,site.state,
-      site.state==='healthy'?t.siteHealthy:site.state==='issue'?t.siteIssue:t.siteChecking))
-    const hooks=(data.hooks||[]).map(link=>row(link.name,link.online?'online':'waiting',
-      link.online?t.siteOnline:t.siteWaiting))
+      (site.state==='healthy'?t.siteUp:site.state==='restricted'?t.siteRestricted:
+        site.state==='issue'?t.siteIssue:t.siteChecking)+(site.responseMs!=null?' · '+site.responseMs+' ms':'')))
+    const hooks=(data.hooks||[]).map(link=>row(link.name,link.online&&link.received?'online':'waiting',
+      !link.online?t.hookOffline:link.verified?t.hookTested:link.received?t.hookReceived:t.hookWaiting))
     const statuses=[...connectors,...sites,...hooks]
     return statuses.length?'<ul class="site-status">'+statuses.join('')+'</ul>':''
   }
@@ -501,7 +502,8 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const summary=el.querySelector('.feed-summary')
     const pref=data.workspace||{}
     const groups=[pref.todoNotices!==false&&t.tasks,pref.siteNotices!==false&&t.site,
-      ['cpu','ram','disk'].some(key=>pref[key+'Notices']!==false)&&t.ssh,pref.latencyNotices!==false&&t.latencyShort]
+      ['cpu','ram','disk'].some(key=>pref[key+'Notices']!==false)&&t.ssh,pref.latencyNotices!==false&&t.latencyShort,
+      pref.mailNotices!==false&&t.mailShort]
     const caption=groups.filter(Boolean).join(' · ')||t.noticeOff
     const paused=pref.muteUntil>Date.now()
     const time=paused?new Intl.DateTimeFormat(t.language,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(pref.muteUntil):''

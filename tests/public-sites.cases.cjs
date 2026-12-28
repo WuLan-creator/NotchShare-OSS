@@ -70,7 +70,7 @@ test('anonymous GET classifies headers, stops external redirects, times out and 
     } else res.writeHead(routes[req.url] || 404).end('PRIVATE');
   });
   for (const [route, status] of Object.entries({'/ok':'healthy', '/denied':'auth','/needs-auth':'auth',
-    '/bad':'abnormal','/moved':'cross_host','/gate':'auth','/drop':'offline','/hang':'timeout'})) {
+    '/bad':'abnormal','/moved':'cross_host','/gate':'healthy','/drop':'offline','/hang':'timeout'})) {
     const r = await f.read(route, 'http', {timeout:route === '/hang' ? 45 : 1500});
     assert.equal(r.status, status, route);
     if (r.code) assert(Number.isInteger(r.responseMs) && r.responseMs >= 0);
@@ -82,6 +82,56 @@ test('anonymous GET classifies headers, stops external redirects, times out and 
     assert.equal(req.method, 'GET');
     assert.deepEqual(Object.keys(req.headers).sort(), ['accept','connection','host']);
   }
+});
+test('HTTP login and SSO redirects retain only the measured response, without requesting the destination', async t => {
+  const routes = new Map([
+    ['/app', [301, '/Account/Login.aspx?ReturnUrl=%2Fapp&state=PRIVATE']],
+    ['/', [302, '/login?next=%2F#PRIVATE']],
+    ['/sign', [303, 'users/sign_in/']],
+    ['/portal', [307, 'https://id.example/sign-in?state=PRIVATE']],
+    ['/sso', [308, 'https://other.example/realms/abc/protocol/openid-connect/auth?state=PRIVATE']],
+    ['/office', [302, 'https://login.example/common/oauth2/v2.0/authorize?client_id=PRIVATE']],
+    ['/auth', [302, 'https://other.example/cas/login?service=PRIVATE']],
+  ]);
+  const f = await fixture(t, (req, res) => {
+    const [code, location] = routes.get(req.url) || [500, '/'];
+    res.writeHead(code, {Location:location, 'Set-Cookie':'PRIVATE=1'}).end();
+  });
+  let lookups = 0;
+  const lookup = (...args) => {
+    assert.equal(args[0], 'monitor.example');
+    lookups++;
+    f.lookup(...args);
+  };
+  for (const [route, [code]] of routes) {
+    const result = await f.read(route, 'http', {lookup});
+    assert.deepEqual(result, {code, responseMs:result.responseMs, status:'healthy', loginRedirect:true}, route);
+    assert(Number.isSafeInteger(result.responseMs) && result.responseMs >= 0);
+  }
+  const json = await f.read('/', 'json', {lookup});
+  assert.deepEqual(json, {code:302, responseMs:json.responseMs, status:'auth'});
+  assert.equal(lookups, routes.size + 1);
+  assert.deepEqual(f.requests.map(r => r.path), [...routes.keys(), '/']);
+});
+test('login-looking redirects cannot bypass host, protocol, credentials or loop safeguards', async t => {
+  const start = new URL('https://public.example/');
+  for (const target of ['http://public.example/login', 'http://id.example/login', 'https://public.example:8443/login',
+    'https://id.example:8443/login', 'https://elsewhere.example/login', 'https://other.example/?next=/login',
+    'https://127.0.0.1/sso', 'https://[::1]/sso', 'https://sso.local/login', 'https://id.internal/login',
+    'https://169.254.169.254/oauth/authorize', 'https://user:secret@public.example/login', '//user@id.example/login',
+    'https://@public.example/login', 'https:///login', 'https:/login', '///id.example/login',
+    'file:///login', 'javascript:/login', '/login?bad= space', '/?return=/login', '/#login', '/bad%2Flogin', '/%00/login',
+    'https://id.example/login/assets.js', 'https://id.example/login/error', 'https://id.example/login.png']) {
+    assert(['redirect','cross_host'].includes(redirectTarget(start, target).status), target);
+  }
+  for (const loop of ['/login?return=/', '/login/', '/%6Cogin']) {
+    assert.equal(redirectTarget(new URL('https://public.example/login'), loop).status, 'redirect');
+  }
+  const routes = {'/login':'/app', '/app':'/login?next=%2Fapp', '/a':'/b', '/b':'/c', '/c':'/app'};
+  const f = await fixture(t, (req, res) => res.writeHead(302, {Location:routes[req.url]}).end());
+  assert.equal((await f.read('/login')).status, 'redirect');
+  assert.equal((await f.read('/a')).status, 'redirect');
+  assert.deepEqual(f.requests.map(r => r.path), ['/login','/app','/a','/b','/c','/app']);
 });
 test('same-host redirects revalidate every hop, preserve no response credentials and stop at three hops', async t => {
   const next = {'/one':'/two','/two':'/three','/three':'/four','/loop':'/loop','/secret':'/?id=private','/extra':'/one'};
@@ -164,6 +214,110 @@ test('settings survive restart, coalesce in-flight checks, and persist only conf
     assert.throws(() => restored.check(id), /missing/);
     assert.deepEqual(JSON.parse(fs.readFileSync(restored.file)).sites, []);
   } finally { restored.close(); }
+});
+test('access restrictions never open or resolve HTTP incidents and a login redirect is a measured recovery', async t => {
+  let code = 401;
+  const f = await fixture(t, (_req, res) => res.writeHead(code,
+    code === 302 ? {Location:'https://id.example/login?state=PRIVATE'} : {}).end());
+  const {service, alerts, create} = monitor(t, {probe:(site, signal) => probeSite(site, signal, {lookup:f.lookup})});
+  service.add(f.origin + '/', 'http');
+  const view = () => service.view().sites[0];
+  const {id} = view();
+  const check = () => service.check(id);
+  for (code of [401,403,407]) {
+    await check(); await check(); await check();
+    const current = view();
+    assert.equal(current.status, 'auth');
+    assert.equal(current.code, code);
+    assert(Number.isSafeInteger(current.responseMs));
+    assert.equal(current.responseMs, current.lastValid.responseMs);
+    assert.equal(current.failures, 0);
+    assert.equal(current.alerted, false);
+  }
+  assert.deepEqual(alerts, []);
+  code = 503;
+  await check(); await check();
+  code = 403; await check();
+  code = 503; await check();
+  assert.equal(view().failures, 1);
+  await check(); await check();
+  const episode = view().event;
+  for (code of [401,403,407]) {
+    await check();
+    assert.equal(view().alerted, true);
+    assert.deepEqual(view().event, episode);
+  }
+  assert.deepEqual(alerts, ['failure']);
+  code = 302; await check(); await check();
+  assert.deepEqual(alerts, ['failure','recovered']);
+  const row = view();
+  assert.equal(row.event.id, episode.id);
+  assert.equal(row.status, 'healthy');
+  assert.equal(row.code, 302);
+  assert.equal(row.loginRedirect, true);
+  assert.equal(row.lastValid.loginRedirect, true);
+  assert.equal(row.lastValid.responseMs, row.responseMs);
+  service.close();
+  for (const file of [service.samplesFile, service.file]) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /PRIVATE|id\.example|login\?/);
+  }
+  const restored = create();
+  try {
+    assert.deepEqual(restored.view().sites[0].lastValid, row.lastValid);
+    code = 200; await restored.check(id);
+    const healthy = restored.view().sites[0];
+    assert.equal(healthy.loginRedirect, undefined);
+    assert.equal(healthy.lastValid.loginRedirect, undefined);
+    assert.deepEqual(alerts, ['failure','recovered']);
+  } finally { restored.close(); }
+});
+test('upgrading a legacy login redirect alert keeps the cached measurement without a false recovery', async t => {
+  const {service, alerts, create} = monitor(t, {now:() => 1000,
+    probe:async () => ({code:302, status:'healthy', loginRedirect:true, responseMs:20})});
+  service.add('https://public.example/', 'http');
+  const {id} = service.view().sites[0];
+  await service.check(id);
+  service.close();
+  const stored = JSON.parse(fs.readFileSync(service.file));
+  const sample = JSON.parse(fs.readFileSync(service.samplesFile));
+  stored.sites[0].alerted = true;
+  stored.sites[0].event = {id, kind:'failure', at:900, openedAt:900};
+  sample.rows[0].status = 'auth';
+  delete sample.rows[0].loginRedirect;
+  fs.writeFileSync(service.file, JSON.stringify(stored));
+  fs.writeFileSync(service.samplesFile, JSON.stringify(sample));
+  const restored = create();
+  try {
+    assert.equal(restored.view().sites[0].lastValid.status, 'auth');
+    await restored.check(id);
+    assert.equal(restored.view().sites[0].loginRedirect, true);
+    assert.equal(restored.view().sites[0].alerted, false);
+    assert.equal(JSON.parse(fs.readFileSync(service.file)).sites[0].alerted, false);
+    assert.deepEqual(alerts, []);
+  } finally { restored.close(); }
+});
+test('a login redirect does not replace a JSON observation or recover a failed publisher', async t => {
+  const now = Date.parse('2026-01-01T00:00:30Z');
+  let restricted = false;
+  const f = await fixture(t, (_req, res) => {
+    if (restricted) return res.writeHead(302, {Location:'/login?state=PRIVATE'}).end();
+    res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({
+      version:1, status:'ok', observed_at:new Date(now).toISOString(), ttl_seconds:60,
+    }));
+  });
+  const {service, alerts} = monitor(t, {now:() => now,
+    probe:(site, signal) => probeSite(site, signal, {lookup:f.lookup, now:() => now})});
+  service.add(f.origin + '/health', 'json');
+  const {id} = service.view().sites[0];
+  await service.check(id);
+  const sample = service.view().sites[0].lastValid;
+  restricted = true;
+  for (let i = 0; i < 4; i++) await service.check(id);
+  const row = service.view().sites[0];
+  assert.equal(row.status, 'auth');
+  assert.equal(row.loginRedirect, undefined);
+  assert.deepEqual(row.lastValid, sample);
+  assert.deepEqual(alerts, ['failure']);
 });
 test('scheduled probes, expiry between checks and removal during a request', {timeout:4000}, async t => {
   let now = Date.parse('2026-01-01T00:00:00Z');

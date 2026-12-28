@@ -1,5 +1,5 @@
 import {engines,initialGrid,tile,validGrid,timerText,cells,suites} from './tool-model.mjs'
-import {builtinMark,labels,tileHTML,clocksHTML,linksHTML,shortcutsHTML,engineIcon} from './tool-view.mjs'
+import {builtinMark,labels,tileHTML,clocksHTML,linksHTML,shortcutsHTML,engineIcon,mailRows} from './tool-view.mjs'
 
 // The grid is mounted only on the open Tools page. Telemetry must not replace
 // focused inputs, interrupt an IME or create background countdown intervals.
@@ -9,7 +9,7 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
   const find=selector=>el.querySelector(selector)
   const all=selector=>Array.from(el.querySelectorAll(selector))
   const t=labels(initial.language)
-  let data={},engine='',layout='',clockTimer,timerTimer,noteTimer,statusTimer
+  let data={},engine='',layout='',mailVersion='',clockTimer,timerTimer,noteTimer,statusTimer
   let lastQuery='',lastNote='',draft,writing=false,conflict=false,pendingTimer=false,duration=25,changedDuration=false
   function tell(message){
     const status=find('.tg-feedback')
@@ -147,6 +147,11 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
   const unsubscribe=api.onToolAppsChanged?.(refreshShortcuts)
   signal.addEventListener('abort',()=>unsubscribe?.(),{once:true})
   async function click(button){
+    if(button.dataset.mailIndex!==undefined){
+      const row=mailRows(data.mail)[Number(button.dataset.mailIndex)]
+      if(row)return openTool('mail',{accountId:row.accountId,id:row.id})
+      return launch('mail')
+    }
     if(button.dataset.shortcut){
       if(launching)return
       if(button.dataset.missing==='true')return launch('software')
@@ -236,7 +241,9 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
     const grid=full??(validGrid(workspace.toolGrid)?workspace.toolGrid:initialGrid())
     const next=JSON.stringify(grid),before=data
     const provider=engines.includes(workspace.searchEngine)?workspace.searchEngine:'bing'
-    data=workspace.toolData||{}
+    data={...workspace.toolData,mail:workspace.locked?undefined:workspace.mail}
+    const mailKey=JSON.stringify([data.mail?.secure,data.mail?.accounts?.length,
+      mailRows(data.mail).map(({accountId,id,from,subject,snippet,date,unread})=>[accountId,id,from,subject,snippet,date,unread])])
     const changed=layout!==next
     if(changed){
       const query=find('.tg-query')?.value||''
@@ -264,7 +271,12 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
       if(!grid.length){
         board.innerHTML='<button type="button" class="tg-empty" data-tool-open="settings">＋ '+t.empty+'</button>'
       }else if(!detail&&!busy.has(10)&&!busy.has(11)&&!busy.has(14)&&!busy.has(15)){
-        board.insertAdjacentHTML('beforeend','<button type="button" class="tg-empty tg-quarter" data-tool-open="settings"><span>＋</span>'+t.empty+'</button>')
+        const customize='<button type="button" class="tg-empty tg-quarter" data-tool-open="settings"><span>＋</span>'+t.empty+'</button>'
+        // A suggested launcher takes no saved cells. The first 2 x 2 widget
+        // can still be added in one click, and custom layouts stay untouched.
+        board.insertAdjacentHTML('beforeend',next===JSON.stringify(initialGrid())?
+          '<div class="tg-suggestions"><section class="tg-tile tg-app" data-app="mail">'+
+            tileHTML('mail',workspace.language,data)+ '</section>'+customize+'</div>':customize)
       }
       if(find('.tg-expression'))find('.tg-expression').value=formula.value
       if(find('.tg-query')){
@@ -285,7 +297,13 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
       if(JSON.stringify(before.links)!==JSON.stringify(data.links)){
         for(const node of all('.tg-links'))node.innerHTML=linksHTML(data.links,t)
       }
+      if(mailVersion!==mailKey){
+        for(const node of all('.tg-tile[data-app="mail"]')){
+          node.innerHTML=tileHTML(node.dataset.item||'mail',workspace.language,data,provider)
+        }
+      }
     }
+    mailVersion=mailKey
     if(changed)void refreshShortcuts()
     if(changed||JSON.stringify(before.links)!==JSON.stringify(data.links))void loadMarks()
     if(!writing&&draft===undefined){
@@ -308,7 +326,12 @@ export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mat
     stop(locked=false){
       abort.abort()
       for(const id of [clockTimer,timerTimer,noteTimer,statusTimer])clearTimeout(id)
-      if(locked)draft=undefined
+      if(locked){
+        draft=undefined
+        data.mail=undefined
+        mailVersion=''
+        for(const node of all('.tg-tile[data-app="mail"]'))node.textContent=''
+      }
       else if(!conflict)void saveNote()
     }
   }

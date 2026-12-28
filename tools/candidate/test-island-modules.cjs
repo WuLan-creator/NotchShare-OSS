@@ -59,6 +59,17 @@ function attach(win) {
     assert.equal(event.sender,win.webContents)
     calls.push([action,a,b])
     if(action==='snapshot')return {result:state}
+    if(action==='mail'){
+      const mail=state.workspace.mail
+      const item=mail?.items.find(i=>i.accountId===b.accountId&&i.id===b.id)
+      if(!item||state.workspace.locked)return {result:{ok:false,error:'mail_locked'}}
+      if(a==='open')win.webContents.send('studio:peek',{page:'mail',accountId:b.accountId,id:b.id})
+      if(a==='read'||a==='dismiss'){
+        mail.alerts=mail.alerts.filter(i=>i!==item)
+        win.webContents.send('studio:snapshot',state)
+      }
+      return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,body:'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
+    }
     if(action==='notices-pause'){
       const deadline=require('../../ui/app/workspace-settings.cjs').muteDeadline(a)
       state.workspace.muteUntil=deadline
@@ -522,6 +533,7 @@ async function test() {
   await waitFor('.strip')
   await click('.strip')
   console.log('ok synced widgets, notes, clocks, timer, calculator, bookmark and search IPC')
+  await require('./mail-smoke.cjs')({wc,state,event,wait,waitFor,get,run,click,tab,fresh,has,delay})
   await tab('ai')
   await waitFor('.ask-text:enabled')
   await waitFor('[data-module=send]:enabled')

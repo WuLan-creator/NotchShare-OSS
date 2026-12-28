@@ -17,7 +17,8 @@ const gridWidth=554,gridHeight=380;
 // fractional desktop scale factors. Only the editor controls receive focus.
 function ToolArt({id,data,now,icons,shortcuts,preview=false}:{id:string;data:Data;now:number;icons:Record<string,string>;shortcuts:Shortcut[];preview?:boolean}){
   const {pref,state}=data;
-  const html=tileHTML(id,pref.language,{...pref.toolSources,...state.widgets,icons,shortcuts},pref.searchEngine,now);
+  // The layout editor and its drag ghost never receive inbox contents.
+  const html=tileHTML(id,pref.language,{...pref.toolSources,...state.widgets,icons,shortcuts,mail:undefined},pref.searchEngine,now);
   return <div className="tg-art" data-draft="false" aria-hidden="true" inert dangerouslySetInnerHTML={{__html:preview?html.replaceAll("tg-providers","tg-preview-providers"):html}}/>;
 }
 
@@ -97,6 +98,13 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
     finally{writing.current=false;}
   }
   const remove=(id:string)=>void save(items.filter(item=>item.id!==id));
+  async function launch(app:string){
+    if(app!=='mail'){open(app);return;}
+    try{
+      const reply=await window.notchCandidate.action('mail_launch',{});
+      if(!reply?.ok||!reply.result)setStatus(t.failure);
+    }catch{setStatus(t.failure);}
+  }
   // Pointer capture keeps the actual widget under the pointer. The browser's
   // native drag image is a snapshot of the small launcher, at the wrong size.
   function stop(){
@@ -191,7 +199,7 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
     const label=title+(w>1?' '+size:'');
     return <div key={id} data-available={id} className={'tg-entry '+(w>1?'tg-offer':'')}
       data-lifted={target?.id===id} onPointerDown={e=>start(e,id)}>
-      <button type="button" className="tg-launch" title={t.open+' · '+title} onClick={()=>open(app)}>
+      <button type="button" className="tg-launch" title={t.open+' · '+title} onClick={()=>void launch(app)}>
         <span dangerouslySetInnerHTML={{__html:badge(app)}}/>
         <span>{title}{w>1&&<small>{size}</small>}</span>
       </button>
@@ -226,7 +234,7 @@ export default function ToolLayout({data,open}:{data:Data;open:(key:string)=>voi
               data-lifted={target?.id===id} onPointerDown={e=>start(e,id,true)}>
               <ToolArt id={id} data={data} now={now} icons={icons} shortcuts={shortcuts}/>
               <button type="button" className="tg-grab" title={label+' · '+t.move} aria-label={t.open+' · '+label}
-                onKeyDown={e=>key(e,item)} onClick={()=>open(app)}/>
+                onKeyDown={e=>key(e,item)} onClick={()=>void launch(app)}/>
               <button type="button" className="tg-minus" title={t.remove+' · '+label} aria-label={t.remove+' · '+label}
                 data-remove={id} onClick={()=>remove(id)}><Icon id="minus"/></button>
             </div>;

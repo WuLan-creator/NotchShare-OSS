@@ -69,12 +69,13 @@ def ident(text):
 
 
 class Connector:
-    def __init__(self, database, name, *, authorize=None, handle=None, clock=time.time):
+    def __init__(self, database, name, *, authorize=None, handle=None, clock=time.time, can_connect=None):
         self.db = Path(database)
         self.name = clean(name)
         self.clock = clock
         self.authorize = authorize
         self.handle = handle
+        self.can_connect = can_connect
         self.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not self.db.exists():
             try:
@@ -106,6 +107,11 @@ class Connector:
         finally:
             con.close()
 
+    def check_actor(self, actor):
+        """Optionally re-check site membership, including for read-only devices."""
+        if self.can_connect is not None:
+            check(self.can_connect(actor) is True, 403)
+
     def invite(self, origin, actor='owner', tasks=False):
         """Return a single-use file body to an authenticated administrator."""
         url = urlsplit(origin)
@@ -113,9 +119,10 @@ class Connector:
             raise ValueError('public HTTPS origin required')
         if tasks and (not self.authorize or not self.handle):
             raise ValueError('configure business authorization and handling before enabling tasks')
+        self.check_actor(ident(actor))
         code = secrets.token_urlsafe(24)
         with self.connect() as con:
-            con.execute('INSERT INTO codes VALUES(?,?,?,?)',(digest(code),ident(actor),int(tasks),int(self.clock())+600))
+            con.execute('INSERT INTO codes VALUES(?,?,?,?)',(digest(code),actor,int(tasks),int(self.clock())+600))
         return {'schema':'notchshare.connect.v2','endpoint':'https://'+url.hostname+BASE,'code':code}
 
     def revoke(self, device):
@@ -188,6 +195,7 @@ class Connector:
             now=int(self.clock())
             row=con.execute('SELECT * FROM codes WHERE digest=? AND expires>?',(code,now)).fetchone()
             check(row is not None,401)
+            self.check_actor(row['actor'])
             use_tasks=bool(row['tasks'] and payload['scopes']==SCOPES and self.authorize and self.handle)
             device,token=uuid.uuid4().hex,secrets.token_urlsafe(32)
             con.execute('DELETE FROM codes WHERE digest=?',(code,))
@@ -199,6 +207,7 @@ class Connector:
         row=con.execute('SELECT * FROM devices WHERE token=? AND expires>?',
                         (digest(auth[7:]),int(self.clock()))).fetchone()
         check(row is not None,401)
+        self.check_actor(row['actor'])
         return row
 
     def snapshot(self, auth):

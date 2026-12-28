@@ -17,6 +17,8 @@ function collect(root){
  }
  function scan(directory){for(const item of fs.readdirSync(directory,{withFileTypes:true})){const file=path.join(directory,item.name);if(item.isDirectory())scan(file);else if(item.name.endsWith('.js')){for(const m of fs.readFileSync(file,'utf8').matchAll(/(?:require|import)\(["']([^"']+)["']\)/g))add(m[1]);}}}
  scan(path.join(app,'out/main'));scan(path.join(app,'out/preload'));
+ // Loaded on demand by ui/app, outside the compiled eIsland bundles.
+ for(const name of ['imapflow','mailparser','nodemailer','html-to-text','libmime'])add(name);
  const own=JSON.parse(fs.readFileSync(path.join(app,'package.json'),'utf8'));
  for(const name of Object.keys(own.dependencies||{}))if(name.startsWith('@eisland/'))add(name);
  for(let i=0;i<queue.length;i++){

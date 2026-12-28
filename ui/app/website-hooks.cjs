@@ -3,6 +3,15 @@ const {randomBytes,randomUUID,createHash}=require('node:crypto')
 const fs=require('node:fs')
 const path=require('node:path')
 const {atomic}=require('../updater/common.cjs')
+const {handoff,defaultName}=require('./website-handoff.cjs')
+function delivery(row){
+  const result={}
+  for(const field of ['receivedAt','verifiedAt']){
+    if(Number.isSafeInteger(row[field])&&row[field]>0)result[field]=row[field]
+  }
+  return result
+}
+const pendingCheck=row=>typeof row.check==='string'&&/^ns-check-[0-9a-f]{32}$/.test(row.check)?{check:row.check}:{}
 
 const host='hook.tendercctegiec.top'
 const token=()=>randomBytes(32).toString('hex')
@@ -48,7 +57,7 @@ class WebsiteHooks {
         if(!/^[0-9a-f-]{36}$/.test(item?.id)||next.has(item.id)||!validName(item.name))return
         const key=this.storage.decryptString(Buffer.from(item.cipher,'base64'))
         if(!/^[a-f0-9]{64}$/.test(key))return
-        next.set(item.id,{id:item.id,name:item.name,key})
+        next.set(item.id,{id:item.id,name:item.name,key,...delivery(item),...pendingCheck(item)})
       }
       this.rows=next
       this.available=true
@@ -56,8 +65,8 @@ class WebsiteHooks {
   }
   persist(rows) {
     if(!this.available||!secure(this.storage))throw Error('storage')
-    atomic(this.file,{v:1,links:[...rows.values()].map(({id,name,key})=>({id,name,
-      cipher:this.storage.encryptString(key).toString('base64')}))})
+    atomic(this.file,{v:1,links:[...rows.values()].map(row=>({id:row.id,name:row.name,...delivery(row),
+      ...pendingCheck(row),cipher:this.storage.encryptString(row.key).toString('base64')}))})
   }
   start() {
     if(this.closed||this.active||this.locked())return
@@ -140,6 +149,15 @@ class WebsiteHooks {
       this.seen.set(key,at+hour)
     }
     const test=!!row.test && n.event===row.test
+    // A socket handshake, clipboard copy or local test is never proof that a
+    // website sent a message. Only a matching external check verifies setup.
+    const check=n.event.startsWith('ns-check-')
+    const verified=!test&&check&&n.level==='info'&&n.event===row.check
+    if(!test&&(verified||(!check&&!row.receivedAt))){
+      row.receivedAt=at
+      if(verified){row.verifiedAt=at;delete row.check}
+      try{this.persist(this.rows)}catch{/* Receipt remains valid for this session. */}
+    }
     const slot=test?id+'-test':n.level==='info'?id+'-info':id
     const prev=this.alerts.get(slot)
     const kind=n.level==='recovered'?'recovered':n.level==='info'?'info':'issue'
@@ -147,7 +165,7 @@ class WebsiteHooks {
     // Group bursts per site; later repeated reports of the same incident
     // do not take focus again. Only a recovery or a new episode may wake it.
     const group=n.group||title
-    const same=!test&&prev&&!prev.test&&prev.kind===kind&&at-prev.at<hour&&
+    const same=!test&&!verified&&prev&&!prev.test&&prev.kind===kind&&at-prev.at<hour&&
       (!prev.archived&&at-prev.at<60000||prev.groups.has(group))
     const groups=same?prev.groups:new Set()
     if(groups.size<64)groups.add(group)
@@ -179,14 +197,38 @@ class WebsiteHooks {
   view() {
     const links=[],alerts=[]
     if(!this.locked()&&!this.closed){
-      for(const row of this.rows.values())links.push({id:row.id,name:row.name,online:row.ws?.readyState===1})
+      for(const row of this.rows.values())links.push({id:row.id,name:row.name,online:row.ws?.readyState===1,...delivery(row)})
       for(const {groups,test,archived,...alert} of this.alerts.values())if(!archived)alerts.push(alert)
     }
     return {secure:this.available,online:links.some(row=>row.online),links,alerts:alerts.sort((a,b)=>b.at-a.at)}
   }
-  async act(op,fields) {
+  async act(op,fields={}) {
     if(!this.active||this.closed||this.locked())return fail('unavailable')
     if(!this.available)return fail('storage')
+    if(!fields||typeof fields!=='object'||Array.isArray(fields))return fail('invalid')
+    if(op==='connect'){
+      if(Object.keys(fields).some(k=>k!=='id'))return fail('invalid')
+      const language=this.language?.()
+      let channel=fields.id===undefined?this.rows.values().next().value:this.rows.get(fields.id)
+      if(!channel){
+        if(fields.id!==undefined)return fail('invalid')
+        const created=await this.act('create',{name:defaultName(language)})
+        if(!created.ok)return created
+        channel=this.rows.get(created.id)
+      }
+      if(!this.active||this.closed||this.locked()||!channel)return fail('unavailable')
+      // Repeat clicks should not invalidate the prompt the user just pasted.
+      if(!channel.check){
+        channel.check='ns-check-'+randomBytes(16).toString('hex')
+        try{this.persist(this.rows)}catch{delete channel.check;return fail('storage')}
+      }
+      const text=handoff(language,urlFor(channel.key),channel.check)
+      try{
+        this.clipboard.writeText(text)
+        if(this.clipboard.readText&&this.clipboard.readText().replace(/\r\n/g,'\n')!==text)return fail('clipboard')
+      }catch{return fail('clipboard')}
+      return {...ok,id:channel.id}
+    }
     const row=op==='create'?null:this.rows.get(fields.id)
     if(op!=='create'&&!row)return fail('invalid')
     const labels=guidance[this.language?.()]||guidance['en-US']

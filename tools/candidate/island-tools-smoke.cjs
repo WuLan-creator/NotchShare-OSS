@@ -16,14 +16,15 @@ async function exercise({evaluate,island,islandRun,until,delay,query,log,dir,che
   log.toolPanels=[];
   const toolGrid=apps.map((id,i)=>({id,x:i%4,y:Math.floor(i/4)}));
   await evaluate("window.notchCandidate.action('workspace_settings',{toolGrid:"+JSON.stringify(toolGrid)+"})");
-  await until(()=>islandRun("document.querySelectorAll('.tg-shortcut').length===14"),'all_tools');
+  await until(()=>islandRun("document.querySelectorAll('.tg-shortcut').length==="+apps.length),'all_tools');
   island.webContents.setBackgroundThrottling(false);
   await islandRun("document.querySelector('.island').dispatchEvent(new PointerEvent('pointerenter'));true");
   await capture(island.webContents,'grid');
   for(const name of apps){
     await click('.tg-shortcut[data-tool-open="'+name+'"]');
-    await until(()=>exists('[data-module=tool-home]'),'no_back_'+name,4500);
-    const local={calculator:'.formula',timer:'.tg-digits',note:'.tg-sheet',toolbox:'.tg-board[data-full=toolbox]'};
+    const back=name==='mail'?'[data-mail=home]':'[data-module=tool-home]';
+    await until(()=>exists(back),'no_back_'+name,4500);
+    const local={mail:'.mail-panel',calculator:'.formula',timer:'.tg-digits',note:'.tg-sheet',toolbox:'.tg-board[data-full=toolbox]'};
     if(local[name]){
       await until(()=>exists(local[name]),'local_'+name,2500);
       await capture(island.webContents,name);
@@ -111,7 +112,7 @@ async function exercise({evaluate,island,islandRun,until,delay,query,log,dir,che
     }
     check(await query('.tg-editor'),'desktop_changed_'+name);
     checkWindows(true,'opened_window_'+name);
-    await click('[data-module=tool-home]');
+    await click(back);
     await until(async()=>!child()&&await exists('.tg-shortcut[data-tool-open=worldClock]'),'return_'+name,3500);
     log.toolPanels.push(name);
   }

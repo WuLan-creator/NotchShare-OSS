@@ -39,7 +39,7 @@ function workspaceView(workspace,locked,widgets) {
       metric,value,name,index,...(typeof ref==='string'&&/^[a-f0-9]{16}$/.test(ref)&&{ref})
     }))
   }
-  for(const key of ['quiet','fileNotices','todoNotices','siteNotices','cpuNotices','ramNotices','diskNotices','latencyNotices']){
+  for(const key of ['quiet','fileNotices','todoNotices','siteNotices','mailNotices','cpuNotices','ramNotices','diskNotices','latencyNotices']){
     if(typeof config[key]==='boolean')result[key]=config[key]
   }
   if(['light','night','system'].includes(config.theme))result.theme=config.theme
@@ -57,8 +57,11 @@ function publicStatus(sites,offline,now=Date.now()) {
     }catch{continue}
     const fresh=!offline && Number.isSafeInteger(site.checked) && site.checked<=now &&
       now-site.checked<=75000 && (site.expires==null||site.expires>now)
-    const state=!fresh?'waiting':site.alerted?'issue':site.status==='healthy'?'healthy':'waiting'
-    result.push({name,state})
+    const restricted=site.mode==='http'&&site.status==='auth'
+    const state=!fresh?'waiting':restricted?'restricted':site.alerted?'issue':site.status==='healthy'?'healthy':'waiting'
+    const latency=fresh&&Number.isSafeInteger(site.responseMs)&&site.responseMs>=0&&
+      ['healthy','restricted'].includes(state)?{responseMs:site.responseMs}:{}
+    result.push({name,state,...latency})
   }
   return result
 }

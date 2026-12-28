@@ -1,0 +1,53 @@
+/* New mail shares the regular reminder halo, focus and dismiss behavior. */
+.island .letter-alert.card {
+  display:flex;
+  align-items:center;
+  padding:4px 8px 4px 4px;
+  gap:4px;
+  min-width:0;
+}
+.island .letter-alert button {
+  appearance:none;
+  border:0;
+  background:transparent;
+  font:inherit;
+  color:var(--text-1);
+  transition:background-color .16s;
+  cursor:pointer;
+}
+.island .letter-alert .letter-open {
+  flex:1;
+  display:grid;
+  grid-template-columns:32px minmax(0,1fr) minmax(0,30%);
+  align-items:center;
+  min-width:0;
+  padding:10px;
+  text-align:left;
+  border-radius:12px;
+  gap:4px 12px;
+}
+.island .letter-open > :not(.letter-sign){
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  font-size:13px;
+  line-height:18px;
+}
+.island .letter-open .letter-sign{
+  grid-row:span 2;
+  width:32px;
+  height:32px;
+  display:grid;
+  place-items:center;
+  border-radius:11px;
+  color:var(--accent-text);
+  background:color-mix(in srgb,var(--accent-text) 13%,transparent);
+}
+.island .letter-open .letter-sign svg{width:18px;height:18px}
+.island .letter-open :is(bdi,time){text-align:right}
+.island .letter-open.letter-open :is(small,time){font-size:12px;line-height:16px;color:var(--text-2)}
+.island .letter-alert .letter-dismiss{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--text-2)}
+.island .letter-dismiss svg{width:16px;height:16px}
+.island .letter-alert button:hover{background:color-mix(in srgb,var(--text-1) 7%,transparent)}
+.island .letter-alert button:focus-visible{outline:2px solid var(--accent-text);outline-offset:-2px}

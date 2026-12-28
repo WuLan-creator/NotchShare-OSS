@@ -7,7 +7,7 @@ import {t} from './strings';
 export interface Preferences {
   platform:string;error?:string;theme:string;tone:string;density:string;dock:string;autoHide?:boolean;placement?:{display:number;x:number;y:number}|null;hover:boolean;reduce:boolean;
   showName:boolean;metric:string;workload:string;monitor:string;autoUpdate:boolean;quiet:boolean;wallpaper:boolean;
-  fileNotices:boolean;todoNotices:boolean;siteNotices:boolean;updateNotices:boolean;remoteNotices:boolean;
+  fileNotices:boolean;todoNotices:boolean;siteNotices:boolean;mailNotices:boolean;updateNotices:boolean;remoteNotices:boolean;
   order:string[];hide:string[];pages:string[];
   toolGrid:Item[];toolSources?:ToolData;searchEngine:string;muteUntil:number;
   todoPreset:string;todoOptions:Array<{id:string;enabled:boolean}>;

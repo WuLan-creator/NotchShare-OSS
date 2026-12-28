@@ -5858,6 +5858,10 @@
     "automaticInput": "驗證碼自動傳送，共用目前 Kimi 設定"
   },
   "publicSites": {
+    "online": "在線",
+    "restricted": "有回應 · 存取受限",
+    "loginRedirect": "網站已回應並重新導向登入頁。僅測量重新導向前的回應時間，無須提供帳號，也不會讀取登入後的內容。",
+    "restrictionNote": "已收到存取受限的回應。本次檢測不會觸發故障或恢復通知。",
     "current": "本次檢測：{{status}}",
     "previous": "上次有效樣本 · {{at}} · {{status}} · HTTP {{code}} · 本機 {{ms}} 毫秒",
     "noSample": "尚無有效樣本",

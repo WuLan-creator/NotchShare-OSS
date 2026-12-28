@@ -106,3 +106,52 @@ it('renders local response time and calls only add, check and remove with bounde
   expect(offline).toContain('publicSites.previous 24 publicSites.status.healthy');
   expect(offline).not.toContain('publicSites.latency 24');
 });
+
+it('shows local HTTP timing for the homepage and terminal login redirects, including a zero millisecond measurement', async () => {
+  const view:PublicSitesView={storageError:false,sites:[{id:'home',url:'https://example.org/',mode:'http',status:'healthy',
+    code:200,checked:1000,responseMs:0,failures:0,alerted:false,checking:false,observed:null,expires:null,event:null,lastValid:null}]};
+  const render=()=>{rewindState();return PublicSiteList({view,variant:'url'});};
+  const pill=()=>findElement(render(),el=>el.props.className==='web-pill');
+  expect(textContent(pill())).toBe('publicSites.online · 0 ms');
+  expect(pill().props['data-online']).toBe(true);
+  expect(textContent(render())).not.toContain('publicSites.loginRedirect');
+  invoke(findElement(render(),el=>el.type==='input'),'onChange',{target:{value:' example.org '}});
+  await invoke(findElement(render(),el=>el.type==='form'),'onSubmit',{preventDefault:vi.fn()});
+  expect(api.add).toHaveBeenCalledWith('https://example.org','http');
+  Object.assign(view.sites[0],{code:302,loginRedirect:true,responseMs:196});
+  expect(textContent(pill())).toBe('publicSites.online · 196 ms');
+  expect(textContent(render())).toContain('HTTP 302');
+  expect(textContent(render())).toContain('publicSites.loginRedirect');
+  expect(textContent(render())).not.toContain('publicSites.status.auth');
+  view.sites[0].checking=true;
+  expect(textContent(pill())).toBe('publicSites.checking');
+  expect(textContent(render())).not.toContain('publicSites.loginRedirect');
+  Object.assign(view.sites[0],{checking:false,status:'local_offline'});
+  expect(textContent(pill())).toBe('publicSites.status.local_offline');
+  expect(pill().props['data-online']).toBe(false);
+  expect(textContent(render())).not.toContain('publicSites.loginRedirect');
+});
+
+it('distinguishes restricted HTTP responses from outages and leaves JSON checks unchanged',()=>{
+  const view:PublicSitesView={storageError:false,sites:[{id:'home',url:'https://example.org/',mode:'http',status:'auth',
+    code:401,checked:1000,responseMs:52,failures:0,alerted:true,checking:false,observed:null,expires:null,lastValid:null,
+    event:{kind:'failure',id:'prior',at:900,openedAt:900}}]};
+  for(const code of [401,403,407]){
+    view.sites[0].code=code;
+    rewindState();
+    const tree=PublicSiteList({view,variant:'url'});
+    const pill=findElement(tree,el=>el.props.className==='web-pill');
+    expect(textContent(pill)).toBe('publicSites.restricted · 52 ms');
+    expect(pill.props['data-alert']).toBe(false);
+    expect(pill.props['data-online']).toBe(false);
+    expect(textContent(tree)).toContain('HTTP '+code);
+    expect(textContent(tree)).toContain('publicSites.restrictionNote');
+    expect(textContent(tree)).not.toContain('publicSites.failure');
+  }
+  resetState();
+  view.sites[0].mode='json';
+  const json=textContent(PublicSiteList({view,variant:'json'}));
+  expect(json).toContain('publicSites.status.auth');
+  expect(json).not.toContain('publicSites.restricted');
+  expect(json).toContain('publicSites.failure');
+});

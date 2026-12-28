@@ -141,12 +141,14 @@ async function withImapClient<T>(config: MailAccountConfig, task: (client: ImapF
     host: config.imapHost,
     port: parsePort(config.imapPort, config.imapSecure ? 993 : 143),
     secure: config.imapSecure,
+    ...(!config.imapSecure && { doSTARTTLS: true }),
     auth: {
       user: config.authUser,
       pass: config.authSecret,
     },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: true,
+      minVersion: 'TLSv1.2',
     },
     logger: false,
     disableAutoIdle: true,

@@ -8,7 +8,8 @@ const {Preferences,validate,muteDeadline,quiet}=require('../ui/app/workspace-set
 const {ToolSources,searchURL,imageURI}=require('../ui/app/tool-sources.cjs');
 const {workspaceView}=require('../ui/app/island-studio/island-view.cjs');
 const {apps,widgets,catalog,engines,tile,initialGrid,cells,validGrid,place,placement,firstFit,timerText}=require('../ui/app/island-studio/tool-model.mjs');
-const {tileHTML}=require('../ui/app/island-studio/tool-view.mjs');
+const {tileHTML,mailRows}=require('../ui/app/island-studio/tool-view.mjs');
+const {mountBoard,toolTitle}=require('../ui/app/island-studio/tool-board.mjs');
 const {tilt,facePoint,eyeL,eyeR}=require('../ui/app/island-studio/cat.js');
 
 function profile(t){
@@ -69,8 +70,8 @@ test('old profiles get defaults, moves, engine and mute survive restart without 
 });
 
 test('all tile sizes fit exactly within the 4 by 4 board at valid origins only',()=>{
-  assert.equal(apps.length,14);
-  assert.equal(Object.keys(widgets).length,10);
+  assert.equal(apps.length,15);
+  assert.equal(Object.keys(widgets).length,12);
   assert.equal(tile('wallpaperMarket'),null);
   for(const id of catalog){
     const {w,h}=tile(id);
@@ -176,6 +177,88 @@ test('software widgets render real folder and app targets, safe names and empty 
     assert.equal((empty.match(/tg-book-add/g)||[]).length,slots);
     assert.match(empty,/Add shortcut/);
   }
+});
+
+const sampleMail = () => ({
+  secure:true,accounts:[{id:'private-id',email:'not-for-preview@example.org',provider:'imap'}],
+  items:[1,3,2].map(i=>({accountId:'private-id',id:'91:'+i,subject:'Subject '+i,from:'A <sender@example.org>',
+    snippet:'Preview '+i+' <img onerror=secret>',body:'do not forward',date:Date.UTC(2026,11,15,10,i),unread:i===3})),
+  alerts:[],
+});
+test('mail launchers and widgets share four languages, keep the old grid and project only the newest previews',t=>{
+  const old=initialGrid(),dir=profile(t);
+  new Preferences(dir).save({toolGrid:old});
+  assert.deepEqual(new Preferences(dir).value.toolGrid,old);
+  assert.equal(apps[0],'mail');
+  assert.deepEqual(tile('mail'),{app:'mail',w:1,h:1});
+  assert.deepEqual(tile('mail2'),{app:'mail',w:2,h:2});
+  assert.deepEqual(tile('mail4'),{app:'mail',w:4,h:2});
+  assert.deepEqual(firstFit(old,'mail2').find(row=>row.id==='mail2'),{id:'mail2',x:2,y:2});
+  assert.equal(firstFit(old,'mail4'),null);
+  const mail=sampleMail();
+  assert.deepEqual(mailRows(mail).map(x=>x.id),['91:3','91:2']);
+  assert.deepEqual(mail.items.map(x=>x.id),['91:1','91:3','91:2']);
+  for(const [locale,name,add] of [['zh-CN','邮箱','添加邮箱'],['zh-TW','信箱','新增信箱'],
+    ['en-US','Mail','Add account'],['ja-JP','メール','アカウントを追加']]){
+    assert.equal(toolTitle('mail',locale),name);
+    const launcher=tileHTML('mail',locale,{mail});
+    assert.match(launcher,/data-tool-open="mail"/);
+    assert.match(launcher,/tg-mail-dot/);
+    assert.doesNotMatch(launcher,/Subject|Preview|private-id/);
+    for(const id of ['mail2','mail4']){
+      const html=tileHTML(id,locale,{mail});
+      assert.match(html,/Subject 3.*Preview 3.*Subject 2.*Preview 2/);
+      assert.match(html,/&lt;img/);
+      assert.doesNotMatch(html,/private-id|not-for-preview|91:3|do not forward|<img|<script|Subject 1|undefined/);
+      assert.equal((html.match(/data-mail-index=/g)||[]).length,2);
+      assert.ok(tileHTML(id,locale,{mail:{...mail,accounts:[]}}).includes(add));
+      assert.doesNotMatch(tileHTML(id,locale,{mail:{...mail,secure:false}}),/Subject|Preview|data-mail-index/);
+      assert.doesNotMatch(tileHTML(id,locale),/Subject|Preview|data-mail-index/);
+    }
+  }
+});
+
+test('new mail refreshes only its own tile and clicking the selected letter forwards its bound IDs',t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
+  const doc=new EventTarget();
+  doc.createElement=()=>({dataset:{},style:{},setAttribute(){}});
+  Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+  t.after(()=>{if(prior)Object.defineProperty(globalThis,'document',prior);else delete globalThis.document;});
+  const listeners={},children=[],opened=[];
+  const board={append:node=>children.push(node),insertAdjacentHTML(_where,html){this.suggested=html;}};
+  const note={value:'',matches:sel=>sel==='.tg-sheet'};
+  const root={
+    addEventListener:(name,handler)=>{listeners[name]=handler;},
+    querySelector:sel=>sel==='.tg-board'?board:null,
+    querySelectorAll:sel=>sel==='.tg-sheet'?[note]:sel.includes('data-app="mail"')?children.filter(n=>n.dataset.app==='mail'):[],
+  };
+  const workspace={language:'en-US',toolGrid:[{id:'mail2',x:0,y:0},{id:'note2',x:2,y:0}],
+    toolData:{note:'old'},mail:sampleMail()};
+  const actions={api:{},openTool:(...args)=>opened.push(args)};
+  const ui=mountBoard(root,workspace,actions);
+  t.after(()=>ui.stop(true));
+  assert.match(children[0].innerHTML,/Subject 3/);
+  note.value='unfinished input';
+  listeners.input({target:note});
+  const incoming={...workspace.mail.items[0],date:Date.now()+1e12,id:'91:4',subject:'Fresh'};
+  const updated={...workspace,mail:{...workspace.mail,items:[incoming]}};
+  ui.update(updated);
+  assert.equal(children.length,2);
+  assert.equal(note.value,'unfinished input');
+  assert(ui.editing);
+  assert.match(children[0].innerHTML,/Fresh/);
+  assert.doesNotMatch(children[0].innerHTML,/Subject 3/);
+  const click=dataset=>listeners.click({target:{closest:()=>({dataset})}});
+  click({mailIndex:'0'});
+  click({toolOpen:'mail'});
+  assert.deepEqual(opened,[['mail',{accountId:'private-id',id:'91:4'}],['mail']]);
+  ui.update({...updated,locked:true});
+  assert.doesNotMatch(children[0].innerHTML,/Fresh|data-mail-index/);
+  ui.stop(true);
+  const home=mountBoard(root,{language:'en-US'},actions);
+  assert.match(board.suggested,/data-tool-open="mail"/);
+  assert.match(board.suggested,/data-tool-open="settings"/);
+  home.stop(true);
 });
 
 test('optional favicon requests are restricted to the origin and shared across both layouts',async t=>{

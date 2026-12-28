@@ -262,11 +262,11 @@ async function run(){
   await nav('alerts');await capture('09-alerts');
   await click('[data-page-settings=bell]');
   await until(()=>query('[data-reminder-types]'),'notification_settings_shortcut',3500);
-  check(await evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=true]').length===6"),'missing_default_switch');
-  for(let i=1;i<=6;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
-  await until(()=>evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=false]').length===6"),'notification_switch_not_saved',3500);
+  check(await evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=true]').length===7"),'missing_default_switch');
+  for(let i=1;i<=7;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
+  await until(()=>evaluate("document.querySelectorAll('[data-reminder-types] [role=switch][aria-checked=false]').length===7"),'notification_switch_not_saved',3500);
   await capture('09-alerts-off');
-  for(let i=1;i<=6;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
+  for(let i=1;i<=7;i++)await click('[data-reminder-types] .row:nth-child('+i+') [role=switch]');
   await click('#rail .settingsBrand button');
   await nav('todo');await capture('09-todo');
   await fill('input.expand-todo-input','测试提醒');
@@ -381,25 +381,35 @@ async function run(){
       check(await query('[data-web-choice=url] form')&&await query('[data-web-choice=webhook]')&&
         !await query('[data-web-choice=advanced][open]'),'quick_connect_first');
       await capture('28-website-quick');
+      await click('[data-demo=approve]');await until(()=>query('[data-demo-state=approved]'),'approve_demo');
+      await click('[data-demo=replay]');await click('[data-demo=decline]');
+      await until(()=>query('[data-demo-state=declined]'),'decline_demo');
+      await click('[data-demo=replay]');
       if(process.env.NOTCH_QA_HOOK_LIVE==='1'){
-        await fill('[data-web-choice=webhook] input','NotchShare Demo');
-        await click('[data-hook=create]');
-        await until(()=>query('[data-hook=test]:not(:disabled)'),'hook_link_unavailable');
+        // Hidden QA uses an isolated clipboard. The real user's clipboard is never modified.
+        await click('[data-hook=connect]');
+        await until(()=>query('[data-hook-feedback=copied]'),'hook_copy');
+        await until(()=>query('[data-hook-state=waiting]'),'hook_link_unavailable');
+        const hookName=await evaluate("document.querySelector('[data-hook-link] .web-name').textContent");
+        const hookId=await evaluate("window.notchCandidate.action('site_v2_hook_connect',{}).then(r=>r.result.id)");
         // The previous step opened Tools. An open editor deliberately keeps
         // focus, so exercise the notification from the collapsed island.
         if(expectIsland)await island.webContents.executeJavaScript("document.querySelector('[data-act=small]').click();true");
-        await click('[data-hook=test]');
-        await until(()=>evaluate("document.querySelector('[data-hook-link] [role=status]')?.textContent.includes('送达')||document.querySelector('[data-hook-link] [role=status]')?.textContent.includes('收到')"),'hook_receipt');
+        check(await evaluate("window.notchCandidate.action('site_v2_hook_test',{id:"+JSON.stringify(hookId)+"}).then(r=>r.ok&&r.result.ok)"),'hook_receipt');
+        check(await query('[data-hook-state=waiting]'),'local_test_must_not_verify_website');
         await capture('28-website-receipt');
         if(expectIsland){
-          await until(()=>island.webContents.executeJavaScript("document.querySelector('.peek-body:not([hidden]) strong')?.textContent.includes('NotchShare Demo')"),'hook_island_delivery',12000);
+          await until(()=>island.webContents.executeJavaScript("document.querySelector('.peek-body:not([hidden]) strong')?.textContent.includes("+JSON.stringify(hookName)+")"),'hook_island_delivery',12000);
           await island.webContents.executeJavaScript("document.querySelector('.peek-body').click();true");
-          await until(()=>island.webContents.executeJavaScript("document.querySelector('.page.active')?.textContent.includes('NotchShare Demo')"),'hook_card_visible',4000);
-          await delay(1100);
-          fs.writeFileSync(path.join(dir,'28-island-delivered.png'),(await island.webContents.capturePage()).toPNG());
+          await until(()=>island.webContents.executeJavaScript("document.querySelector('.page.active')?.textContent.includes("+JSON.stringify(hookName)+")"),'hook_card_visible',4000);
+          await island.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+          await delay(700);
+          await island.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+          await delay(350);
+          fs.writeFileSync(path.join(dir,'28-island-delivered.png'),(await island.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
         }
         await click('[data-hook=more]');await click('[data-hook=remove]');await click('[data-hook=confirm]');
-        await until(()=>query('[data-hook=create]'),'hook_remove');
+        await until(()=>evaluate("!document.querySelector('[data-hook-link]')"),'hook_remove');
       }else check(await query('[data-web-choice=webhook] .web-note'),'hook_storage_message');
       await click('[data-site-management] > details:last-of-type > summary');
       await capture('28-addresses');

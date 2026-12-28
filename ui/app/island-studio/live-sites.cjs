@@ -92,6 +92,9 @@ function createSites() {
         continue
       }
       online = true
+      // An HTTP access restriction must not turn a pending outage into a login
+      // task or a recovery. Only a later healthy check can close that episode.
+      if (site.mode === 'http' && status === 'auth') continue
       if (!healthy && !site.alerted) continue
       const kind = healthy ? 'healthy' : status === 'auth' ? 'login' : 'issue'
       const opened = site.event?.openedAt

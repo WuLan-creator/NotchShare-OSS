@@ -50,6 +50,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(clip){clip.locked=locks.size>0;if(clip.locked)workspace?.studio?.parent?.webContents.send('studio:collapse');}
    tailscale?.lock();siteCenter.reset();
    if(locks.size)webhooks.pause();else webhooks.start();
+   if(locks.size)mail.pause();else mail.start();
    publish();
    if(locks.size){
      void kvm?.pause().catch(()=>{});
@@ -145,6 +146,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(workspace&&awakeUI())lastState.mutedSites=verificationPortal.mutedSites();
    lastState.publicSites=publicSites.view();
    lastState.webhook=webhooks.view();
+   lastState.mailAlerts=mail.view().alerts;
    try{lastState.monitorSources=monitorSources.view();lastState.monitorSourcesError='';}
    catch{lastState.monitorSources={sources:[]};lastState.monitorSourcesError='storage_error';}
    lastState.localNetworkOffline=!net.isOnline();
@@ -165,9 +167,29 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const storage=test?{isEncryptionAvailable:()=>false,getSelectedStorageBackend:()=> 'basic_text'}:safeStorage;
  const hookDemo=hiddenQA&&!process.env.NOTCH_INSTALL_ROOT&&process.env.NOTCH_QA_HOOK_LIVE==='1';
  const webhooks=new (require('./website-hooks.cjs').WebsiteHooks)({
-   directory,storage:hookDemo?safeStorage:storage,clipboard,changed:publish,
+   directory,storage:hookDemo?safeStorage:storage,clipboard:hookDemo?{writeText(){}}:clipboard,changed:publish,
    locked:()=>closed||locks.size>0||!!clip?.locked,language:()=>workspace?.language||app.getLocale()
  });
+ const mailLocked=()=>closed||locks.size>0||clip?.locked!==false;
+ const mail=new (require('./mail-service.cjs').MailService)({
+   directory,storage,locked:mailLocked,online:()=>net.isOnline(),changed:publish,
+   notices:()=>workspace?.preferences?.mailNotices!==false,
+   ...require('./mail-desktop.cjs').desktopOptions({
+     dialog,shell,parent:()=>workspace?.studio?.parent,language:aiLocale,locked:mailLocked
+   })
+ });
+ // The desktop may navigate to a current reminder, never request an arbitrary
+ // message or account. Only an explicit open can enable a hidden Tools page.
+ const openMail=fields=>{
+   const item=mail.view().alerts.find(m=>m.accountId===fields?.accountId&&m.id===fields?.id);
+   if((fields&&!item)||mailLocked()||!workspace?.studio||!lastState)return false;
+   if(workspace.preferences.hide.includes('tools')){
+     workspace.action('workspace_settings',{hide:workspace.preferences.hide.filter(page=>page!=='tools')});
+     publish();
+   }
+   workspace.studio.peek({page:'mail',accountId:item?.accountId,id:item?.id},lastState);
+   return true;
+ };
  const {SiteCenter}=require('./site-center.cjs');
  const localSiteDemo=process.env.NOTCH_SITE_V2_DEMO==='1'&&test&&!process.env.NOTCH_INSTALL_ROOT;
  const siteCenter=new SiteCenter({directory,storage:localSiteDemo?safeStorage:storage,localDemo:localSiteDemo,
@@ -177,7 +199,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(!fields||typeof fields!=='object'||Array.isArray(fields)||JSON.stringify(fields).length>4096)throw Error('invalid_request');
    if(locks.size||clip?.locked)throw Error('site_unavailable');
    if(!island&&action.startsWith('site_v2_hook_')&&awakeUI()&&
-      ((win.isVisible()&&!win.isMinimized())||(hookDemo&&!['site_v2_hook_copy','site_v2_hook_guide'].includes(action))))
+      ((win.isVisible()&&!win.isMinimized())||hookDemo))
      return webhooks.act(action.slice('site_v2_hook_'.length),fields);
    switch(action){
     case 'site_v2_import':if(!island&&invitations&&awakeUI()&&win.isVisible())return invitations.connect();break;
@@ -294,6 +316,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  async function stop(){
   if(closed)return;closed=true;
   webhooks.close();
+  mail.close();
   showPairCodeRequest(null);
   tailscale?.stop();feedIpc.close();feeds.close();sshInteraction.close();sshStatus.close();demo.close();monitorSources.close();publicSites.close();invitations?.close();siteCenter.close();
   for(const [name,fn] of Object.entries(lockEvents))powerMonitor.removeListener(name,fn);
@@ -377,7 +400,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
     return saved;
   };
   workspace?.studio?.bind({core,clip,models,saveWidget,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
-   siteV2:(action,fields)=>siteV2(action,fields,true)});
+   mail,openMail,siteV2:(action,fields)=>siteV2(action,fields,true)});
   if(persistent||workspace?.studio?.preview){
     for(const [name,fn] of Object.entries(lockEvents))powerMonitor.on(name,fn);
     // Native change notifications work without a peer, even with sync off.
@@ -431,8 +454,19 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
      return tailscale.action(action);
    }
    if(typeof action==='string'&&action.startsWith('site_v2_'))return siteV2(action,fields);
+   if(action==='mail_open'||action==='mail_dismiss'||action==='mail_launch'){
+     if(mailLocked()||!awakeUI()||!win.isVisible()||win.isMinimized())return false;
+     if(action==='mail_launch')return openMail();
+     if(action==='mail_open')return openMail(fields);
+     return (await mail.act('dismiss',fields)).ok;
+   }
    if(workspace&&action.startsWith('workspace_')){
-     const result=workspace.action(action,fields);if(action==='workspace_reset'||action==='workspace_settings')publish();return result;
+     const result=workspace.action(action,fields);
+     if(action==='workspace_reset'||action==='workspace_settings'){
+       if(workspace.preferences.mailNotices===false)mail.clearNotices();
+       publish();
+     }
+     return result;
    }
    if(action==='website_unmute'){const result=verificationPortal.unmute(fields.key);publish();return result;}
    if(action==='sharing_peer'&&sharing)return sharing.select(fields.peer);
@@ -524,6 +558,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   monitorSources.start();
   publicSites.start();
   webhooks.start();
+  mail.start();
   siteCenter.start();
   handler('candidate:kimi-status',()=>kimi.status());
   handler('candidate:verification-read',()=>captchaAssistant.conversation.read());

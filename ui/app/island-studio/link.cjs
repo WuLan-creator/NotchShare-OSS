@@ -81,6 +81,10 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     siteState=state.siteV2
     const locked=siteLocked()
     const workspace=workspaceView(state.workspace,locked,state.widgets)
+    if(!locked&&handler.mail){
+      if(workspace.pages.includes('tools'))workspace.mail=handler.mail.view()
+      else if(workspace.pages.includes('alerts'))workspace.mail={alerts:handler.mail.view().alerts}
+    }
     const hasSites=!locked && (workspace.pages.includes('alerts') || workspace.pages.includes('site'))
     if(locked || !workspace.pages.includes('ai')) chat.clear()
     const next = {...files.snapshot(state),offline,workspace,
@@ -94,7 +98,8 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
         count:handler.clip.state.enabled?handler.clip.state.peers?.length||0:0},
       sites:hasSites ? (siteState?.readOnly || sites.snapshot(state,handler.isMuted)) : {total:0,online:false,alerts:[]},
       publicStatus:hasSites?publicStatus(state.publicSites?.sites,state.localNetworkOffline):[],
-      hooks:hasSites?(state.webhook?.links||[]).map(({name,online})=>({name,online})):[],
+      hooks:hasSites?(state.webhook?.links||[]).map(({name,online,receivedAt,verifiedAt})=>
+        ({name,online,received:!!receivedAt,verified:!!verifiedAt})):[],
       siteV2:hasSites ? siteView(siteState) : {locked:true,sources:[]},siteNotices:hasSites && allowed('siteNotices'),
       fileNotices:allowed('fileNotices'),todoNotices:allowed('todoNotices')}
     const key=JSON.stringify(next)
@@ -132,7 +137,26 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     throw Error('invalid_request')
   }
   async function invoke(action,a,b) {
-    if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
+    if (action==='snapshot') {
+      enabled=true
+      health()
+      // A renderer can reload between the lock event and the queued push.
+      if(snapshot && siteLocked())return {...snapshot,workspace:workspaceView(snapshot.workspace,true),
+        clipboard:{...snapshot.clipboard,locked:true},siteV2:{locked:true,sources:[]},
+        sites:{total:0,online:false,alerts:[]},hooks:[],publicStatus:[]}
+      return snapshot && {...snapshot,siteV2:siteSnapshot()}
+    }
+    if(action==='mail'){
+      const canUse=()=>!siteLocked()&&!!handler?.mail&&win&&!win.isDestroyed()&&
+        (qa&&!preview||win.isVisible()&&!win.isMinimized())&&
+        (active('tools')||(['open','dismiss'].includes(a)&&active('alerts')))
+      if(!canUse())return {ok:false,error:'mail_locked'}
+      if(a==='open')return {ok:handler.openMail(b)}
+      const result=await handler.mail.act(a,b,canUse)
+      if(!canUse())return {ok:false,error:'mail_locked'}
+      if(!active('tools'))delete result.view
+      return result
+    }
     if(action==='tool'){
       if(a==='shortcuts'){
         const limit=()=>settings?.toolGrid?.some(item=>item.id==='software4')?8:
@@ -248,7 +272,7 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     },
     get parent(){return win&&!win.isDestroyed()?win:undefined},
     get enabled(){return enabled},
-    get busy(){return chooser || chat.busy || !!hosted?.busy},
+    get busy(){return chooser || chat.busy || !!handler?.mail?.busy || !!hosted?.busy},
     configure(prefs,options) {
       const refresh=settings?.showName!==prefs?.showName
       settings=prefs;hosted?.configure(prefs,options)
@@ -282,6 +306,10 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     async start(){ hosted=createWindow({profile,qa:qa&&!preview,live:api,preferences:settings,onMove}); await hosted.ready },
     get canOpenChat(){return !!hosted && !siteLocked()},
     peek(mode,state){
+      if(mode?.page==='mail'){
+        if(siteLocked()||!active('tools'))return
+        if(state)push(state)
+      }
       if(mode==='ai'){
         if(!api.canOpenChat||!active('ai'))return
         if(state)push(state) // publish newly enabled pages before the focus command

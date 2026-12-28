@@ -136,7 +136,7 @@ test('preload through runtime opens feed verification, guards other routes, rest
   const file=require.resolve('../ui/app/'+name+'.cjs'),local=createRequire(file),m={exports:{}};
   const req=id=>{
    if(id in overrides)return overrides[id];
-   if(['./website-feed-ipc.cjs','./site-verification.cjs','./core-executable.cjs'].includes(id)||!id.startsWith('./'))return local(id);
+   if(['./website-feed-ipc.cjs','./site-verification.cjs','./core-executable.cjs','./mail-service.cjs','./mail-desktop.cjs'].includes(id)||!id.startsWith('./'))return local(id);
    return new Proxy({},{get:()=>Quiet});
   };
   vm.runInThisContext(wrap(fs.readFileSync(file,'utf8')))(m.exports,req,m,file,path.dirname(file));return m.exports;

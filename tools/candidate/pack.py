@@ -18,7 +18,8 @@ ROOT=Path(__file__).resolve().parents[2]
 # development settings, never package metadata, license text or runtime files.
 DEV_FILES={'.gitignore','.npmignore','.travis.yml','.editorconfig','.release-please-manifest.json',
            '.prettierrc.yaml','.prettierrc.js','.eslintrc.json','.prettierignore','.gitattributes',
-           '.jshintrc','.eslintignore','.taprc'}
+           '.jshintrc','.eslintignore','.taprc','package-lock.json','tsconfig.json','eslint.config.js',
+           'release-please-config.json','vitest.config.mts','commitlint.config.js','commitlint.config.mjs'}
 STUDIO_DEV_FILES={'live.cjs','main.cjs','trial-core.cjs','unix-trial.cjs','primary-frame.cs'}
 RDP_NOTICES=('FreeRDP-3.34.2-LICENSE.txt','SDL3-3.4.22-LICENSE.txt','SDL3_ttf-3.2.2-LICENSE.txt',
              'FreeType-2.15.0-LICENSE.txt','OpenSSL-3.5.10-LICENSE.txt','OpenSans-OFL.txt')
@@ -187,7 +188,7 @@ def application(destination,public_key,desktop_host=None,intel_runtime=None):
                     # Node's Tesseract loader uses .js + external .wasm; the
                     # inline browser-only .wasm.js duplicates are not imported.
                     if package['name']=='tesseract.js-core' and name.endswith('.wasm.js'):continue
-                    if name.endswith(('.map','.d.ts','.ts','.cc','.cpp','.c','.h','.hpp','.pdb')):continue
+                    if name.endswith(('.map','.d.ts','.d.mts','.d.cts','.js.flow','.ts','.cc','.cpp','.c','.h','.hpp','.pdb')):continue
                     if name.lower().endswith('.md') and not name.upper().startswith(('LICENSE','LICENCE','COPYING','NOTICE')):continue
                     file=Path(parent)/name;output=target/file.relative_to(source);output.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(str(file),str(output))
         (deployed/'runtime-dependencies.json').write_text(json.dumps([{k:v for k,v in p.items() if k!='directory'} for p in packages],indent=2),encoding='utf-8')

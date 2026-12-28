@@ -34,7 +34,7 @@ const enumerated={
   dock:['top','left','right','floating','off'],metric:['link','activity','reminders'],
   workload:['economy','balanced'],monitor:['primary','current'],
 };
-const switches=['autoHide','wallpaper','reduce','hover','showName','autoUpdate','quiet','fileNotices','todoNotices','siteNotices','updateNotices','remoteNotices','cpuNotices','ramNotices','diskNotices','latencyNotices'];
+const switches=['autoHide','wallpaper','reduce','hover','showName','autoUpdate','quiet','fileNotices','todoNotices','siteNotices','mailNotices','updateNotices','remoteNotices','cpuNotices','ramNotices','diskNotices','latencyNotices'];
 function migrated(directory){
   const names={todo:'todo',aiChat:'ai',websiteStatus:'site',serverStatus:'ssh',calculator:'tools',worldClock:'tools',toolbox:'tools',urlFavorites:'tools',wallpaperMarket:'tools'};
   let items=[];
@@ -61,7 +61,7 @@ function quiet(p,now=Date.now()){return p.quiet===true||p.muteUntil>now;}
 function defaults(directory,platform=process.platform){
   return {toolGrid:initialGrid(),searchEngine:'bing',locale:'system',todoPreset:'none',todoOptions:defaultTimes(),chatKey:'Space',wallpaper:true,theme:'system',tone:'blue',density:'normal',dock:'top',autoHide:true,placement:null,hover:true,reduce:false,showName:true,metric:'link',
     workload:platform==='win32'?'balanced':'economy',monitor:'primary',autoUpdate:true,quiet:false,muteUntil:0,
-    cpuNotices:true,ramNotices:true,diskNotices:true,latencyNotices:true,
+    cpuNotices:true,ramNotices:true,diskNotices:true,latencyNotices:true,mailNotices:true,
     fileNotices:true,todoNotices:true,siteNotices:true,updateNotices:true,remoteNotices:true,...migrated(directory)};
 }
 function validate(patch){

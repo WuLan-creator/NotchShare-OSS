@@ -7,6 +7,8 @@ export function reminders(state:State,pref:Preferences,now=Date.now()){
   const due=locked||pref.todoNotices===false?[]:
     state.desktop?.todos.filter(item=>!item.done && state.desktop?.prompts.includes(item.id))??[];
   const sensors=locked?[]:pref.sensors??[];
+  const mail=locked||state.clipboard?.locked===true||pref.mailNotices===false?[]:
+    state.mailAlerts?.filter(message=>message.unread)??[];
   const sites:{id:string;name:string;message:string}[]=[];
   if(!locked && pref.siteNotices!==false){
     for(const item of state.webhook?.alerts??[]){
@@ -28,6 +30,7 @@ export function reminders(state:State,pref:Preferences,now=Date.now()){
       }
     }
     for(const site of state.publicSites?.sites??[]){
+      if(site.mode==='http'&&(site.status==='auth'||site.loginRedirect))continue;
       if(!site.alerted||!site.checked||site.checked>now||now-site.checked>75000||(site.expires??Infinity)<=now)continue;
       try{
         const url=new URL(site.url);
@@ -35,5 +38,5 @@ export function reminders(state:State,pref:Preferences,now=Date.now()){
       }catch{ /* Discard malformed entries instead of displaying the raw URL. */ }
     }
   }
-  return {due,sites,sensors,total:due.length+sites.length+sensors.length};
+  return {due,sites,sensors,mail,total:due.length+sites.length+sensors.length+mail.length};
 }

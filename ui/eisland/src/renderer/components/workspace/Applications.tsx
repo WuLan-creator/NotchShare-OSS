@@ -1,4 +1,5 @@
 import {reminders} from './reminder-data';
+import {MailAlerts} from './MailAlerts';
 import {openSiteSection} from '../focused/monitorNavigation';
 import {lazy,Suspense,useEffect,useState} from 'react';
 import ToolLayout from './ToolLayout';
@@ -106,9 +107,10 @@ function Widgets({data,tool}:{data:Data;tool:string}){
 function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?:(key:string)=>void}){
   const {state:s,act}=data;
   const [reminder,setReminder]=useState<number|null>(null);
-  const {due,sites,sensors,total}=reminders(s,data.pref);
+  const {due,sites,sensors,mail,total}=reminders(s,data.pref);
   return <div className="taskPane">
     {alerts&&!total&&<p className="note">{t('noReminders')}</p>}
+    {alerts&&!!mail.length&&<MailAlerts items={mail} language={data.pref.language}/>}
     {alerts&&!!sites.length&&<div className="box"><Section title="siteNotices"/>
       {sites.map(site=><Row key={site.id} title={site.name} detail={site.message} icon="site">
         <Button label="viewSite" onClick={()=>{navigate?.('site');openSiteSection(site.id.includes('/task/')?'requests':'status');}}/></Row>)}</div>}
