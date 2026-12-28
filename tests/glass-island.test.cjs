@@ -28,9 +28,9 @@ test('four PNG layers are byte-for-byte the supplied prototype artwork',()=>{
   }
 })
 
-test('real tab IDs set the width, without growing on duplicates or unknown IDs',()=>{
+test('island width stays fixed for every tab count and ignores unknown IDs',()=>{
   const pages=['todo','alerts','clip','files','ai','site','ssh','tools']
-  for(let n=1;n<=8;n++)assert.equal(layout(pages.slice(0,n)).width,408+44*Math.max(0,n-4))
+  for(let n=1;n<=8;n++)assert.equal(layout(pages.slice(0,n)).width,584)
   assert.equal(layout([...pages,'ai','test']).width,584)
 })
 

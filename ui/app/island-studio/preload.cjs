@@ -65,7 +65,9 @@ contextBridge.exposeInMainWorld('studio', {
     decide:(id,accept)=>request('decide',id,accept),
     open:id=>request('open',id),
     recheck:id=>request('recheck',id),
-    desktop:page=>request('desktop',page)
+    tool:(name,value)=>request('tool',name,value),
+    pauseNotices:minutes=>request('notices-pause',minutes),
+    desktop:(page,tool)=>request('desktop',page,tool)
   } : null,
   onDock(fn) {
     if(typeof fn!=='function') return;

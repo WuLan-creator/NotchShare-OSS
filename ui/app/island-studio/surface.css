@@ -8,7 +8,7 @@
   position:relative;inset:auto;transform:none;transition:none;flex:none;height:var(--full-height);
 }
 .island.light{color-scheme:light}
-.live .island:not(.small){width:min(var(--island-width,408px),var(--ns-work-width,100vw));container-type:inline-size}
+.live .island:not(.small){width:min(var(--island-width,584px),var(--ns-work-width,100vw));container-type:inline-size}
 .island .shell-body{width:100%;height:100%;left:0;position:absolute}
 .island .hdr{width:calc(50% - 20px)}
 .hdr :is(h1,p){text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
@@ -140,7 +140,8 @@
 .island.small:is(.stowed,[data-dock="left"],[data-dock="right"]) .strip>:is(canvas,span:not(.ns-capsule)){display:none}
 .live .island.small:is(.stowed,[data-dock="left"],[data-dock="right"]) .strip{padding:0;gap:0}
 .live .island.small.stowed .strip>b{display:block;height:3px;border-radius:4px}
-.live .island.small.stowed .strip>i{top:1px}
+.island.small.stowed .strip>i{display:none}
+.live .island.small.stowed:not([data-dock=left],[data-dock=right]) .strip>b{width:60px}
 .island .strip .ns-capsule{background:#050507}
 .island .strip .pill-info{text-align:left;line-height:1.3}
 .review .island{max-width:100%;margin:auto}
@@ -155,7 +156,7 @@
 .peek-title{display:flex;gap:7px;align-items:center;color:var(--accent-text);font-size:12px;font-weight:650}
 .peek-body strong{max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:15px}
 .pull-bar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);height:4px;width:44px;border-radius:2px;background:var(--text-3)}
-.island.peek #catSpriteCanvas{left:auto;right:7px;top:0;transform-origin:50% 0;transform:scale(.86)}
+.island.peek #catSpriteCanvas{left:auto;right:-5px;top:0;transform-origin:50% 0;transform:scale(.86)}
 .island.peek #catHit,.island.peek #catBubble{display:none}
 .island.peek::after{content:"";position:absolute;right:26px;top:109px;height:5px;width:85px;background:var(--text-3);border-radius:9px;pointer-events:none}
 .island.peek .pull-bar{display:none}
@@ -199,3 +200,20 @@
   .island .win-ctrls{display:grid;grid-template-columns:repeat(2,24px)}
   .island .hdr h1{font-size:20px}
 }
+
+/* A native light-dismiss popover keeps the six choices above scroll masks. */
+.island .pause-menu {
+  position:fixed;inset:clamp(56px,32vh,184px) 26px auto auto;margin:0;width:min(260px,90vw);
+  padding:10px;border:1px solid var(--platter-rim);border-radius:18px;color:var(--text-1);
+  background:#22242b;box-shadow:0 12px 32px #0004;text-align:start;
+}
+.island.light .pause-menu{background:#f5f6fb}
+.island .pause-menu:popover-open{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.island .pause-menu strong{grid-column:1/-1;font-size:12px;color:var(--text-2);padding:3px 6px 5px}
+.island .pause-menu button{font-size:13px;color:var(--text-1);height:34px;background:var(--ctrl-bg);border-radius:12px}
+.island .pause-menu button:hover,.island .pause-menu button:focus-visible{color:var(--accent-text);background:var(--accent-soft)}
+.island .pause-menu button[data-id="0"]{color:var(--accent-text);grid-column:1/-1}
+.island .feed-summary .pause-toggle{color:var(--text-1)}
+.island[data-quiet=true] .feed-summary .pause-toggle{background:var(--accent-soft);color:var(--accent-text)}
+.island[data-quiet=true] .tab-badge{display:none}
+@container(max-width:440px){.island .feed-summary .medallion{display:none}.island .feed-summary .capsule-btn{font-size:11px;padding:0 8px}}

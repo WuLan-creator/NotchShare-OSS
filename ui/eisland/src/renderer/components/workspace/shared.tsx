@@ -1,3 +1,4 @@
+import type {Item,Data as ToolData} from '../../../../../app/island-studio/tool-model.mjs';
 import {useEffect,useRef,type ReactNode,type ButtonHTMLAttributes} from 'react';
 import type {CandidateState,Peer} from '@notchshare/../sdk/candidate';
 import {paths} from './art';
@@ -8,6 +9,7 @@ export interface Preferences {
   showName:boolean;metric:string;workload:string;monitor:string;autoUpdate:boolean;quiet:boolean;wallpaper:boolean;
   fileNotices:boolean;todoNotices:boolean;siteNotices:boolean;updateNotices:boolean;remoteNotices:boolean;
   order:string[];hide:string[];pages:string[];
+  toolGrid:Item[];toolSources?:ToolData;searchEngine:string;muteUntil:number;
   todoPreset:string;todoOptions:Array<{id:string;enabled:boolean}>;
   chatKey:'Space'|'J'|'K'|'off';chatShortcutReady?:boolean;
   cpuNotices:boolean;ramNotices:boolean;diskNotices:boolean;latencyNotices:boolean;

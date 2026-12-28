@@ -153,7 +153,7 @@ async function run(){
       },'island_position_'+name,5000);
       await click(dockButton(2));await fits('left',r=>edge(r,true));await capture('24-left');
       await click(dockButton(3));await fits('right',r=>edge(r,false));
-      await click(dockButton(4));await fits('floating',r=>centered(r)&&r.y>area.y+2&&Math.abs(r.width-266)<=2);assertStrip(38,266);
+      await click(dockButton(4));await fits('floating',r=>centered(r)&&r.y>area.y+2&&Math.abs(r.width-132)<=2);assertStrip(12);
       await click('#main[data-page=island] .box .row:nth-child(2) .btn');
       await fits('restore',r=>centered(r)&&Math.abs(r.y-area.y)<=1&&Math.abs(r.width-132)<=2);assertStrip(6);
       check(await query(dockButton(1)+'[aria-pressed=true]'),'restore_top_not_selected');
@@ -251,16 +251,60 @@ async function run(){
   await nav('ssh');await capture('13-ssh');
   await nav('alerts');await capture('14-alerts');
   await nav('tools');await capture('14-tools');
-  for(let i=0;i<7;i++){
-    await click('#page .tools button:nth-child('+(i+1)+')');
+  check(!await query('#head [data-page-settings]'),'tools_should_not_open_page_management');
+  await until(()=>query('.tg-editor [data-item=search4]'),'tool_board');
+  const placed=id=>'.tg-editor [data-item='+id+']';
+  const dragTool=async(from,n)=>{
+    const gesture=(selector,cellIndex)=>{
+      const a=document.querySelector(selector),cell=document.querySelector('[data-cell="'+cellIndex+'"]');
+      const b=cell.getBoundingClientRect(),d=new DataTransfer();
+      const send=(el,type,r)=>el.dispatchEvent(new DragEvent(type,{dataTransfer:d,clientX:r.x+6,clientY:r.y+6,cancelable:true,bubbles:true}));
+      send(a,'dragstart',a.getBoundingClientRect());
+      send(cell,'dragover',b);send(cell,'drop',b);send(a,'dragend',b);
+      return !!d.types.length;
+    };
+    const didDrop=await evaluate('('+gesture.toString()+')('+JSON.stringify(from)+','+n+')');
+    check(didDrop,'tool_drag_start');
+  };
+  await dragTool('[data-available=clock2]',10);
+  await until(()=>query(placed('clock2')),'clock_drag');
+  check(!await query('[data-available=clock2]'),'unplaced_only');
+  await capture('14-tools-placed');
+  await click('[data-remove=clock2]');
+  await until(()=>query('[data-available=clock2]'),'clock_back');
+  await dragTool(placed('timer'),11);
+  await until(()=>evaluate("document.querySelector('[data-item=timer]').style.gridColumnStart==='4'"),'move_timer');
+  await click('[data-undo]');
+  await until(()=>evaluate("document.querySelector('[data-item=timer]').style.gridColumnStart==='2'"),'undo_move');
+  await click('[data-add=note2]');
+  await until(()=>query(placed('note2')),'add_note');
+  if(expectIsland){
+    await until(()=>island.webContents.executeJavaScript("document.querySelector('.small .strip')?.click();document.querySelector('.nav [data-act=tools]')?.click();true"),'select_tools');
+    await until(()=>island.webContents.executeJavaScript("!!document.querySelector('[data-item=note2] .tg-sheet')"),'tool_mirror');
+    const favorite=[{id:'first',url:'https://sample.test/path?private=1',title:'QA',note:'Island sample',folder:''}];
+    const storeFavorites=rows=>evaluate("window.api.storeWrite('url-favorites',"+JSON.stringify(rows)+")");
+    await storeFavorites(favorite);
+    await until(()=>query('.tg-editor [data-bookmark]'),'store_to_desktop');
+    await until(()=>island.webContents.executeJavaScript("document.querySelector('[data-bookmark]')?.textContent.includes('Island sample')"),'store_to_island');
+    check(await island.webContents.executeJavaScript("!document.querySelector('[data-bookmark]').outerHTML.includes('private=1')"),'hidden_query');
+    await storeFavorites([]);
+    await until(()=>island.webContents.executeJavaScript("!document.querySelector('[data-bookmark]')"),'forget_bookmark');
+    const islandTool=sel=>island.webContents.executeJavaScript("document.querySelector("+JSON.stringify(sel)+").click();true");
+    await islandTool('.tg-shortcut[data-tool-open=worldClock]');
+    await until(()=>query('#main[data-page=worldClock]'),'clock_from_island');
+    await islandTool('[data-act=tool-page]');
+    await until(()=>query('.tg-editor'),'layout_from_island');
+    log.island.tools=true;
+  }
+  await click('[data-reset-grid]');
+  await until(()=>query('[data-available=note2]'),'grid_reset');
+  const ids=['calculator','worldClock','urlFavorites','toolbox','note','timer','encodingService'];
+  for(const [i,id] of ids.entries()){
+    await click(placed(id)+' .tg-grab,[data-available='+id+'] .tg-launch');
+    await until(()=>query('#main[data-page='+id+']'),'enter_'+id);
     await capture((15+i)+'-tool');
-    if(i===3){
-      await click('[data-wallpaper-apply]');
-      await until(()=>query('[data-wallpaper-result=applied]'),'wallpaper write',5000);
-      await until(()=>evaluate('!!document.querySelector("#rail img.railImage")?.naturalWidth'),'wallpaper render',5000);
-      await capture('18-applied');
-    }
     await click('#head button');
+    await until(()=>query('.tg-editor'),'return_to_layout');
   }
   await nav('settings');await capture('22-general');
   let index=23;

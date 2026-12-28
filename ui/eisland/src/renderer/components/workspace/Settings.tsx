@@ -1,3 +1,4 @@
+import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
 import {ChatKey,TodoTimes} from './TodoTimes';
 import {lazy,Suspense,useEffect,useState} from 'react';
 import {labels as original,errorText} from '@notchshare/candidate-text';
@@ -126,7 +127,12 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
     {section==='sharing'&&<Sharing data={data}/>}
     {section==='todoSettings'&&enabled.has('todo')&&<TodoTimes pref={p} save={save}/>}
     {section==='bell'&&<>
-      <div className="box">{toggle('quiet','quietHint')}</div>
+      <div className="box">{toggle('quiet','quietHint')}
+        {p.muteUntil>Date.now()&&<Row title={toolLabels(p.language).pauseAlerts}
+          detail={toolLabels(p.language).until+' '+new Date(p.muteUntil).toLocaleString(p.language)}>
+          <Button onClick={()=>void save({muteUntil:0})}>{toolLabels(p.language).resumeAlerts}</Button>
+        </Row>}
+      </div>
       <Section title="islandEvents"/>
       <p className="note">{t('islandEventsHint')}</p>
       <div className="box" data-reminder-types>

@@ -1,3 +1,5 @@
+import {apps as toolApps} from '../../../../../app/island-studio/tool-model.mjs';
+import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
 import {reminders} from './reminder-data';
 import {Component,lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -28,7 +30,7 @@ const routes:Record<string,string>={bell:'bell',todoSettings:'todoSettings',shar
 const pageSettings:Record<string,[string,string]>={
   todo:['todoSettings','todoSettings'],alerts:['bell','alertSettings'],ssh:['sshSettings','monitorSettings'],
   site:['siteSettings','siteSettings'],ai:['models','models'],devices:['sharing','deviceSettings'],
-  clip:['sharing','clipboardSettings'],transfer:['bell','transferSettings'],tools:['layout','toolSettings']
+  clip:['sharing','clipboardSettings'],transfer:['bell','transferSettings']
 };
 function Loading(){return <div className="wait" role="status">{t('loading')}</div>;}
 class Boundary extends Component<{children:ReactNode},{error:boolean}>{
@@ -146,6 +148,11 @@ function Workspace(){
       }
       if(intent.dropFailed){say(t('transferFail'));return;}
       if(pg==='settings'){settings(routes[String(intent.view)]||'general');return;}
+      if(pg==='tools'){
+        go('tools');
+        if(toolApps.includes(String(intent.view)))setTool(String(intent.view));
+        return;
+      }
       if(pg==='files'){openFiles();if(intent.view==='incoming')setFiles('incoming');return;}
       if(pg==='server'){
         go('site');openSiteSection(intent.view==='sites'?'status':'requests',intent.siteIssue);return;
@@ -229,7 +236,7 @@ function Workspace(){
     <main id="main" data-page={title}>
       <header id="head">
         {tool&&!section&&<IconButton label="back" icon="prev" onClick={()=>setTool('')}/>}
-        <h1>{t(title)}</h1><span className="spacer"/>
+        <h1>{!section&&tool?toolLabels(preferences.language)[tool]:t(title)}</h1><span className="spacer"/>
         {!section&&page==='devices'&&<>
           <Button kind={state.peers.length?'btn':'primary'} icon="devices" label={state.peers.length?'pairs':'firstPair'} onClick={()=>setOverlay('pairs')}/>
           {(state.peers.length>0||remoteRequest)&&<Button kind="primary" icon="remote" label="remote" onClick={()=>setOverlay('remote')}/>}

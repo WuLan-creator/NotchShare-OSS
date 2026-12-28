@@ -29,16 +29,17 @@ import { useToolboxFeedbackNavigation } from '../hooks/useToolboxFeedbackNavigat
 import { useToolboxNavigation } from '../hooks/useToolboxNavigation';
 import { ToolboxPanel } from './ToolboxPanel';
 import { ToolboxSidebar } from './ToolboxSidebar';
+import type { ToolboxSidebarKey } from '../types';
 import type { ReactElement } from 'react';
 
 /**
  * 组合工具箱导航状态与展示组件。
  * @returns 最大展开模式工具箱页面。
  */
-export function ToolboxTab(): ReactElement {
+export function ToolboxTab({initial = 'index'}: {initial?: ToolboxSidebarKey} = {}): ReactElement {
   const { t, i18n } = useTranslation();
   const handleSoftwareFeedbackNavigate = useToolboxFeedbackNavigation();
-  const navigation = useToolboxNavigation(t, i18n.language);
+  const navigation = useToolboxNavigation(t, i18n.language, initial);
   return (
     <div className="max-expand-settings toolbox-tab-container">
       <div className="max-expand-settings-layout">

@@ -35,7 +35,8 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   const ses = live ? session.fromPath(path.join(profile,'linked')) : qa ? session.fromPartition('studio-qa') : session.defaultSession;
   const assets = new Set([
     'index.html','style.css','dock.css','dock.js','dock-model.mjs','tasks.js','locale.js',
-    'glass.css','cat.js','surface.css','live-ui.js','clip-view.css','clip-view.js','modules.js','studio.js'
+    'glass.css','cat.js','surface.css','live-ui.js','clip-view.css','clip-view.js','modules.js','studio.js',
+    'tool-model.mjs','tool-view.mjs','tool-board.mjs','tool-grid.css'
   ].map(name => pathToFileURL(path.join(dir, name)).href));
   ses.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !assets.has(details.url) }));
   ses.on('will-download', event => event.preventDefault());

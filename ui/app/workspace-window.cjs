@@ -2,6 +2,7 @@
 const {app,BrowserWindow,Menu,Tray,nativeImage,ipcMain,screen,globalShortcut,shell}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 const {Preferences,WindowActivity,compact,presentation,languageFor}=require('./workspace-settings.cjs');
+const {muteDeadline,quiet}=require('./workspace-settings.cjs');
 const {Island}=require('./workspace-island.cjs');
 const {isStudio,isTrial}=require('./island-studio/mode.cjs');
 const zh={peek:'显示并移动灵动岛',show:'打开 NotchShare',exit:'退出 NotchShare',title:'NotchShare',
@@ -61,7 +62,9 @@ function create({out,test,changed}){
   const system=systemLocale(),language=()=>languageFor(prefs.value.locale,system);
   const label=()=>labels(language());
   let chatKey;
-  const stateView=()=>({chatShortcutReady:chatKey?.ready,...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
+  const {ToolSources,searchURL}=require('./tool-sources.cjs');
+  const sources=new ToolSources(dir);
+  const stateView=()=>({toolSources:prefs.value.hide.includes('tools')?undefined:sources.snapshot(),chatShortcutReady:chatKey?.ready,...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
   const hidden=test&&process.env.NOTCH_QA_HIDDEN==='1',mac=process.platform==='darwin';
   const testRelease=hidden&&process.env.NOTCH_QA_RELEASE==='1';
   const preview=test&&!hidden&&isTrial()&&!process.env.NOTCH_INSTALL_ROOT&&process.env.NOTCH_ISLAND_PREVIEW==='1';
@@ -224,6 +227,8 @@ function create({out,test,changed}){
     if(!win||win.isDestroyed()||e.sender!==win.webContents||e.senderFrame!==e.sender.mainFrame)return;
     ready();
   };
+  const toolIcons=()=>hidden||prefs.value.hide.includes('tools')||
+    !prefs.value.toolGrid.some(({id})=>id==='search4'||id==='favorites2')?{}:sources.icons();
   const workspace={
     bind(fn){updateWindow=fn;fn(win);},
     get preferences(){return prefs.value;},
@@ -232,11 +237,12 @@ function create({out,test,changed}){
     idle:()=>!visible()&&activity.idle(),
     get economy(){return prefs.value.workload==='economy';},
     onState(state){lastState=state;state.workspace=stateView();refresh();},
-    allowed(kind){return !prefs.value.quiet&&prefs.value[kind]!==false;},
+    allowed(kind){return !quiet(prefs.value)&&prefs.value[kind]!==false;},
     action(action,fields){
       switch(action){
         case 'workspace_ready':ready();return true;
         case 'workspace_get':return stateView();
+        case 'workspace_tool_icons':return visible()?toolIcons():{};
         case 'workspace_support':{
           if(!visible()||!win||win.isDestroyed()||(!test&&!win.isVisible()))throw Error('invalid_request');
           const url=require('./desktop-support.cjs').supportURL(fields);
@@ -281,7 +287,16 @@ function create({out,test,changed}){
   }
   async function start(runtime){
     if(isStudio()&&['win32','darwin','linux'].includes(process.platform)){
-      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preview,preferences:prefs.value,onMove:setIsland});
+      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preview,preferences:prefs.value,onMove:setIsland,
+        async tool(name,value){
+          if(name==='icons')return toolIcons();
+          if(name==='engine')return setIsland({searchEngine:value}).searchEngine;
+          const target=name==='bookmark'?sources.resolve(value):name==='search'?searchURL(prefs.value.searchEngine,value):null;
+          if(!target)throw Error('invalid_request');
+          if(!hidden)await shell.openExternal(target);
+          return true;
+        },
+        pauseNotices:minutes=>setIsland({muteUntil:muteDeadline(minutes)}).muteUntil});
     }
     app.on('window-all-closed',()=>{});
     app.on('before-quit',()=>{quitting=true;});
@@ -330,7 +345,13 @@ function create({out,test,changed}){
     else if(!hidden&&!win.isVisible()&&!win.isMinimized()){activity.hide();releaseAfterIdle();}
     flush();
     const stop=services.stop;
-    return {...services,stop:async()=>{
+    return {...services,toolChanged(key){
+      if(sources.invalidate(key)&&lastState&&!prefs.value.hide.includes('tools')){
+        lastState.workspace=stateView();
+        refresh();
+        send('candidate:update',lastState);
+      }
+    },stop:async()=>{
       disposed=true;quitting=true;clearTimeout(closeTimer);
       ipcMain.removeListener('notchshare:workspace-ready',onReady);
       chatKey?.release();

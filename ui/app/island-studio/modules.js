@@ -3,7 +3,7 @@
   const tabs = {todo:'tasks',alerts:'alerts',clip:'clip',files:'files',ai:'ai',site:'site',ssh:'ssh',tools:'tools'}
   function layout(ids) {
     const pages=Array.isArray(ids) ? [...new Set(ids)].filter(id=>Object.hasOwn(tabs,id)) : ['todo','alerts','clip','files']
-    return {panes:pages.length ? pages.map(id=>tabs[id]) : ['tasks'],width:Math.min(584,408+Math.max(0,pages.length-4)*44)}
+    return {panes:pages.length ? pages.map(id=>tabs[id]) : ['tasks'],width:584}
   }
 
   // Only arithmetic, including unary signs and grouping. Never evaluate browser code.
@@ -217,15 +217,34 @@
         icon('right')+(rows?t.manageSsh:t.connectSsh)+'</button>'
       find('.server-list').scrollTop=scroll
     }
-    function tools() {
+    let board,boardTicket=0,toolState
+    const formula={get value(){return calcValue},set value(next){calcValue=next;calcError=false}}
+    function leaveBoard(locked=false){
+      boardTicket++
+      board?.stop(locked)
+      board=null
+    }
+    async function tools() {
+      const ticket=++boardTicket
+      el.innerHTML='<small class="module-status">'+t.loading+'</small>'
+      try{
+        const {mountBoard}=await import('./tool-board.mjs')
+        if(ticket!==boardTicket||visible!=='tools')return
+        board=mountBoard(el,toolState,{api,openCalculator,calculate,formula,mathError:t.mathError})
+      }catch{
+        if(ticket===boardTicket)el.innerHTML='<button type="button" data-module="tools" class="simulate">'+t.failedAction+' · '+t.moreTools+'</button>'
+      }
+    }
+    function openCalculator() {
+      leaveBoard()
       const symbols=['C','(',')','⌫','7','8','9','÷','4','5','6','×','1','2','3','−','0','.','=','+']
       el.innerHTML='<section class="module-card platter math"><input class="formula top-shelf" type="text" inputmode="decimal" maxlength="160" '+
         'aria-label="'+t.calculate+'" placeholder="0" autocomplete="off" spellcheck="false">'+
         '<div class="keys list-scroll">'+symbols.map((symbol,i)=>'<button type="button" data-key="'+symbol+'" class="'+
           (symbol==='='?'primary':i<4||i%4===3?'operator':'')+'" aria-label="'+
           (symbol==='C'?t.clearAll:symbol==='⌫'?t.backspace:symbol)+'">'+symbol+'</button>').join('')+'</div></section>'+
-        '<p class="module-status" role="status" hidden></p><button type="button" data-module="tools" class="simulate footer-action bottom-shelf">'+
-        icon('right')+t.moreTools+'</button>'
+        '<p class="module-status" role="status" hidden></p><button type="button" data-module="tool-home" class="simulate footer-action bottom-shelf">'+
+        icon('tools')+t.toolHome+'</button>'
       const input=find('.formula')
       input.value=calcValue
       if(calcError)notice(t.mathError)
@@ -256,6 +275,7 @@
       if(!control)return
       if(control.dataset.key&&visible==='tools'){key(control.dataset.key);return}
       const action=control.dataset.module
+      if(action==='tool-home'){void tools();return}
       if(action==='reset'){resetChat();chat()}
       else if(action==='send')void send()
       else if(['models','tools','ssh'].includes(action))open(action)
@@ -266,7 +286,12 @@
         const next=compact||locked||!['ai','ssh','tools'].includes(pane)?'':pane
         if((locked||!pages.includes('ai')) && (session||history.length||draft||inFlight))resetChat()
         if(locked||!pages.includes('tools')){calcValue='';calcError=false}
-        if(next===visible&&lang===language&&(next!=='ssh'||stamp===JSON.stringify(servers)))return
+        toolState=next==='tools'?workspace:undefined
+        if(next===visible&&lang===language&&(next!=='ssh'||stamp===JSON.stringify(servers))){
+          if(next==='tools')board?.update(workspace)
+          return
+        }
+        if(visible==='tools')leaveBoard(locked)
         if(visible==='ai'){cancel();epoch++;pendingProfile=null}
         visible=next
         lang=language
@@ -277,7 +302,7 @@
         else el.replaceChildren()
       },
       refreshModel,
-      get editing(){return visible==='ai'&&(inFlight||!!draft)},
+      get editing(){return (visible==='ai'&&(inFlight||!!draft))||!!board?.editing},
     }
   }
   if(typeof window!=='undefined')window.StudioModules={layout,mount}

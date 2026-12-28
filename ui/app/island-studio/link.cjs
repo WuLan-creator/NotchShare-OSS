@@ -2,6 +2,7 @@
 const {app,dialog,ipcMain,safeStorage,clipboard} = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
+const {apps}=require('./tool-model.mjs')
 const {createSites} = require('./live-sites.cjs')
 const {historyImage} = require('./clip-images.cjs')
 const {createFiles} = require('./live-files.cjs')
@@ -29,7 +30,7 @@ function siteView(state) {
   }))}
 }
 
-function createLive({open,allowed,qa,preview=false,preferences,onMove}) {
+function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotices,tool}) {
   let settings=preferences
   const profile = path.join(app.getPath(qa?'userData':'appData'),'notchshare-island-studio')
   fs.mkdirSync(profile,{recursive:true,mode:0o700})
@@ -79,7 +80,7 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove}) {
     offline=state.error==='core_unavailable'
     siteState=state.siteV2
     const locked=siteLocked()
-    const workspace=workspaceView(state.workspace,locked)
+    const workspace=workspaceView(state.workspace,locked,state.widgets)
     const hasSites=!locked && (workspace.pages.includes('alerts') || workspace.pages.includes('site'))
     if(locked || !workspace.pages.includes('ai')) chat.clear()
     const next = {...files.snapshot(state),offline,workspace,
@@ -104,6 +105,22 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove}) {
   }
   async function invoke(action,a,b) {
     if (action==='snapshot') { enabled=true;health();return snapshot && {...snapshot,siteV2:siteSnapshot()} }
+    if(action==='tool'){
+      if(!active('tools')||!siteAllowed())throw Error('clipboard_locked')
+      if(a==='note'){
+        if(typeof b?.note!=='string'||typeof b.previous!=='string')throw Error('invalid_request')
+        return handler.saveWidget({note:b.note},b.previous).note
+      }
+      if(a==='timer'){
+        if(!b)throw Error('invalid_request')
+        return handler.saveWidget({timer:b}).timer
+      }
+      return tool(a,b)
+    }
+    if(action==='notices-pause'){
+      if(!active('alerts')||!siteAllowed()||typeof pauseNotices!=='function')throw Error('invalid_request')
+      return pauseNotices(a)
+    }
     if(action==='ai-profile'){
       if(!active('ai')||!siteAllowed())throw Error('chat_locked')
       if(!handler?.models?.status()?.selected)await local.prepare()
@@ -148,7 +165,12 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove}) {
         open({page:'settings',view:a,activate:true})
         return true
       }
-      if (!['files','server','devices','tools'].includes(a)) throw Error('invalid_request')
+      if(a==='tools'){
+        if(!active('tools')||siteLocked()||(b!==undefined&&!apps.includes(b)))throw Error('invalid_request')
+        open({page:'tools',view:b||'tools',activate:true})
+        return true
+      }
+      if (!['files','server','devices'].includes(a)) throw Error('invalid_request')
       // A bare devices route means "pair a device" in the v102 renderer.
       // The desktop button should open the ordinary page, without a dialog.
       open({page:a,view:a==='devices'?'restore':a==='server'?'sites':a,activate:true})

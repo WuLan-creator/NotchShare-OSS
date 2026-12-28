@@ -97,7 +97,7 @@ button, input { font: inherit; color: inherit; }
   position: fixed;
   top: 38px;
   left: 50%;
-  width: var(--island-width,408px);
+  width: var(--island-width,584px);
   height: 582px;
   transform: translateX(calc(-50% + var(--dx, 0px)));
   border-radius: 32px;
@@ -191,7 +191,7 @@ button, input { font: inherit; color: inherit; }
   position: absolute;
   top: 0;
   left: 50%;
-  width: var(--island-width,408px);
+  width: var(--island-width,584px);
   height: 582px;
   margin-left: 0;
   transform-origin: 50% 0%;
@@ -308,9 +308,9 @@ button, input { font: inherit; color: inherit; }
 /* ================= Original Chi Artwork Live2D Sprite Rig ================= */
 #catSpriteCanvas {
   position: absolute;
-  left: calc(50% - 20px);
+  left: calc(50% - 52px);
   top: 4px;
-  width: 118px;
+  width: 164px;
   height: 136px;
   pointer-events: none;
   z-index: 6;

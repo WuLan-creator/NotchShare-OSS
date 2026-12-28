@@ -338,7 +338,14 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   captchaAssistant=new CaptchaAssistant({host:modules,kimi,changed:version=>{if(awakeUI())win.webContents.send('candidate:verification-changed',version);}});
   receive=new Receive({core,dialog,shell,window:()=>workspace?.studio?.parent||win,hold:ownedHold('receive'),defaultPath:app.getPath('downloads')});const initial=await core.call('status');receive.seed(initial.transfers);
   clip.locked=locks.size>0;
-  workspace?.studio?.bind({core,clip,models,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
+  const saveWidget=(fields,previous)=>{
+    if(previous!==undefined&&widgets.read().note!==previous)throw Error('note_changed');
+    if(locks.size)throw Error('clipboard_locked');
+    const saved=widgets.save(fields);
+    if(lastState){lastState.widgets=saved;publish();}
+    return saved;
+  };
+  workspace?.studio?.bind({core,clip,models,saveWidget,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
    siteV2:(action,fields)=>siteV2(action,fields,true)});
   if(persistent)for(const [name,fn] of Object.entries(lockEvents))powerMonitor.on(name,fn);
   let consoleGrants;
@@ -405,7 +412,11 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(action.startsWith('desktop_')||action.startsWith('todo_'))return desktop.action(action,fields);
    if(action==='status')return lastState||initial;
    if(['module_list','module_view','module_action','module_config'].includes(action))return modules.action(action,fields);
-   if(action==='widgets_get')return widgets.read();if(action==='widgets_save')return widgets.save(fields);
+   if(action==='widgets_get')return widgets.read();
+   if(action==='widgets_save'){
+     const {previous,...value}=fields;
+     return saveWidget(value,previous);
+   }
    if(action==='remote_status')return remote.state;if(action==='host_status')return core.call('host_status');
    if(action==='remote_console_grant'){
      if(!consoleGrants||locks.size||!awakeUI()||!win.isVisible()||

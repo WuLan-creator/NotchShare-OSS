@@ -495,9 +495,17 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const groups=[pref.todoNotices!==false&&t.tasks,pref.siteNotices!==false&&t.site,
       ['cpu','ram','disk'].some(key=>pref[key+'Notices']!==false)&&t.ssh,pref.latencyNotices!==false&&t.latencyShort]
     const caption=groups.filter(Boolean).join(' · ')||t.noticeOff
+    const paused=pref.muteUntil>Date.now()
+    const time=paused?new Intl.DateTimeFormat(t.language,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(pref.muteUntil):''
+    const pauseText=paused?t.pausedUntil.replace('{time}',time):t.pauseAlerts
+    const pauseButton='<button type="button" class="capsule-btn pause-toggle" popovertarget="pause-menu" aria-haspopup="dialog" aria-label="'+
+      esc(pauseText)+'">'+esc(paused?t.quietSummary:t.pauseAlerts)+'</button>'
+    const menu='<div id="pause-menu" class="pause-menu" popover aria-label="'+esc(t.pauseAlerts)+'" role="dialog"><strong>'+esc(pauseText)+'</strong>'+
+      [5,30,60,360,720,1440,...(paused?[0]:[])].map(n=>'<button type="button" data-act="live-pause" data-id="'+n+'">'+
+        esc(n?t['pause'+n]:t.endPause)+'</button>').join('')+'</div>'
     const summaryHTML='<span class="medallion m-blue">'+icon(isSite?'web':'alerts')+'</span><span class="r-body"><strong class="r-title">'+
-      esc(isSite?t.siteSources:pref.quiet?t.quietSummary:t.noticeSummary)+'</strong><small class="r-sub">'+esc(isSite?total+(total===1?t.oneSite:t.siteCount):caption)+'</small></span>'+
-      (isSite?'<span class="tag-pill tag-amber">'+count()+'</span>':btn('live-bell',t.alertSettings,'','capsule-btn'))
+      esc(isSite?t.siteSources:paused?pauseText:pref.quiet?t.quietSummary:t.noticeSummary)+'</strong><small class="r-sub">'+esc(isSite?total+(total===1?t.oneSite:t.siteCount):caption)+'</small></span>'+
+      (isSite?'<span class="tag-pill tag-amber">'+count()+'</span>':pauseButton+btn('live-bell',t.alertSettings,'','capsule-btn')+menu)
     if(summary && summary.innerHTML!==summaryHTML)summary.innerHTML=summaryHTML
     const empty='<div class="empty dropbox">'+icon('web')+
       (!total?(isSite?t.noSites:t.noAlerts):
@@ -569,7 +577,10 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       return reply.result
     }
     try {
-      if (action==='live-bell')await run(bridge.desktop('bell'))
+      if(action==='live-pause'){
+        document.getElementById('pause-menu')?.hidePopover()
+        await run(bridge.pauseNotices(Number(id)))
+      }else if (action==='live-bell')await run(bridge.desktop('bell'))
       else if(action==='live-choose'||action==='live-folder'||action==='live-drop'){
         const result=await run(dropped?bridge.stage(dropped):bridge.choose(action==='live-folder'))
         if (result) {selection=result;peer=''}

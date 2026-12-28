@@ -59,6 +59,22 @@ function attach(win) {
     assert.equal(event.sender,win.webContents)
     calls.push([action,a,b])
     if(action==='snapshot')return {result:state}
+    if(action==='notices-pause'){
+      const deadline=require('../../ui/app/workspace-settings.cjs').muteDeadline(a)
+      state.workspace.muteUntil=deadline
+      win.webContents.send('studio:snapshot',state)
+      return {result:deadline}
+    }
+    if(action==='tool'){
+      const w=state.workspace
+      if(a==='engine')w.searchEngine=b
+      else if(a==='note')w.toolData.note=b.note
+      else if(a==='timer')w.toolData.timer=b
+      else if(a==='search'||a==='bookmark')return {result:true}
+      else return {error:'invalid_request'}
+      win.webContents.send('studio:snapshot',state)
+      return {result:true}
+    }
     if(action==='todo-read')return {result:{revision:1,rows:[{id:'row1',text:'One task'}]}}
     if(action==='history-list')return {result:{enabled:true,persistent:true,rows:[
       {id:'sample',origin:'self',preview:'One clip',mime:'text/plain',at:Date.now()}
@@ -112,7 +128,7 @@ async function test() {
   assert.equal(calls.some(([name])=>name==='ai-profile'),false)
   const bounds=async n=>{
     const area=screen.getPrimaryDisplay().workArea
-    const width=Math.min(area.width,408+44*Math.max(0,n-4))
+    const width=Math.min(area.width,584)
     const height=Math.min(area.height,582)
     await wait(()=>Math.abs(win.getContentBounds().width-width)<=1&&Math.abs(win.getContentBounds().height-height)<=1,
       'fixed panel '+width+'x'+height)
@@ -138,10 +154,25 @@ async function test() {
       saved[method]=proto[method]
       proto[method]=function(...args){
         const mask=this.canvas.width===360&&this.canvas.height===442
-        if(mask&&method==='arc'&&args[2]>20)cat.eyes=[...cat.eyes.slice(-1),args[0]]
+        if(mask&&method==='arc'&&args[2]>20){
+          cat.eyes=[...cat.eyes.slice(-1),args[0]]
+          cat.points=[...(cat.points||[]).slice(-1),new DOMPoint(args[0],args[1])]
+        }
         if(mask&&method==='lineTo')cat.swirls++
         if(method==='fillText'&&args[0]==='♥')cat.hearts++
-        if(method==='drawImage'&&this.canvas.id==='pillCatCanvas')cat.mini++
+        if(method==='drawImage'&&args[0]?.width===360&&args[0].height===442){
+          const m=this.getTransform(),angle=Math.atan2(m.b,m.a)+Math.atan2(76.02,86.28)
+          if(this.canvas.id==='pillCatCanvas'){cat.mini++;cat.miniAngle=angle}
+          if(this.canvas.id==='catSpriteCanvas'){
+            cat.angle=angle
+            if(cat.points?.length===2){
+              cat.gaze=cat.points.map((p,i)=>m.transformPoint(p).x-m.transformPoint(i?new DOMPoint(216.84,232.5):new DOMPoint(130.56,156.48)).x)
+            }
+            const ratio=this.canvas.width/164
+            const p=m.transformPoint(new DOMPoint(173.7,194.49))
+            cat.mid=[p.x/ratio,p.y/ratio]
+          }
+        }
         return saved[method].apply(this,args)
       }
     }
@@ -158,27 +189,40 @@ async function test() {
     cat.move(-130,170)
   }
   await run('('+probeCat.toString()+')()')
-  await wait(()=>run('catProbe.eyes.length===2 && catProbe.eyes[0]<128'),'both pupils follow left')
-  await run('catProbe.move(168,166)')
-  await wait(()=>run('catProbe.eyes[0]>134 && catProbe.eyes[1]>217'),'both pupils follow right')
-  await run('catProbe.move(57,57)')
+  await wait(()=>run('catProbe.eyes.length===2 && catProbe.eyes[0]<128 && catProbe.angle>.76'),'left pointer tilts right')
+  await run('catProbe.move(-80,24)')
+  await wait(()=>run('catProbe.angle>.78 && catProbe.eyes[0]<128'),'above shoulder holds tilt')
+  await run('catProbe.move(210,160)')
+  await wait(()=>run('catProbe.angle<-.76'),'right pointer tilts left')
+  await run('catProbe.move(79.4,260)')
+  await wait(()=>run('Math.abs(catProbe.angle)<.02'),'upright below neck')
+  await run('catProbe.move(...catProbe.mid)')
   await wait(()=>run('catProbe.eyes[0]>135 && catProbe.eyes[1]<212'),'converge between eyes')
   await wait(()=>run('catProbe.swirls>100'),'dizzy animation')
   await run('catProbe.move(-130,175)')
   await wait(()=>run('catProbe.eyes[0]<128'),'return to normal')
-  await run('catProbe.move(24,28);catProbe.move(80,28);catProbe.move(25,28)')
+  await run('catProbe.move(77,28);catProbe.move(113,28);catProbe.move(80,28)')
   await wait(()=>run('catProbe.hearts>0'),'stroke head')
   await click('#catHit')
   await wait(()=>run("!document.querySelector('#catBubble').textContent.includes('呼噜')"),'tap')
   await run("document.querySelector('#catHit').dispatchEvent(new MouseEvent('dblclick'))")
   await wait(()=>run("document.querySelector('#catBubble').textContent.includes('歪头')"),'double click')
   await click('[data-act=small]')
-  await wait(()=>run('catProbe.mini>0'),'collapsed cat')
+  await waitFor('.stowed .strip')
+  assert.equal(await has('#pillCatCanvas'),false)
+  assert.equal(await has('.strip>i'),false)
+  await click('.strip')
+  event({sensors:[{metric:'latency',name:'Test',value:355,index:1}]})
+  await waitFor('[data-act=alerts] b')
+  await click('[data-act=small]')
+  await wait(()=>run('catProbe.mini>0 && Math.abs(catProbe.miniAngle)<.001'),'upright collapsed cat')
+  event({sensors:[]})
+  await waitFor('.stowed .strip')
   await click('.strip')
   await run("(()=>{const a=document.querySelector('.text');a.value='a';a.dispatchEvent(new Event('input',{bubbles:true}))})()")
-  await wait(()=>run('catProbe.eyes[0]<128'),'typing at left')
-  await run("(()=>{const a=document.querySelector('.text');a.value='W'.repeat(25);a.dispatchEvent(new Event('input',{bubbles:true}))})()")
-  await wait(()=>run('catProbe.eyes[0]>133'),'gaze follows the caret')
+  await wait(()=>run('catProbe.gaze.every(x=>x<-.8)'),'typing at left')
+  await run("(()=>{const a=document.querySelector('.text');a.value='W'.repeat(35);a.dispatchEvent(new Event('input',{bubbles:true}))})()")
+  await wait(()=>run('catProbe.gaze.every(x=>x>.8)'),'gaze follows the caret')
   await run("(()=>{const a=document.querySelector('.text');a.value='';a.dispatchEvent(new Event('input',{bubbles:true}));catProbe.restore()})()")
   await bounds(4)
   console.log('ok real cat layers, gaze, convergence, recovery, pet, tap, tilt, peek and typing')
@@ -253,6 +297,31 @@ async function test() {
   assert.ok(await run(get('.linked-alert-rows')+".textContent.includes('325 ms')"))
   await click('[data-act=live-bell]')
   await wait(()=>calls.some(([name,target])=>name==='desktop'&&target==='bell'),'open reminders directly')
+  event({sensors:[sensor],quiet:false})
+  await wait(()=>run(get('.island')+".dataset.quiet==='false'"),'dnd off')
+  await click('.pause-toggle')
+  await waitFor('.pause-menu:popover-open')
+  assert.deepEqual(await run("Array.from(document.querySelectorAll('.pause-menu button'),b=>+b.dataset.id)"),[5,30,60,360,720,1440])
+  await click('.pause-menu [data-id="30"]')
+  await wait(()=>state.workspace.muteUntil>Date.now()+29*60000,'pause for 30 minutes')
+  await waitFor('.small.stowed')
+  event({sensors:[sensor,{...sensor,index:2,name:'Second'}]})
+  await delay(150)
+  assert.equal(await has('.peek-body'),false)
+  assert.equal(await has('#pillCatCanvas'),false)
+  event({muteUntil:Date.now()+180})
+  await waitFor('.small:not(.stowed) #pillCatCanvas')
+  await click('.strip')
+  await tab('alerts')
+  await click('.pause-toggle')
+  await click('.pause-menu [data-id="5"]')
+  await waitFor('.small.stowed')
+  await click('.strip')
+  await tab('alerts')
+  await click('.pause-toggle')
+  await wait(()=>run('!!'+get('.pause-menu [data-id="0"]')),'resume choice')
+  await click('.pause-menu [data-id="0"]')
+  await wait(()=>!state.workspace.muteUntil,'manual resume')
   event({sensors:[],quiet:false})
   await click('[data-act=small]')
   const due={id:'due',text:'Priority reminder',alert:true,dueAt:now-500,nextPrompt:now-500}
@@ -289,7 +358,7 @@ async function test() {
     await wait(()=>run('document.documentElement.lang==='+JSON.stringify(language)),language)
     for(const [name,selector] of Object.entries({
       tasks:'.entry',alerts:'.linked-alert-rows',clip:'.clip-body',files:'.drop-buttons',
-      ai:'.ask-text:enabled',site:'.site-status li',ssh:'.server-card',tools:'.formula'
+      ai:'.ask-text:enabled',site:'.site-status li',ssh:'.server-card',tools:'.tg-query'
     })){
       await tab(name)
       await waitFor(selector)
@@ -313,8 +382,52 @@ async function test() {
   event({servers:originalServers})
   await tab('tools')
   console.log('ok four locales, all eight pages, public and paired sites, SSH metrics and tab widths')
+  await waitFor('.tg-board')
+  await click('[data-act=tool-page]')
+  await wait(()=>calls.some(([action,page])=>action==='desktop'&&page==='tools'),'settings opens tools')
+  await click('[data-tool-open=calculator]')
+  await waitFor('.formula')
   for(const key of ['1','+','2','×','4','='])await click('[data-key="'+key+'"]')
   assert.equal(await run(get('.formula')+'.value'),'9')
+  await click('[data-module=tool-home]')
+  await waitFor('.tg-query')
+  const toolData={cities:[{timezone:'Asia/Shanghai',label:'上海'},{timezone:'America/New_York',label:'纽约'}],
+    links:['google.com','baidu.com','gemini.google.com','bilibili.com'].map((host,i)=>({key:'key'+i,name:['Google','百度','Gemini','哔哩哔哩'][i],host})),
+    note:'One idea',timer:{deadline:0,remaining:900000,completed:false}}
+  const toolGrid=[{id:'search4',x:0,y:0},{id:'clock2',x:0,y:2},{id:'timer2',x:2,y:2}]
+  event({toolGrid,toolData,searchEngine:'google'})
+  await waitFor('.tg-time time')
+  await click('[data-bookmark=key1]')
+  await click('.tg-engine')
+  await waitFor('.tg-providers:popover-open')
+  await click('[data-engine=baidu]')
+  await wait(()=>state.workspace.searchEngine==='baidu','provider')
+  await run("(()=>{const a=document.querySelector('.tg-query');a.value='猫 & Hello';a.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}))})()")
+  await click('.tg-go')
+  await wait(()=>calls.filter(([a,b,c])=>a==='tool'&&b==='search'&&c==='猫 & Hello').length===2,'Enter and click search')
+  await click('.tg-start')
+  await wait(()=>toolData.timer.deadline>Date.now(),'start widget timer')
+  await click('.tg-start')
+  await wait(()=>!toolData.timer.deadline&&toolData.timer.remaining>0,'pause widget timer')
+  const second=[{id:'favorites2',x:0,y:0},{id:'note2',x:2,y:0},{id:'calculator2',x:0,y:2},{id:'clock2',x:2,y:2}]
+  event({toolGrid:second})
+  await waitFor('.tg-expression')
+  assert.equal(await run("document.querySelectorAll('.tg-book').length"),4)
+  for(const key of ['C','8','÷','4','='])await click('[data-symbol="'+key+'"]')
+  assert.equal(await run(get('.tg-expression')+'.value'),'2')
+  await run("(()=>{const a=document.querySelector('.tg-sheet');a.value='saved text';a.dispatchEvent(new Event('input',{bubbles:true}))})()")
+  await wait(()=>toolData.note==='saved text','save note')
+  event({toolGrid:[{id:'noteWide',x:0,y:0},{id:'note2',x:2,y:2}]})
+  await waitFor('[data-item=noteWide]')
+  assert.deepEqual(await run("Array.from(document.querySelectorAll('.tg-sheet'),i=>i.value)"),['saved text','saved text'])
+  event({toolGrid:[{id:'noteTall',x:1,y:0}]})
+  await waitFor('[data-item=noteTall]')
+  event({locked:true})
+  await wait(()=>run("!document.querySelector('.tg-sheet')"),'lock removes notes')
+  event({locked:false,toolGrid:undefined,toolData:undefined})
+  await waitFor('.strip')
+  await click('.strip')
+  console.log('ok synced widgets, notes, clocks, timer, calculator, bookmark and search IPC')
   await tab('ai')
   await waitFor('.ask-text:enabled')
   await waitFor('[data-module=send]:enabled')
@@ -358,12 +471,12 @@ async function test() {
   assert.equal(calls.filter(([name])=>name==='site_v2_action').length,1)
   source.tasks=[]
   event({pages:['tools','todo','alerts']})
-  await waitFor('.formula')
+  await waitFor('.tg-query')
   assert.deepEqual(await pages(),['tools','tasks','alerts'])
-  await wait(()=>Math.abs(win.getContentBounds().width-408)<=1,'restore narrow window')
+  await wait(()=>Math.abs(win.getContentBounds().width-584)<=1,'restore fixed width')
   await click('[data-act=small]')
   await click('.strip')
-  await waitFor('.formula')
+  await waitFor('.tg-query')
   await tab('tasks')
   await waitFor('.entry')
   event({language:'en-US'})

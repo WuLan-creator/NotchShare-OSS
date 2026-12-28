@@ -20,6 +20,7 @@
     files:'M3 6q0-2 2-2h4l3 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18',
     ai:'M4 5h11q2 0 2 2v8q0 2-2 2H9l-5 4v-4q-2 0-2-2V7q0-2 2-2ZM6 10h6M6 13h3M19 2v6m-3-3h6',
     ssh:'M4 4h16q1 0 1 1v5H3V5q0-1 1-1ZM3 14h18v5q0 1-1 1H4q-1 0-1-1ZM7 7h1M7 17h1',
+    gear:'M9 4l1-2h4l1 2 2 1 2-.4 2 3.5-1.6 2v3.8l1.6 2-2 3.5-2-.4-2 1-1 2h-4l-1-2-2-1-2 .4-2-3.5 1.6-2v-3.8L3 8.1l2-3.5 2 .4zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
     tools:'M4 7h16q1 0 1 1v11q0 1-1 1H4q-1 0-1-1V8q0-1 1-1ZM8 7V4h8v3M3 12h18m-9 0v2',
     date:'M4 6q0-1 2-1h12q2 0 2 1v13q0 2-2 2H6q-2 0-2-2ZM4 10h16M8 3v4m8-4v4M9 14h.1M13 14h.1',
     close:'M6 6l12 12M18 6 6 18', up:'m6 15 6-6 6 6', right:'m10 6 6 6-6 6', done:'M5 12l5 5 9-10',
@@ -60,7 +61,8 @@
   let site = '', siteWake = 0, offer = '', upload = '', target = '', demoDue = false
   let timer, hide, hover, isComposing = false, dragging = null, lastSize = '', over = false
   let previousDue = new Set(), blockHover = false
-  let peek=null, reading=null, liftTimer, stowTimer, stowed=false, dock='top', autoHide=true
+  let peek=null, reading=null, liftTimer, stowed=true, dock='top'
+  const quiet=()=>workspace.quiet===true||workspace.muteUntil>Date.now()
   let lastSensors=new Set()
   const sensors=()=>workspace.locked?[]:workspace.sensors||[]
   const sensorId=row=>JSON.stringify([row.metric,row.name,row.index])
@@ -185,6 +187,7 @@
       '<div class="shell shell-body"><button class="grip grabber-wrap" aria-label="'+grip+'"><span class="grabber"></span><span class="grab-tip">'+grip+'</span></button>'+
       '<div class="opts win-ctrls">'+(host ? btn('theme','','dawn','wbtn',t.change) : '')+
       (host?btn('pin','','pin','wbtn',t.pinTop):'')+btn('small','','up','wbtn',t.collapse)+(host?.live ? btn('live-desktop','','screen','wbtn is-on',t.desk) : host ? btn('quit','','close','wbtn',t.quit) : '')+'</div>'+
+      (host?.live?btn('tool-page',t.toolPage,'gear','tool-customize capsule-btn'):'')+
       (host?'<div class="palette platter" hidden>'+btn('auto',t.themeAuto,'screen')+btn('night',t.night,'night')+btn('dawn',t.dawn,'dawn')+'</div>':'')+
       '<header class="hero hdr"><h1></h1><p></p></header>'+
       '<div class="pane pages"><section class="todo page active"><div class="top-shelf"><div class="quick composer">'+icon('add')+
@@ -222,7 +225,6 @@
     const timingChanged=next.todoPreset!==workspace.todoPreset || JSON.stringify(next.todoOptions)!==JSON.stringify(workspace.todoOptions)
     workspace=next
     if(languageChanged)Object.assign(t,window.StudioLocale[next.language])
-    for(const view of views)view.dataset.quiet=String(!!workspace.quiet)
     if(host && theme!==resolveTheme()){
       theme=resolveTheme()
       views[0].classList.toggle('dawn',theme==='dawn')
@@ -258,6 +260,11 @@
       describe('.strip',hoverEnabled?t.show:t.showClick)
       describe('.grip',t.grip)
       describe('[data-act=small]',t.collapse)
+      const gear=find(view,'[data-act=tool-page]')
+      if(gear){
+        describe('[data-act=tool-page]',t.toolPage)
+        gear.lastChild.textContent=t.toolPage
+      }
       describe('[data-act=live-desktop]',t.desk)
       describe('[data-act=save]',t.save+' · '+t.send)
       describe('.text',t.quick)
@@ -275,17 +282,24 @@
     }
   }
   function refreshLive(focus) {
+    const wasPaused=workspace.muteUntil>Date.now()
     syncWorkspace()
+    if(!wasPaused&&workspace.muteUntil>Date.now()&&!compact&&pane==='alerts'&&!linked?.editingSite){
+      reading=null
+      shrink(true)
+    }
     const readings=sensors()
     const added=readings.find(row=>!lastSensors.has(sensorId(row)))
     if(!workspace.locked)lastSensors=new Set(readings.map(sensorId))
     if(workspace.locked){
       reading=null
       if(!compact||peek)shrink(true)
+      else paint()
       return
     }
     if(peek&&!currentPeek(peek))shrink(true)
-    if(focus==='alerts'&&linked?.newIncident && !workspace.quiet){
+    if(quiet())focus=null
+    if(focus==='alerts'&&linked?.newIncident){
       const item=linked.newIncident
       if(preview({type:'site',target:enabled('alerts')?'alerts':'site',item,title:t.web,text:[item.name,item.detail].filter(Boolean).join(' · ')}))return
     }
@@ -451,6 +465,13 @@
     const pending=((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount+resources.length
     const needsSummary=[due.length||demoDue,siteCount,resources.length].filter(Boolean).length>1||resources.length>1
     const incoming=enabled('files')?(linked?linked.offers():Number(offer==='offered')):0
+    // A pending to-do is not a reminder until it is due. Keep the strip
+    // small through updates, hover delay, re-docking and resume from sleep.
+    const slim=!!workspace.locked||quiet()||(!pending&&(!incoming||workspace.fileNotices===false))
+    if(slim!==stowed){
+      stowed=slim
+      if(compact&&!peek)frame()
+    }
     // Task IPC and workspace telemetry arrive independently on cold start.
     // A repaint at the deadline can beat the timer. Consume the edge once,
     // after notification preferences are known and before preview re-enters paint.
@@ -470,8 +491,9 @@
       find(view,'.hero p').textContent = pane==='tasks'?stamp+(host&&!host.release?'  ·  '+t.start:''):
         pane==='clip'?t.clipHint:pane==='alerts'?pending+' '+(pending===1?t.oneAlert:t.pending):
         pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:t[pane+'Hint']
-      find(view,'.strip>i').hidden = !pending && !incoming
-      find(view,'.pill-info').innerHTML=esc(incoming?t.files+' '+incoming:t.alerts+' '+pending)+' <span>· '+esc(t.tasks)+' '+active.length+'</span>'
+      view.dataset.quiet=String(quiet())
+      find(view,'.strip>i').hidden=true
+      find(view,'.pill-info').innerHTML=esc(incoming&&workspace.fileNotices!==false?t.files+' '+incoming:t.alerts+' '+pending)+' <span>· '+esc(t.tasks)+' '+active.length+'</span>'
       find(view,'.composer').classList.toggle('ready',!!find(view,'.text').value.trim())
       find(view,'.todo').hidden = pane!=='tasks'
       const hasEvents=!compact && ['alerts','files','site'].includes(pane)
@@ -530,7 +552,7 @@
     schedule()
   }
   function currentPeek(item){
-    if(workspace.locked||workspace.quiet||!enabled(item.target))return false
+    if(workspace.locked||quiet()||!enabled(item.target))return false
     if(item.type==='todo')return dueRows().some(task=>eventKey(task)===item.key)
     if(item.type==='site')return workspace.siteNotices!==false && linked?.activeIncident(item.item)
     return sensors().some(row=>sensorId(row)===item.id)
@@ -552,14 +574,9 @@
     }
     resize()
   }
-  function settle(){
-    clearTimeout(stowTimer)
-    if(compact&&!peek&&host&&dock==='top'&&autoHide&&!over&&!dragging)
-      stowTimer=setTimeout(()=>{if(compact&&!peek&&!over&&!dragging){stowed=true;frame()}},2600)
-  }
   function preview(item){
     if(!host||!compact||dragging||!currentPeek(item))return false
-    clearTimeout(hide);clearTimeout(hover);clearTimeout(stowTimer);clearTimeout(liftTimer)
+    clearTimeout(hide);clearTimeout(hover);clearTimeout(liftTimer)
     liftTimer=null
     peek=item;reading=null
     frame();paint()
@@ -596,7 +613,8 @@
   }
   function shrink(yes) {
     clearTimeout(liftTimer);liftTimer=null
-    clearTimeout(stowTimer);stowed=false;peek=null
+    peek=null
+    document.getElementById('pause-menu')?.hidePopover()
     if(yes)reading=null
     const reopening = compact && !yes
     clearTimeout(hide)
@@ -613,7 +631,6 @@
       mode = 'bar'
     } else if (mode==='bar') mode='tabQuick'
     frame()
-    settle()
     paint()
     if (reopening && pane==='tasks') resetTaskScroll()
   }
@@ -634,14 +651,14 @@
   // Keep a single deadline timer, including when the trial is compact.
   function schedule() {
     clearTimeout(timer)
-    const next = Math.min(tasks.nextAt() || Infinity,siteWake || Infinity)
+    const next = Math.min(tasks.nextAt() || Infinity,siteWake || Infinity,workspace.muteUntil>Date.now()?workspace.muteUntil:Infinity)
     if (Number.isFinite(next)) timer = setTimeout(tick,Math.min(2147483647,Math.max(10,next-Date.now()+5)))
   }
   function tick() {
     const newSite = siteWake && Date.now()>=siteWake
     if (newSite) { siteWake=0; site='down' }
     if(peek&&!currentPeek(peek))shrink(true)
-    if(compact&&newSite){pane='alerts';shrink(false);maybeHide(8000)}
+    if(compact&&newSite&&!quiet()){pane='alerts';shrink(false);maybeHide(8000)}
     else paint()
   }
   function scenario(name) {
@@ -682,10 +699,12 @@
         return
       case 'quit': host.quit(); return
       case 'pin': host?.togglePin?.(); return
+      case 'tool-page': void host.live.desktop('tools');return
       case 'small': shrink(true); return
       case 'save': save(view); return
       case 'tasks': case 'alerts': case 'clip': case 'files': case 'site': case 'ai': case 'ssh': case 'tools':
         if(!enabled(a))return
+      document.getElementById('pause-menu')?.hidePopover()
         reading=null
         if (a==='tasks') history=false
         pane=a
@@ -723,6 +742,7 @@
     })
   }
   document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented || root.querySelector(':popover-open'))return
     if (e.key==='Escape' && !e.isComposing && !isComposing) shrink(true)
   })
   for (const view of views) {
@@ -775,7 +795,7 @@
       const curIdx = layout.panes.indexOf(pane);
       const nextIdx = curIdx + step;
       if (nextIdx < 0 || nextIdx >= layout.panes.length) {
-        // Reached start (待办) or end (文件): clamp cleanly & give subtle Apple rubber-band feedback
+        // Reached the first or last enabled page: clamp cleanly & give subtle Apple rubber-band feedback
         nudgeDockEdge(curIdx, step);
         return;
       }
@@ -785,7 +805,7 @@
     }, { passive: false });
     view.addEventListener('wheel',e=>{
       if(compact)return
-      if(e.target.closest('.tab-dock,.list-scroll'))return
+      if(e.target.closest('.tab-dock,.list-scroll,textarea,:popover-open'))return
       const list=find(view,'.page.active .list-scroll')
       if(!list)return
       e.preventDefault()
@@ -818,7 +838,6 @@
     el.addEventListener('click',e=>{if (e.detail===0) shrink(!strip)})
     if (strip) {
       el.addEventListener('pointerenter',()=>{
-        if(stowed){stowed=false;frame()}
         clearTimeout(hover)
         if (hoverEnabled && !blockHover && !dragging && compact) hover=setTimeout(()=>{if (hoverEnabled && !dragging && compact) shrink(false)},210)
       })
@@ -829,8 +848,8 @@
     const bubble=find(el,'.peek-body')
     bubble.addEventListener('click',readPeek)
     bubble.addEventListener('pointerenter',()=>{if(peek&&!liftTimer)readPeek()})
-    el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null;clearTimeout(stowTimer)})
-    el.addEventListener('pointerleave',()=>{over=false;blockHover=false;settle();maybeHide()})
+    el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null})
+    el.addEventListener('pointerleave',()=>{over=false;blockHover=false;maybeHide()})
   }
   window.addEventListener('focus',()=>{for(const utility of utilities.values())utility.refreshModel()})
   window.addEventListener('blur',()=>{
@@ -904,11 +923,7 @@
   }
   host?.onDock?.(options=>{
     if(typeof options.hover==='boolean')hoverEnabled=options.hover
-    if(dock!==options.dock||autoHide!==options.autoHide){
-      dock=options.dock;autoHide=options.autoHide
-      if(stowed){stowed=false;frame()}
-      settle()
-    }
+    dock=options.dock
     showPin()
     if(!hoverEnabled)clearTimeout(hover)
     for(const el of all(root,'.strip'))el.setAttribute('aria-label',hoverEnabled?t.show:t.showClick)
