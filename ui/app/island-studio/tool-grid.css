@@ -156,3 +156,19 @@
 
 .island.light .tg-board .tg-providers{background:#fff}
 .tg-save-status[role=alert]{color:var(--tone)}
+
+/* Full-page tools use the space above the fixed back button. */
+.island .tool-frame{position:relative;flex:1;min-height:0;overflow:hidden;margin:5px 0 8px;border-radius:21px;display:grid;place-items:center}
+.island .tool-frame .module-status{font-size:13px;color:var(--text-2)}
+.island .tg-scroll:has([data-full]){margin-bottom:8px}
+.island .tg-board[data-full]{min-height:240px;grid-template:1fr / 1fr}
+.island .tg-board[data-full]:not([data-full=toolbox]) .tg-tile{grid-area:1/1!important}
+.island .tg-board[data-full=toolbox]{grid-template:repeat(2,minmax(0,1fr))/repeat(4,minmax(0,1fr))}
+.island .tg-board[data-full=toolbox] .tg-tile{border-radius:20px;background:var(--platter);box-shadow:inset 0 0 0 .5px var(--platter-rim)}
+.island .tg-board[data-full=toolbox] .tg-shortcut{font-size:13px;gap:13px}
+.island .tg-board[data-full=note] .tg-sheet{width:100%;height:100%;font-size:16px;line-height:30px;padding:6px 7px;background-size:100% 30px;mask-image:none}
+.island .tg-board[data-full=timer] .tg-digits{font-size:clamp(46px,16vw,92px);letter-spacing:-.035em}
+.island .tg-board[data-full=timer] .tg-timer-controls{max-width:355px;margin:0 auto 18px;width:100%;gap:10px}
+.island .tg-board[data-full=timer] .tg-timer-controls :is(button,label){height:40px;border-radius:20px;font-size:15px}
+.island .tg-board[data-full=timer] .tg-timer-controls .tg-reset{width:40px}
+.island .tg-board[data-full=timer] .tg-timer-controls .tg-start{flex:1}

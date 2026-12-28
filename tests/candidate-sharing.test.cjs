@@ -8,18 +8,31 @@ function fixture(platform='win32'){
   const core={async call(a){if(a==='status')return {id:'local'};return {};}};
   const file=path.join(folder,'sharing.json'),s=new Sharing({core,kvm,clip,file,platform});return {s,kvm,clip,core,calls,file,cleanup:()=>fs.rmSync(folder,{recursive:true})};
 }
-test('paired LAN auto-enables both features; relay pauses only keyboard; LAN restores',async()=>{
+test('pairing alone never grants clipboard sharing; relay pauses only keyboard after opt-in',async()=>{
   const f=fixture();try{
-    const peer={id:'paired',online:true,path:'direct'};await f.s.update({peers:[peer]});assert.equal(f.clip.state.enabled,true);assert.equal(f.kvm.state.role,'duplex');assert.equal(f.kvm.state.side,'right');
+    const peer={id:'paired',online:true,path:'direct'};await f.s.update({peers:[peer]});assert.equal(f.clip.state.enabled,false);assert.equal(f.kvm.state.role,'duplex');assert.equal(f.kvm.state.side,'right');
+    assert.equal(f.s.settings.clipboard,false);assert.equal(f.calls.some(c=>c[0]==='clip'),false);
+    await f.s.set('clipboard',true,'paired');await f.s.update({peers:[peer]});assert.equal(f.clip.state.enabled,true);
     await f.s.update({peers:[{...peer,path:'relay'}]});assert.equal(f.kvm.state.enabled,false);assert.equal(f.clip.state.enabled,true);assert.equal(f.s.settings.keyboard,true);
     f.s.lastAttempt=0;await f.s.update({peers:[peer]});assert.equal(f.kvm.state.enabled,true);
   }finally{f.cleanup();}
 });
+test('upgrades retain the saved clipboard choice and the legacy default only for a saved peer',async()=>{
+  const f=fixture();
+  try{
+    for(const [settings,enabled] of [[{peer:'old'},true],[{peer:'old',clipboard:true},true],
+      [{peer:'old',clipboard:false},false],[{},false],[{peer:''},false]]){
+      fs.writeFileSync(f.file,JSON.stringify(settings));
+      const restored=new Sharing({core:f.core,kvm:f.kvm,clip:f.clip,file:f.file});
+      assert.equal(restored.state.clipboard,enabled);
+    }
+  }finally{f.cleanup();}
+});
 test('direct public path is rejected before native capture while clipboard remains enabled',async()=>{
-  const f=fixture();try{f.core.call=async()=>{throw Error('kvm_lan_required');};await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});assert.equal(f.clip.state.enabled,true);assert.equal(f.kvm.state.enabled,false);assert.equal(f.s.state.reason,'kvm_lan_required');assert.equal(f.calls.some(c=>c[0]==='kvm'),false);}finally{f.cleanup();}
+  const f=fixture();try{await f.s.set('clipboard',true,'paired');f.core.call=async()=>{throw Error('kvm_lan_required');};await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});assert.equal(f.clip.state.enabled,true);assert.equal(f.kvm.state.enabled,false);assert.equal(f.s.state.reason,'kvm_lan_required');assert.equal(f.calls.some(c=>c[0]==='kvm'),false);}finally{f.cleanup();}
 });
 test('UOS default mirrors Windows; live layout and explicit pause survive restart',async()=>{
-  const f=fixture('linux');try{assert.equal(f.s.settings.side,'left');await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});await f.s.layout('right');assert.equal(f.kvm.state.enabled,true);await f.s.set('keyboard',false);await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});assert.equal(f.kvm.state.enabled,false);assert.equal(f.clip.state.enabled,true);const next=new Sharing({core:f.core,kvm:f.kvm,clip:f.clip,file:f.file,platform:'linux'});assert.equal(next.settings.side,'right');assert.equal(next.settings.keyboard,false);}finally{f.cleanup();}
+  const f=fixture('linux');try{assert.equal(f.s.settings.side,'left');await f.s.set('clipboard',true,'paired');await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});await f.s.layout('right');assert.equal(f.kvm.state.enabled,true);await f.s.set('keyboard',false);await f.s.update({peers:[{id:'paired',online:true,path:'direct'}]});assert.equal(f.kvm.state.enabled,false);assert.equal(f.clip.state.enabled,true);const next=new Sharing({core:f.core,kvm:f.kvm,clip:f.clip,file:f.file,platform:'linux'});assert.equal(next.settings.side,'right');assert.equal(next.settings.keyboard,false);assert.equal(next.settings.clipboard,true);}finally{f.cleanup();}
 });
 test('multiple paired devices require selection; removing peer stops both features',async()=>{
   const f=fixture();try{await f.s.update({peers:[{id:'one'},{id:'two'}]});assert.equal(f.calls.length,0);assert.equal(f.s.state.reason,'peer_missing');await f.s.update({peers:[{id:'one',online:true,path:'direct'}]});await f.s.update({peers:[]});assert.equal(f.clip.state.enabled,false);assert.equal(f.kvm.state.enabled,false);}finally{f.cleanup();}
@@ -65,6 +78,7 @@ test('an idle poll arriving after a fresh begin cannot release its capture',asyn
 test('startup retries a failed native adapter then restores KVM after remote control ends',async()=>{
   const f=fixture();try{
     const peer={id:'paired',online:true,path:'direct'},configure=f.kvm.configure.bind(f.kvm);let attempts=0;
+    await f.s.set('clipboard',true,'paired');
     f.kvm.configure=async(...args)=>{if(++attempts===1)throw Error('kvm_native_failed');return configure(...args);};
     await f.s.update({peers:[{...peer,online:false}]});assert.equal(f.kvm.state.enabled,false);assert.equal(f.s.settings.keyboard,true);
     f.s.lastAttempt=0;await f.s.update({peers:[peer]});assert.equal(f.s.state.reason,'kvm_native_failed');assert.equal(f.s.settings.keyboard,true);
@@ -78,6 +92,7 @@ test('a removed target does not delegate its grants to the last other peer',asyn
   const f=fixture();
   try{
     const other={id:'other',online:true,path:'direct'};
+    await f.s.set('clipboard',true,'previous');
     await f.s.update({peers:[{...other,id:'previous'}]});
     await f.s.update({peers:[other]});
     assert.equal(f.s.settings.peer,'previous');assert.equal(f.clip.state.enabled,false);
@@ -93,6 +108,7 @@ test('a Mac at either end never starts the unsupported input adapter',async()=>{
     const f=fixture(local);
     try{
       const state={peers:[{id:'target',online:true,path:'direct',system:{platform:remote}}]};
+      await f.s.set('clipboard',true,'target');
       await f.s.update(state);await f.s.update(state);
       assert.equal(f.s.state.reason,'kvm_platform');
       assert.equal(f.kvm.state.enabled,false);assert.equal(f.clip.state.enabled,true);
@@ -204,6 +220,7 @@ test('an explicit clipboard group survives target changes and offline peers, but
   try{
     const peers=[{id:'left',online:true,path:'relay'},{id:'right',online:false}];
     f.s.settings.peer='left';f.s.settings.keyboard=false;f.clip.group=['left','right'];
+    await f.s.set('clipboard',true,'left');
     f.clip.forgetPeer=id=>{assert.equal(id,'left');f.clip.group=undefined;};
     f.core.call=async()=>({peers});
     await f.s.update({peers});

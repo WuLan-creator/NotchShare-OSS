@@ -1,4 +1,3 @@
-import {apps as toolApps} from '../../../../../app/island-studio/tool-model.mjs';
 import {labels as toolLabels} from '../../../../../app/island-studio/tool-view.mjs';
 import {reminders} from './reminder-data';
 import {Component,lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
@@ -150,7 +149,7 @@ function Workspace(){
       if(pg==='settings'){settings(routes[String(intent.view)]||'general');return;}
       if(pg==='tools'){
         go('tools');
-        if(toolApps.includes(String(intent.view)))setTool(String(intent.view));
+        setTool('');
         return;
       }
       if(pg==='files'){openFiles();if(intent.view==='incoming')setFiles('incoming');return;}

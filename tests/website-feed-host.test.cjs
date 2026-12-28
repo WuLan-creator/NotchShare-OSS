@@ -129,6 +129,7 @@ test('preload through runtime opens feed verification, guards other routes, rest
   './remote.cjs':{Remote:class extends Quiet{constructor(o){super();remote=o.attention;}}},
   './widget-state.cjs':{Widgets:class extends Quiet{read(){return {}; }},SystemStatus:class {sample(){return {};}}},
   './startup.cjs':{get:()=>({}),menu(){}},'./updates.cjs':{Updates:class extends Quiet{stop(){}},health:async()=>{}},
+  './clipboard-sync.cjs':require('../ui/app/clipboard-sync.cjs'), // No studio or clipboard listener in this fixture.
  };
  function load(name){
   const file=require.resolve('../ui/app/'+name+'.cjs'),local=createRequire(file),m={exports:{}};

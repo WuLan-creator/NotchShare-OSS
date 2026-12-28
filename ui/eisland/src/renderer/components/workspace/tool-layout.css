@@ -24,8 +24,18 @@
 }
 .tg-slot{display:grid;place-items:center;pointer-events:none;border:1.5px dashed var(--line);border-radius:20px;
   color:color-mix(in srgb,var(--muted) 45%,transparent);font-size:22px;font-weight:400;transition:background-color .1s}
-.tg-slot[data-hit]{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);border:1.5px solid currentColor;z-index:5}
-.tg-slot[data-hit=bad]{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+/* The preview uses the same grid areas and the same artwork as a saved tile.
+   Only real conflicts sit above it, so the uncovered cells remain legible. */
+.tg-slot[data-hit]{border-color:transparent;color:transparent}
+.tg-slot[data-hit=bad]{
+  z-index:6;background:color-mix(in srgb,var(--red) 11%,transparent);
+  border:2px solid var(--red);position:relative;box-shadow:inset 0 0 9px #b4232926
+}
+.tg-slot[data-hit=bad]::after{
+  content:'×';display:grid;place-items:center;position:absolute;right:6px;top:6px;
+  width:19px;height:19px;color:var(--on);background:var(--red);font-size:16px;
+  line-height:1;font-weight:600;border-radius:50%;box-shadow:0 1px 4px #0002
+}
 .tg-editor .tg-tile{z-index:1;background-color:var(--paper);border-radius:20px;overflow:visible}
 .tg-editor .tg-app{box-shadow:inset 0 0 0 1px var(--tg-line)}
 .tg-editor .tg-widget{border:0}
@@ -67,3 +77,26 @@
 #window .tg-library{scrollbar-gutter:stable}
 #window .tg-launch:active{cursor:grabbing}
 #window .tg-slot:not([data-hit]){transition:none}
+
+.tg-editor :is(.tg-entry,.tg-tile){touch-action:none;user-select:none}
+.tg-editor[data-dragging=true],.tg-editor[data-dragging=true] *{cursor:grabbing!important;user-select:none}
+.tg-editor[data-dragging=true]{overflow:clip}
+.tg-editor[data-dragging=true] .tg-map{z-index:1}
+.tg-editor[data-dragging=true] .tg-minus{visibility:hidden}
+.tg-editor[data-dragging=true] .tg-grab:hover{box-shadow:none;background:none}
+.tg-editor [data-collision=true]{opacity:.72}
+.tg-editor [data-lifted=true]{opacity:.28}
+.tg-editor .tg-help{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:22px}
+.tg-editor .tg-board .tg-ghost{
+  position:absolute;inset:0;pointer-events:none;z-index:4;
+  transform:translate3d(var(--drag-x),var(--drag-y),0);
+  opacity:.86;box-shadow:0 9px 25px #0004,inset 0 0 0 1px var(--line);
+  outline:1.5px solid var(--accent);outline-offset:-1px;
+}
+.tg-editor .tg-ghost *{pointer-events:none!important}
+.tg-editor .tg-board .tg-ghost[data-drop=valid]{opacity:.86;background-color:var(--paper)}
+.tg-editor .tg-board .tg-ghost[data-drop=blocked]{
+  opacity:.70;outline:2px dashed var(--accent);box-shadow:0 3px 12px #0002
+}
+.tg-editor .tg-board .tg-ghost[data-drop=remove]{opacity:.46;outline-color:var(--muted)}
+.tg-editor .tg-library[data-return=true]{box-shadow:inset 0 0 0 2px var(--accent);background:var(--tint)}

@@ -27,7 +27,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SvgIcon } from '../../../../../../utils/SvgIcon';
-import { getWebsiteFaviconUrl } from '../../../../../../api/site/siteMetaApi';
+import { getWebsiteFaviconUrl, getWebsiteHostname } from '../../../../../../api/site/siteMetaApi';
 import type { UrlFavoritesItemProps } from '../types/urlFavoritesTypes';
 
 /**
@@ -58,6 +58,11 @@ export function UrlFavoritesItem({
   dragMovedRef,
 }: UrlFavoritesItemProps): ReactElement {
   const { t } = useTranslation();
+  // A restricted tool view has no arbitrary website fetch permission. Never
+  // show a permanent loading caption or contact every saved site on open.
+  const localOnly = typeof window !== 'undefined' && !!window.api && typeof window.api.netFetch !== 'function';
+  const hostname = localOnly ? getWebsiteHostname(item.url) : '';
+  const title = item.title && item.title !== item.url ? item.title : hostname;
 
   return (
     <div
@@ -78,7 +83,14 @@ export function UrlFavoritesItem({
         }}
         title={item.url}
       >
-        <img className="url-favorites-favicon" src={getWebsiteFaviconUrl(item.url)} alt="" aria-hidden="true" onError={(e) => { (e.target as HTMLImageElement).src = SvgIcon.LINK; }} />
+        {localOnly ? (
+          <span className="url-favorites-favicon url-favorites-initial" aria-hidden="true">
+            {(hostname.replace(/^www\./i, '') || title || '?')[0].toUpperCase()}
+          </span>
+        ) : (
+          <img className="url-favorites-favicon" src={getWebsiteFaviconUrl(item.url)} alt="" aria-hidden="true"
+            onError={(e) => { (e.target as HTMLImageElement).src = SvgIcon.LINK; }} />
+        )}
         <span
           className="url-favorites-site-name"
           onClick={(e) => {
@@ -88,7 +100,7 @@ export function UrlFavoritesItem({
           }}
           title={t('urlFavoritesTab.openWebsiteTitle', { defaultValue: '点击打开网站' })}
         >
-          {item.title && item.title !== item.url ? item.title : t('urlFavoritesTab.resolvingTitle', { defaultValue: '读取网页名称中…' })}
+          {title || t('urlFavoritesTab.resolvingTitle', { defaultValue: '读取网页名称中…' })}
         </span>
         <span className="url-favorites-note" title={item.note || t('urlFavoritesTab.noNote', { defaultValue: '未备注' })}>{item.note || t('urlFavoritesTab.noNote', { defaultValue: '未备注' })}</span>
         <span className="url-favorites-folder-label" title={item.folder || t('urlFavoritesTab.folders.uncategorized', { defaultValue: '未分类' })}>

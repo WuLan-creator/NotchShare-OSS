@@ -74,6 +74,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  let readyResolve;const ready=new Promise(resolve=>{readyResolve=resolve;});
  let tailscale,closed=false,polling=false,page='home',lastState,core,updates,clip,kvm,sharing,remote,awake,modules,captchaAssistant,siteRepair,receive,timer,desktop,recovery,reminderHoldTimer,lastSystemPublish=0;
  const persistent=!test;
+ const hiddenQA=test&&process.env.NOTCH_QA_HIDDEN==='1';
  const kimi=new Kimi({directory,storage:test?{isEncryptionAvailable:()=>false}:safeStorage});
  const modelUpdate=status=>{workspace?.studio?.modelsChanged?.();if(awakeUI())win.webContents.send('candidate:models-update',status);};
  const account=new CodexAccount({directory,enabled:!test,openExternal:url=>shell.openExternal(url),
@@ -190,6 +191,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   if(closed||polling||applying)return;polling=true;
   try{
    const status=await core.call('status');
+   clip.setPeers(status.peers);
    if(tailscale?.link.pending.size)status.pairs=status.pairs.filter(pair=>!tailscale.link.pending.has(pair.peer));
    updates?.observePeers(status.peers);await remote.update(status);
    awake?.update((remote.state.rdp_ready??remote.state.host_ready)===true||
@@ -225,7 +227,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
        }
      });
    }
-  }catch{showPairCodeRequest(null);lastState={...lastState,pairCodeRequest:null,error:'core_unavailable',expanded:true};instance.health?.update(lastState);publish();}finally{polling=false;}
+  }catch{clip?.setPeers([]);showPairCodeRequest(null);lastState={...lastState,pairCodeRequest:null,error:'core_unavailable',expanded:true};instance.health?.update(lastState);publish();}finally{polling=false;}
  }
  function restartAllowed(automatic){
    return (!automatic||(workspace.preferences.autoUpdate&&workspace.idle()))&&
@@ -321,7 +323,18 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   });
   clip=new ClipboardSync({core,clipboard:new ClipboardPort({clipboard,ClipboardItem,nativeImage}),nativeImage,
     history:workspace?.studio?.history,group:workspace?.studio?.group,preferred:workspace?.studio?.lease.preferred,
+    onHistoryChange(){
+      if(closed||!lastState)return;
+      const previous=lastState.clipboard;
+      lastState.clipboard=clip.state;
+      // Plain history updates have their own island event. Don't rebuild
+      // the entire workspace for every copy while both windows are hidden.
+      if(previous?.historyRevision!==clip.state.historyRevision&&previous?.persistent===clip.state.persistent){
+        if(awakeUI()&&(hiddenQA||win.isVisible()))win.webContents.send('candidate:update',lastState);
+      }else publish();
+    },
     revokeGroup:workspace?.studio?.lease.revoke});
+  clip.setPeers([]);
   const {MacPermissions}=require('./mac-permissions.cjs');
   const permissions=process.platform==='darwin'&&persistent?new MacPermissions({systemPreferences,shell}):null;
   if(permissions)await permissions.refresh();
@@ -347,7 +360,12 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   };
   workspace?.studio?.bind({core,clip,models,saveWidget,stage:paths=>stage(paths,false),receive,isMuted:verificationPortal.isMuted,check:id=>publicSites.check(id),
    siteV2:(action,fields)=>siteV2(action,fields,true)});
-  if(persistent)for(const [name,fn] of Object.entries(lockEvents))powerMonitor.on(name,fn);
+  if(persistent||workspace?.studio?.preview){
+    for(const [name,fn] of Object.entries(lockEvents))powerMonitor.on(name,fn);
+    // Native change notifications work without a peer, even with sync off.
+    // Hidden QA and scripted tests never start the local clipboard watcher.
+    void clip.startLocal().catch(()=>{}); // The history view reports listener errors.
+  }
   let consoleGrants;
   if(workspace?.studio&&persistent&&process.platform==='win32'){
     const {ConsoleGrants,confirmLocal}=require('./island-studio/console-grants.cjs');
@@ -429,6 +447,15 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(action==='kvm_config')return sharing?sharing.set('keyboard',fields.enabled,fields.peer):kvm.sharing(fields.enabled,fields.peer,fields.side);
    if(action==='kvm_layout')return sharing?sharing.layout(fields.side):kvm.layout(fields.side,fields);
    if(action==='kvm_start')return kvm.start();if(action==='kvm_leave')return kvm.leave();
+   if(typeof action==='string'&&action.startsWith('clipboard_history_')){
+     const studio=workspace?.studio,owner=win;
+     if(!studio?.historyAction)throw Error('clipboard_locked');
+     const visible=()=>!closed&&!locks.size&&awakeUI()&&win===owner&&
+       (hiddenQA||(win.isVisible()&&!win.isMinimized()));
+     const op=action.slice('clipboard_history_'.length);
+     const value=op==='list'?fields.page:op==='config'?fields.enabled:fields.id;
+     return studio.historyAction('history-'+op,value,fields.mode,visible);
+   }
    if(action==='clipboard_config')return sharing?sharing.set('clipboard',fields.enabled,fields.peer):clip.configure(fields.enabled,fields.peer);
    if(action==='startup_set')return startup.set(app,process.env.NOTCH_INSTALL_ROOT||'',fields.enabled);
    if(action==='update_check')return updates.check();

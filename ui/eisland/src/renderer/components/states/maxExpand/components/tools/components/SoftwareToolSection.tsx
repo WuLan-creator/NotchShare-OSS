@@ -30,7 +30,7 @@ import { fetchToolboxSoftwareList, type ToolboxSoftwareItem } from '../../../../
 import { SETTINGS_OPEN_TAB_STORE_KEY } from '../config/commonToolboxConfig';
 
 interface SoftwareToolSectionProps {
-  onFeedbackNavigate: () => void;
+  onFeedbackNavigate?: () => void;
 }
 
 /**
@@ -76,7 +76,7 @@ export function SoftwareToolSection({ onFeedbackNavigate }: SoftwareToolSectionP
             >
               {t('maxExpand.toolbox.software.refresh')}
             </button>
-            <button
+            {onFeedbackNavigate && <button
               className="settings-lyrics-source-btn"
               type="button"
               onClick={() => {
@@ -85,7 +85,7 @@ export function SoftwareToolSection({ onFeedbackNavigate }: SoftwareToolSectionP
               }}
             >
               {t('maxExpand.toolbox.software.feedback')}
-            </button>
+            </button>}
           </div>
         </div>
       ) : (

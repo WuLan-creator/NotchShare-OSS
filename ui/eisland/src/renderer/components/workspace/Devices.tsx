@@ -3,6 +3,7 @@ import type {Transfer,Peer} from '@notchshare/../sdk/candidate';
 import {states,errorText,labels,candidateLocale} from '@notchshare/candidate-text';
 import {islandFileDrop as dropped} from '@notchshare/island-file-drop';
 import {device} from './art';
+import {ClipboardHistory} from './ClipboardHistory';
 import {remoteTargetSupported} from '@notchshare/remote-target';
 import {t} from './strings';
 import {type Data,Icon,Button,Section,Row,Empty,Choices,bytes,tName,platform,route,selected,terminal} from './shared';
@@ -96,17 +97,12 @@ export function Devices({data,peer,choose}:{data:Data;peer?:Peer;choose:(id:stri
   </>;
 }
 export function ClipboardPage({data}:{data:Data}){
-  const {state:s,pref:p}=data;
-  const peer=selected(s),clip=s.clipboard;
-  const ready=peer?.online&&clip?.enabled&&peer.id===clip.peer&&!clip.error;
+  const clip=data.state.clipboard;
   return <>
-    <div className="box"><Row title={t('sharedWith')} detail={peer?tName(peer.name,p.showName)+' · '+route(peer):t('noPeers')} icon="clip">
-      <span className={'pill '+(ready?'good':'')}>{t(ready?'syncing':s.sharing?.clipboard?'pending':'disabled')}</span>
-    </Row></div>
-    {!!clip?.error&&<p role="alert">{errorText(clip.error)}</p>}
+    <ClipboardHistory data={data}/>
     <Section title="clipIntro"/>
     <div className="clipCards">{(['sent','received','ignored'] as const).map((k,i)=><div key={k}><Icon id={['out','in','minus'][i]}/><strong>{clip?.[k]??0}</strong><small>{t(k)}</small></div>)}</div>
-    <p className="note below">{t('clipPrivacy')}{!ready&&t('clipHeld')}</p>
+    <p className="note below">{t('clipPrivacy')} {!clip?.enabled&&t('clipHeld')}</p>
   </>;
 }
 export function Transfers({data,tab,setTab,target,choose}:{data:Data;tab:string;setTab:(s:string)=>void;target:string;choose:(s:string)=>void}){

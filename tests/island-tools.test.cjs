@@ -7,7 +7,7 @@ const path=require('node:path');
 const {Preferences,validate,muteDeadline,quiet}=require('../ui/app/workspace-settings.cjs');
 const {ToolSources,searchURL,imageURI}=require('../ui/app/tool-sources.cjs');
 const {workspaceView}=require('../ui/app/island-studio/island-view.cjs');
-const {apps,widgets,catalog,engines,tile,initialGrid,cells,validGrid,place,firstFit,timerText}=require('../ui/app/island-studio/tool-model.mjs');
+const {apps,widgets,catalog,engines,tile,initialGrid,cells,validGrid,place,placement,firstFit,timerText}=require('../ui/app/island-studio/tool-model.mjs');
 const {tileHTML}=require('../ui/app/island-studio/tool-view.mjs');
 const {tilt,facePoint,eyeL,eyeR}=require('../ui/app/island-studio/cat.js');
 
@@ -124,7 +124,8 @@ test('widget data comes from the desktop store, deduplicated, current and limite
   assert.deepEqual(sources.cities.map(x=>x.label),['UTC','Tokyo']);
   const prefs={pages:['tools'],toolGrid:initialGrid(),toolSources:sources,searchEngine:'google'};
   const data={note:'private',timer:{deadline:2000,remaining:0,completed:false}};
-  assert.deepEqual(workspaceView(prefs,false,data).toolData,{links:sources.links});
+  assert.deepEqual(workspaceView(prefs,false,data).toolData,{links:sources.links,...data});
+  assert.deepEqual(workspaceView({...prefs,toolGrid:firstFit([],'search4')},false,data).toolData,{links:sources.links});
   assert.equal(workspaceView(prefs,true,data).toolData,undefined);
   assert.equal(workspaceView({...prefs,pages:['todo']},false,data).toolGrid,undefined);
   assert.deepEqual(workspaceView({...prefs,toolGrid:firstFit([],'noteTall')},false,data).toolData,{note:'private'});
@@ -182,4 +183,33 @@ test('optional favicon requests are restricted to the origin and shared across b
   assert.match(imageURI(png),/^data:image\/png;/);
   png.writeUInt32BE(50000,16);
   assert.equal(imageURI(png),'');
+});
+
+test('4 x 2 notes show their full area and only mark occupied cells as blockers',()=>{
+  const grid=initialGrid(),before=JSON.stringify(grid);
+  const target=placement(grid,'noteWide',0,2);
+  assert.equal(target.next,null);
+  assert.deepEqual(target.spots,[8,9,10,11,12,13,14,15]);
+  assert.deepEqual(target.blocked.sort((a,b)=>a-b),[8,9,12,13]);
+  assert.equal(target.collisions.length,4);
+  assert.deepEqual(placement(grid,'note2',2,2).blocked,[]);
+  const swap=placement(grid,'calculator',1,2);
+  assert.deepEqual(swap.blocked,[]);
+  assert.equal(swap.collisions[0].id,'worldClock');
+  assert.equal(swap.next.find(i=>i.id==='worldClock').x,0);
+  assert.equal(JSON.stringify(grid),before);
+});
+
+test('1:1 drag feedback and release share placement rules for every tile and cell',()=>{
+  const grid=initialGrid();
+  for(const id of catalog){
+    for(let n=0;n<16;n++){
+      const x=n%4,y=Math.floor(n/4),p=placement(grid,id,x,y);
+      assert.deepEqual(place(grid,id,x,y),p.next);
+      if(p.next){
+        assert.ok(validGrid(p.next));
+        assert.equal(p.blocked.length,0);
+      }else for(const k of p.blocked)assert.ok(p.spots.includes(k));
+    }
+  }
 });

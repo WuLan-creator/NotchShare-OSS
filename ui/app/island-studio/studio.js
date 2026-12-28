@@ -57,15 +57,28 @@
   const resolveTheme = () => preference==='auto' ?
     workspace.theme==='light'?'dawn':workspace.theme==='night'?'night':dark.matches?'night':'dawn' : preference
   let theme=resolveTheme()
-  let pane = 'tasks', mode = 'tabQuick', preset = 'none', history = false, compact = false
+  // The last intentional destination survives a temporary alert, tray open
+  // and a fresh renderer. Wait for the actual module list before falling back.
+  let lastPage=read('last-page')
+  function choose(name) {
+    if(!enabled(name))return
+    pane=name
+    if(lastPage!==name){
+      lastPage=name
+      remember('last-page',name)
+    }
+  }
+  const restorePage=()=>enabled(lastPage)?lastPage:layout.panes[0]
+  let pane = restorePage(), mode = 'tabQuick', preset = 'none', history = false, compact = false
   let site = '', siteWake = 0, offer = '', upload = '', target = '', demoDue = false
   let timer, hide, hover, isComposing = false, dragging = null, lastSize = '', over = false
-  let previousDue = new Set(), blockHover = false
+  let blockHover = false
   let peek=null, reading=null, liftTimer, stowed=true, dock='top'
   const quiet=()=>workspace.quiet===true||workspace.muteUntil>Date.now()
-  let lastSensors=new Set()
+  const notices=window.StudioNoticeMemory.create(read,remember)
+  let pendingFocus=null, highlight=null, ringTimer
   const sensors=()=>workspace.locked?[]:workspace.sensors||[]
-  const sensorId=row=>JSON.stringify([row.metric,row.name,row.index])
+  const sensorId=row=>JSON.stringify([row.metric,row.ref||row.index])
   const sensorTitle=row=>row.metric==='latency'?t.highLatency:
     [row.metric==='cpu'?'CPU':t[row.metric],t.resourceHigh].join(' ')
   const sensorText=row=>[row.metric==='latency'?row.name||t.deviceNumber.replace('{n}',row.index):
@@ -237,9 +250,13 @@
       if(!editing) preset=next.todoPreset||'none'
       renderTimes(editing)
     }
-    if(!languageChanged&&!pagesChanged)return
+    if(!first&&!languageChanged&&!pagesChanged)return
     layout=updated
-    if(first || compact || !enabled(pane)){pane=layout.panes[0];history=false}
+    if(first||!enabled(lastPage)){
+      lastPage=restorePage()
+    }
+    if(first || !enabled(pane)){pane=lastPage;history=false}
+    if(!languageChanged&&!pagesChanged)return
     if(languageChanged){
       showPin()
       document.documentElement.lang=t.language
@@ -285,26 +302,26 @@
     const wasPaused=workspace.muteUntil>Date.now()
     syncWorkspace()
     if(!wasPaused&&workspace.muteUntil>Date.now()&&!compact&&pane==='alerts'&&!linked?.editingSite){
-      reading=null
+      pendingFocus=reading=null
       shrink(true)
     }
     const readings=sensors()
-    const added=readings.find(row=>!lastSensors.has(sensorId(row)))
-    if(!workspace.locked)lastSensors=new Set(readings.map(sensorId))
     if(workspace.locked){
-      reading=null
+      pendingFocus=reading=null
       if(!compact||peek)shrink(true)
       else paint()
       return
     }
     if(peek&&!currentPeek(peek))shrink(true)
-    if(quiet())focus=null
+    if(quiet()){
+      pendingFocus=null
+      focus=null
+    }
     if(focus==='alerts'&&linked?.newIncident){
       const item=linked.newIncident
-      if(preview({type:'site',target:enabled('alerts')?'alerts':'site',item,title:t.web,text:[item.name,item.detail].filter(Boolean).join(' · ')}))return
+      if(deliver({type:'site',target:enabled('alerts')?'alerts':'site',item,title:t.web,
+        key:JSON.stringify([item.source,item.id,item.since]),text:[item.name,item.detail].filter(Boolean).join(' · ')}))return
     }
-    if(added && focus!=='interaction' && focus!=='files' && preview({
-      type:'sensor',target:'alerts',id:sensorId(added),title:sensorTitle(added),text:sensorText(added)}))return
     const shown=peek||reading
     if(shown?.type==='sensor'){
       const active=readings.find(row=>sensorId(row)===shown.id)
@@ -319,12 +336,16 @@
     }
     // Background site refreshes and recoveries do not expand the whole island.
     if(focus==='alerts')focus=null
+    if(focus==='interaction'&&linked.requestKey){
+      if(!notices.take('request',linked.requestKey))focus=null
+    }
     const interaction=focus==='interaction'
     const typing=document.activeElement?.matches('input,textarea,[contenteditable]')
     const target=interaction?(enabled('site')?'site':'alerts'):focus
     if (enabled(target) && (compact || (interaction && !typing && !linked?.editingSite && !utilityEditing())) && !dragging && !isComposing) {
       pane=target
-      shrink(false)
+      if(interaction)pendingFocus={type:'request',target,key:linked.requestKey}
+      shrink(false,true)
       maybeHide(interaction?30000:8500)
     } else {
       paint()
@@ -472,14 +493,27 @@
       stowed=slim
       if(compact&&!peek)frame()
     }
-    // Task IPC and workspace telemetry arrive independently on cold start.
-    // A repaint at the deadline can beat the timer. Consume the edge once,
-    // after notification preferences are known and before preview re-enters paint.
-    if(!linked||linked.ready){
-      const first=due.find(item=>!previousDue.has(eventKey(item)))
-      previousDue=new Set(due.map(eventKey))
-      if(first && linked?.allowTodo!==false && preview({type:'todo',id:first.id,key:eventKey(first),
-        target:enabled('alerts')?'alerts':'tasks',title:t.dueShort,text:first.text}))return
+    // Task IPC and telemetry arrive independently. Only process an edge when
+    // preferences are known, so locked snapshots cannot re-arm old notices.
+    if(!workspace.locked&&(!linked||linked.ready)){
+      if(pendingFocus&&!currentPeek(pendingFocus))pendingFocus=null
+      let fresh
+      if(enabled('alerts')){
+        const high=new Set(resources.map(sensorId))
+        notices.reconcileSensors(high)
+        for(const row of resources){
+          const id=sensorId(row)
+          if(notices.take('sensor',id)&&!fresh)
+            fresh={type:'sensor',target:'alerts',id,title:sensorTitle(row),text:sensorText(row)}
+        }
+      }
+      if(linked?.allowTodo!==false&&workspace.todoNotices!==false){
+        for(const row of rows)if(!row.done&&!row.alert&&row.nextPrompt>row.dueAt)notices.forget('todo',eventKey({...row,nextPrompt:row.dueAt}))
+        const first=notices.dueBatch(due,eventKey)
+        if(first)fresh={type:'todo',id:first.id,key:eventKey(first),
+          target:enabled('alerts')?'alerts':'tasks',title:t.dueShort,text:first.text}
+      }
+      if(fresh&&offerFocus(fresh))return
     }
     const stamp = new Intl.DateTimeFormat(t.language,{month:'long',day:'numeric'}).format(new Date())+
       '  ·  '+new Intl.DateTimeFormat(t.language,{weekday:'short'}).format(new Date())
@@ -490,7 +524,8 @@
       header.textContent = {tasks:t.today,alerts:t.inbox,clip:t.clipTitle,files:t.box}[pane]||t[pane+'Title']
       find(view,'.hero p').textContent = pane==='tasks'?stamp+(host&&!host.release?'  ·  '+t.start:''):
         pane==='clip'?t.clipHint:pane==='alerts'?pending+' '+(pending===1?t.oneAlert:t.pending):
-        pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:t[pane+'Hint']
+        pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:
+        pane==='tools'?find(view,'.utility').dataset.toolTitle||t.toolsHint:t[pane+'Hint']
       view.dataset.quiet=String(quiet())
       find(view,'.strip>i').hidden=true
       find(view,'.pill-info').innerHTML=esc(incoming&&workspace.fileNotices!==false?t.files+' '+incoming:t.alerts+' '+pending)+' <span>· '+esc(t.tasks)+' '+active.length+'</span>'
@@ -547,6 +582,7 @@
       }
     }
     for (const el of all(root,'.modes button')) mark(el,el.dataset.act===mode)
+    syncHighlight()
     shared?.toggleButtons()
     warn()
     schedule()
@@ -554,6 +590,7 @@
   function currentPeek(item){
     if(workspace.locked||quiet()||!enabled(item.target))return false
     if(item.type==='todo')return dueRows().some(task=>eventKey(task)===item.key)
+    if(item.type==='request')return workspace.siteNotices!==false && linked?.activeRequest(item.key)
     if(item.type==='site')return workspace.siteNotices!==false && linked?.activeIncident(item.item)
     return sensors().some(row=>sensorId(row)===item.id)
   }
@@ -574,6 +611,67 @@
     }
     resize()
   }
+  function deliver(item){
+    return notices.take(item.type,item.key)&&offerFocus(item)
+  }
+  function offerFocus(item){
+    if(!host||!currentPeek(item))return false
+    // Never take the cursor from a draft. An open list gets an inline cue;
+    // another page keeps working until the next ordinary expansion.
+    pendingFocus=item
+    return preview(item)
+  }
+  function clearHighlight(){
+    clearTimeout(ringTimer)
+    if(highlight?.node){
+      const node=highlight.node
+      node.classList.remove('fresh-notice','reminder-focus')
+      node.style.removeProperty('--notice-elapsed')
+      if(highlight.tabAdded)node.removeAttribute('tabindex')
+    }
+    highlight=null
+  }
+  function noticeNode(item){
+    const active=find(root,'.page.active')
+    if(!active)return
+    if(item.type==='request')return find(active,'.site-task')
+    if(item.item?.source)return all(active,'[data-incident]').find(el=>
+      el.dataset.incident===item.item.id&&el.dataset.origin===item.item.source)
+    return all(active,'.entry[data-id],.card[data-id]').find(el=>el.dataset.id===String(item.item?.id??item.id))
+  }
+  function syncHighlight(){
+    if(compact||workspace.locked||quiet()){
+      clearHighlight()
+      return
+    }
+    if(highlight&&(highlight.item.target!==pane||!currentPeek(highlight.item)))clearHighlight()
+    const fresh=pendingFocus?.target===pane&&currentPeek(pendingFocus)&&!linked?.editingSite
+    if(fresh&&noticeNode(pendingFocus)){
+      clearHighlight()
+      highlight={item:pendingFocus,start:performance.now()}
+      pendingFocus=null
+      ringTimer=setTimeout(clearHighlight,2700)
+    }
+    if(!highlight)return
+    const {item,start}=highlight
+    const node=noticeNode(item)
+    if(!node||highlight.node===node)return
+    const elapsed=performance.now()-start
+    if(elapsed>=2700){clearHighlight();return}
+    // A changing latency can replace a row mid-animation. Continue at the
+    // same phase, without re-scrolling or restarting the effect.
+    const first=!highlight.node
+    highlight.node=node
+    node.style.setProperty('--notice-elapsed',-Math.round(elapsed)+'ms')
+    node.classList.add('fresh-notice','reminder-focus')
+    if(!first)return
+    if(reading===item&&!node.hasAttribute('tabindex')){
+      highlight.tabAdded=true
+      node.tabIndex=-1
+      node.focus({preventScroll:true})
+    }
+    node.scrollIntoView({block:'center',inline:'nearest'})
+  }
   function preview(item){
     if(!host||!compact||dragging||!currentPeek(item))return false
     clearTimeout(hide);clearTimeout(hover);clearTimeout(liftTimer)
@@ -585,22 +683,8 @@
   function readPeek(){
     const event=peek
     if(!event || liftTimer || !currentPeek(event))return
-    pane=event.target
-    reading=event
+    pendingFocus=reading=event
     shrink(false)
-    requestAnimationFrame(()=>{
-      if(reading!==event)return
-      const active=find(root,'.page.active')
-      if(!active)return
-      const target=event.item?.source?all(active,'[data-incident]').find(el=>
-        el.dataset.incident===event.item.id&&el.dataset.origin===event.item.source):
-        all(active,'[data-id]').find(el=>el.dataset.id===String(event.item?.id??event.id))
-      if(!target)return
-      target.classList.add('reminder-focus')
-      target.tabIndex=-1
-      target.focus({preventScroll:true})
-      target.scrollIntoView({block:'center'})
-    })
   }
   function retract(){
     if(!reading||!currentPeek(reading)||views[0].dataset.reduce==='true'){
@@ -611,11 +695,17 @@
     liftTimer=setTimeout(()=>{liftTimer=null;shrink(true)},420)
     frame();paint()
   }
-  function shrink(yes) {
+  function shrink(yes,explicit=false) {
+    if(!yes&&!explicit&&peek&&currentPeek(peek))reading=peek
     clearTimeout(liftTimer);liftTimer=null
     peek=null
     document.getElementById('pause-menu')?.hidePopover()
-    if(yes)reading=null
+    if(yes){
+      reading=null
+      clearHighlight()
+    }else if(!explicit&&compact){
+      pane=pendingFocus&&currentPeek(pendingFocus)?pendingFocus.target:restorePage()
+    }
     const reopening = compact && !yes
     clearTimeout(hide)
     hide=null
@@ -627,7 +717,7 @@
     if (yes) {
       document.activeElement?.blur()
       history = false
-      pane = layout.panes[0]
+      pane = restorePage()
       mode = 'bar'
     } else if (mode==='bar') mode='tabQuick'
     frame()
@@ -658,7 +748,7 @@
     const newSite = siteWake && Date.now()>=siteWake
     if (newSite) { siteWake=0; site='down' }
     if(peek&&!currentPeek(peek))shrink(true)
-    if(compact&&newSite&&!quiet()){pane='alerts';shrink(false);maybeHide(8000)}
+    if(compact&&newSite&&!quiet()){pane='alerts';shrink(false,true);maybeHide(8000)}
     else paint()
   }
   function scenario(name) {
@@ -707,7 +797,7 @@
       document.getElementById('pause-menu')?.hidePopover()
         reading=null
         if (a==='tasks') history=false
-        pane=a
+        choose(a)
         mode=pane==='clip'?'clip':pane==='tasks'?'tabQuick':pane==='files'?'fileDemo':site?'web':'taskDue'
         break
       case 'history': history=!history; break
@@ -863,7 +953,7 @@
     e.preventDefault()
     if (!enabled('files') || !e.dataTransfer.types.includes('Files')) return
     clearTimeout(hide)
-    if (compact || pane!=='files') { pane='files'; mode='fileDemo'; shrink(false) }
+    if (compact || pane!=='files') { pane='files'; mode='fileDemo'; shrink(false,true) }
     document.body.classList.add('dragover')
     if(!linked) for(const el of all(root,'.dropbox')) el.textContent=t.dropHere
   })
@@ -878,7 +968,7 @@
       if(linked){
         pane='files'
         const pending=linked.perform('live-drop',null,Array.from(files))
-        shrink(false)
+        shrink(false,true)
         void pending
         return
       }
@@ -886,7 +976,7 @@
       target=''
       pane='files'
       mode='fileDemo'
-      shrink(false)
+      shrink(false,true)
     }
   })
   document.addEventListener('visibilitychange',()=>{
@@ -898,10 +988,10 @@
     if(workspace.locked)return
     if(mode==='ai'){
       if(!enabled('ai'))return
-      pane='ai'
+      choose('ai')
       reading=null
       history=false
-      shrink(false)
+      shrink(false,true)
       requestAnimationFrame(()=>{
         if(!compact&&pane==='ai'&&!workspace.locked)find(views[0],'.ask-text')?.focus({preventScroll:true})
       })
@@ -931,7 +1021,7 @@
   if(host?.startCompact)shrink(true)
   renderTimes()
   if (linked) void linked.start()
-  if (tasks.due().length) { pane='alerts';mode='taskDue' }
+  if (!host && tasks.due().length) { pane='alerts';mode='taskDue' }
   if (shared) void shared.start()
   else paint()
   if (host) {

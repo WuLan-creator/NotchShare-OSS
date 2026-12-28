@@ -25,17 +25,19 @@ function workspaceView(workspace,locked,widgets) {
       data.links=list(sources.links).slice(0,4).map(({name,host,key})=>({name,host,key}))
     }
     if(ids.has('clock2'))data.cities=list(sources.cities).slice(0,2).map(({timezone,label})=>({timezone,label}))
-    if(ids.has('timer2')&&widgets?.timer){
+    if((ids.has('timer')||ids.has('timer2'))&&widgets?.timer){
       const {deadline,remaining,completed}=widgets.timer
       data.timer={deadline,remaining,completed}
     }
-    if([...ids].some(id=>['note2','noteTall','noteWide'].includes(id)))data.note=widgets?.note||''
+    if([...ids].some(id=>['note','note2','noteTall','noteWide'].includes(id)))data.note=widgets?.note||''
     if(widgets?.error)data.error='widget_storage_failed'
   }
   if(Number.isSafeInteger(config.muteUntil))result.muteUntil=config.muteUntil
   if(validOptions(config.todoOptions))result.todoOptions=config.todoOptions.map(({id,enabled})=>({id,enabled}))
   if(Array.isArray(config.sensors)){
-    result.sensors=locked?[]:config.sensors.map(({metric,value,name,index})=>({metric,value,name,index}))
+    result.sensors=locked?[]:config.sensors.map(({metric,value,name,index,ref})=>({
+      metric,value,name,index,...(typeof ref==='string'&&/^[a-f0-9]{16}$/.test(ref)&&{ref})
+    }))
   }
   for(const key of ['quiet','fileNotices','todoNotices','siteNotices','cpuNotices','ramNotices','diskNotices','latencyNotices']){
     if(typeof config[key]==='boolean')result[key]=config[key]

@@ -196,6 +196,14 @@ export function registerDownloadIpcHandlers(options: RegisterDownloadIpcHandlers
       if (win.isDestroyed()) return;
       try {
         win.webContents.send('download:task-updated', task);
+        // An island tool is a child view, not a separate BrowserWindow.
+        for(const view of win.contentView?.children ?? []){
+          if(!('webContents' in view))continue;
+          const wc=view.webContents as Electron.WebContents;
+          if(!wc.isDestroyed()&&wc.getURL().includes('/html/IslandTools.html?tool=download&')){
+            wc.send('download:task-updated',task);
+          }
+        }
       } catch {
         // ignore
       }

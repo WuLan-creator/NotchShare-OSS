@@ -1,9 +1,9 @@
-import {engines,initialGrid,tile,validGrid,timerText,cells} from './tool-model.mjs'
+import {engines,initialGrid,tile,validGrid,timerText,cells,suites} from './tool-model.mjs'
 import {builtinMark,labels,tileHTML,clocksHTML,linksHTML,engineIcon} from './tool-view.mjs'
 
 // The grid is mounted only on the open Tools page. Telemetry must not replace
 // focused inputs, interrupt an IME or create background countdown intervals.
-export function mountBoard(el,initial,{api,openCalculator,calculate,formula,mathError}){
+export function mountBoard(el,initial,{api,openTool,detail,calculate,formula,mathError}){
   const abort=new AbortController(),{signal}=abort
   const listen=(target,name,fn)=>target.addEventListener(name,fn,{signal})
   const find=selector=>el.querySelector(selector)
@@ -24,9 +24,9 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
     if(!response||response.error)throw Error(response?.error||'failed')
     return response.result
   }
-  function desktop(app){
-    if(app==='calculator'){openCalculator();return}
-    api.desktop('tools',app).then(reply=>{if(reply?.error)tell(t.failure)}).catch(()=>tell(t.failure))
+  function launch(app){
+    if(app){if(app!==detail)openTool(app);return}
+    api.desktop('tools').then(reply=>{if(reply?.error)tell(t.failure)}).catch(()=>tell(t.failure))
   }
   function sheetStatus(text){
     if(signal.aborted)return
@@ -133,7 +133,7 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
   }
   async function click(button){
     const {toolOpen,bookmark,symbol,engine:name}=button.dataset
-    if(toolOpen)return desktop(toolOpen==='settings'?undefined:toolOpen)
+    if(toolOpen)return launch(toolOpen==='settings'?undefined:toolOpen)
     if(symbol)return calc(symbol)
     if(bookmark)return call('bookmark',bookmark)
     if(button.matches('.tg-go'))return search()
@@ -202,8 +202,10 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
       if(fresh?.querySelector('img'))link.querySelector('.tg-mark').replaceWith(fresh.querySelector('.tg-mark'))
     }
   }
+  const full=detail==='toolbox'?suites.map((id,i)=>({id,x:i%4,y:Math.floor(i/4)})):
+    detail?[{id:detail+'2',x:0,y:0}]:null
   function update(workspace){
-    const grid=validGrid(workspace.toolGrid)?workspace.toolGrid:initialGrid()
+    const grid=full??(validGrid(workspace.toolGrid)?workspace.toolGrid:initialGrid())
     const next=JSON.stringify(grid),before=data
     const provider=engines.includes(workspace.searchEngine)?workspace.searchEngine:'bing'
     data=workspace.toolData||{}
@@ -214,6 +216,7 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
       engine=provider
       el.innerHTML='<div class="top-shelf"></div><div class="tg-scroll list-scroll"><div class="tg-board"></div></div><div class="tg-feedback bottom-shelf" role="status" hidden></div>'
       const board=find('.tg-board')
+      if(detail)board.dataset.full=detail
       const busy=new Set(grid.flatMap(cells))
       for(const item of grid){
         const node=document.createElement('section')
@@ -224,11 +227,15 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
         node.setAttribute('aria-label',t[app])
         node.style.gridArea=(item.y+1)+' / '+(item.x+1)+' / span '+h+' / span '+w
         node.innerHTML=tileHTML(item.id,workspace.language,data,provider)
+        if(detail&&w>1){
+          node.querySelector('.tg-heading')?.remove()
+          if(detail==='note')node.querySelector('.tg-sheet').classList.add('list-scroll')
+        }
         board.append(node)
       }
       if(!grid.length){
         board.innerHTML='<button type="button" class="tg-empty" data-tool-open="settings">＋ '+t.empty+'</button>'
-      }else if(!busy.has(10)&&!busy.has(11)&&!busy.has(14)&&!busy.has(15)){
+      }else if(!detail&&!busy.has(10)&&!busy.has(11)&&!busy.has(14)&&!busy.has(15)){
         board.insertAdjacentHTML('beforeend','<button type="button" class="tg-empty tg-quarter" data-tool-open="settings"><span>＋</span>'+t.empty+'</button>')
       }
       if(find('.tg-expression'))find('.tg-expression').value=formula.value
@@ -274,6 +281,70 @@ export function mountBoard(el,initial,{api,openCalculator,calculate,formula,math
       for(const id of [clockTimer,timerTimer,noteTimer,statusTimer])clearTimeout(id)
       if(locked)draft=undefined
       else if(!conflict)void saveNote()
+    }
+  }
+}
+
+export function toolTitle(name,language){return name?labels(language)[name]:''}
+
+// Keep the header, cat, return button and tab bar in the island. Only the live
+// content slot belongs to the tool. Use its measured CSS box even on short screens.
+export function mountPanel(node,initial,{api,name,ticket,back,error}){
+  const island=node.closest('.island')
+  const status=node.querySelector('[role=status]')
+  const send=(action,extra={})=>api.tool('panel',{action,ticket,...extra})
+  let stopped=false,busy=false,typing=false,ready=false,last='',frame=0
+  function fail(){
+    if(stopped)return
+    status.hidden=false
+    status.textContent=error
+    busy=typing=false
+  }
+  const off=api.onToolEvent?.(event=>{
+    if(stopped||event.ticket!==ticket)return
+    if(event.type==='failure')fail()
+    if(event.type==='back')back()
+    if(event.type==='busy')busy=event.value
+    if(event.type==='input')typing=event.value
+    if(event.type==='pointer'){
+      if(event.inside){
+        island.dispatchEvent(new PointerEvent('pointerenter'))
+        island.dispatchEvent(new PointerEvent('pointermove',{clientX:event.x,clientY:event.y}))
+      }else island.dispatchEvent(new PointerEvent('pointerleave'))
+    }
+  })
+  const sync=()=>{
+    if(stopped)return
+    const rect=node.getBoundingClientRect()
+    const box={x:Math.round(rect.left),y:Math.round(rect.top),width:Math.round(rect.width),height:Math.round(rect.height)}
+    if(box.width<1||box.height<1)return
+    const theme=island.classList.contains('dawn')?'light':'dark'
+    const fingerprint=JSON.stringify([box,theme])
+    if(last===fingerprint)return
+    last=fingerprint
+    const opening=!ready
+    ready=true
+    void send(opening?'open':'resize',{name,box,theme,language:initial.language}).then(res=>{
+      if(res?.error)return fail()
+      if(opening&&!stopped)status.hidden=true
+    }).catch(fail)
+  }
+  const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(sync)}
+  const observer=new ResizeObserver(schedule)
+  const appearance=new MutationObserver(schedule)
+  appearance.observe(island,{attributes:true,attributeFilter:['class']})
+  observer.observe(node)
+  sync()
+  return {
+    update:schedule,
+    get editing(){return busy||typing},
+    stop(){
+      stopped=true
+      appearance.disconnect()
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      off?.()
+      if(ready)void send('close').catch(()=>{})
     }
   }
 }

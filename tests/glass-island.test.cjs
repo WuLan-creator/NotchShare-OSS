@@ -147,3 +147,50 @@ test('local model selection rejects cloud proxies, non-chat and heavy models, pr
   assert.equal((await quick.send('Hello',p.revision)).text,'Local response')
   assert.deepEqual(calls,['/api/tags','/api/chat'])
 })
+
+test('reading a reminder is remembered across restarts without saving its content',async()=>{
+  const {create}=require('../ui/app/island-studio/notice-memory.js')
+  let raw=null,writes=0
+  const open=()=>create(()=>raw,(_,value)=>{raw=value;writes++})
+  const memory=open()
+  for(const type of ['todo','site','request','sensor']){
+    assert.equal(memory.take(type,'private-source-17'),true)
+    assert.equal(memory.take(type,'private-source-17'),false)
+  }
+  await Promise.resolve()
+  assert.equal(writes,1)
+  assert.equal(raw.includes('private-source-17'),false)
+  const after=open()
+  assert.equal(after.take('site','private-source-17'),false)
+  assert.equal(after.take('site','private-source-18'),true)
+  after.reconcileSensors(new Set(['private-source-17']))
+  assert.equal(after.take('sensor','private-source-17'),false)
+  after.reconcileSensors(new Set())
+  assert.equal(after.take('sensor','private-source-17'),true)
+  after.forget('todo','private-source-17')
+  assert.equal(after.take('todo','private-source-17'),true)
+})
+
+test('large simultaneous sets do not retrigger the first notice on every render',async()=>{
+  const {create}=require('../ui/app/island-studio/notice-memory.js')
+  let written
+  const memory=create(()=>'{invalid',(_,data)=>{written=data})
+  const rows=Array.from({length:800},(_,i)=>({id:'row'+i}))
+  const key=item=>item.id
+  assert.equal(memory.dueBatch(rows,key),rows[0])
+  assert.equal(memory.dueBatch(rows,key),undefined)
+  const extra={id:'next'}
+  assert.equal(memory.dueBatch([...rows,extra],key),extra)
+  await Promise.resolve()
+  assert.ok(JSON.parse(written).length<=512)
+})
+
+test('a peer rename or reorder preserves the threshold episode without storing its id',()=>{
+  const peer={id:'paired-device-id',name:'host',rtt_ms:305,online:true}
+  const a=sensorAlerts({},{peers:[peer]})[0]
+  const b=sensorAlerts({showName:false},{peers:[{}, {...peer,rtt_ms:390,name:'renamed'}]})[0]
+  assert.equal(a.ref,b.ref)
+  assert.notEqual(a.ref,peer.id)
+  assert.equal(b.name,'')
+  assert.equal(workspaceView({pages:['alerts'],sensors:[a]},false).sensors[0].ref,a.ref)
+})

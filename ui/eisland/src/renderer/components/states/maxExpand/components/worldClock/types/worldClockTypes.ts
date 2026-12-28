@@ -46,6 +46,8 @@ export interface WorldClockTick {
   countryCode?: string;
   /** 时钟库的完整日期时间，包含秒与上午/下午 */
   formattedTime: string;
+  /** 与表盘同一时刻的 24 小时制时间。紧凑卡片的下行已单独标明日期。 */
+  compactTime?: string;
   /** 格式化日期，如 "9/4" 或 "9月4日" */
   formattedDate: string;
   /** 模拟时钟指针角度，以十二点方向为零度 */

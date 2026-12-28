@@ -115,6 +115,33 @@ function nav(name){return click('[data-nav="'+name+'"]');}
 async function run(){
   await until(()=>query('#window[data-app-window]'),'no desktop',30000);
   if(expectIsland)await checkIsland();
+  if(expectIsland&&exerciseHistory){
+    await exerciseHistory({evaluate,island,until,nav,click,check,capture,delay,dir,log});
+    checkWindows(true,'history_windows');
+    log.singleWindow=true;
+    return;
+  }
+  const dragTool=require('./tool-layout-smoke.cjs').dragDriver({main,evaluate,check,delay,until,capture});
+  if(expectIsland&&(process.env.NOTCH_QA_ONLY_TOOLS==='1'||process.env.NOTCH_QA_ONLY_DRAG==='1')){
+    await evaluate("window.notchCandidate.action('workspace_settings',{hide:[],locale:'zh-CN',theme:'night'})");
+    await until(()=>query('[data-nav=tools]'),'tools_settings');
+    await nav('tools');
+    await capture('tools-desktop');
+    if(process.env.NOTCH_QA_ONLY_DRAG==='1'){
+      await dragTool.inspect();
+      checkWindows(true,'layout_windows');
+      log.singleWindow=true;
+      return;
+    }
+    const islandRun=js=>island.webContents.executeJavaScript(js,true);
+    await until(()=>islandRun("!!document.querySelector('.nav [data-act=tools]')"),'tools_enabled');
+    await islandRun("document.querySelector('.strip')?.click();document.querySelector('.nav [data-act=tools]').click();true");
+    await until(()=>islandRun("!!document.querySelector('.tg-query')"),'loaded_tools',5500);
+    await require('./island-tools-smoke.cjs').exercise({evaluate,island,islandRun,until,delay,query,log,dir,check,checkWindows});
+    checkWindows(true,'tools_windows');
+    log.singleWindow=true;
+    return;
+  }
   if(layout&&process.env.NOTCH_QA_ONLY_LAYOUT==='1'){
     await nav('settings');await nav('sharing');
     await layout.exercise({capture,query,until,click,evaluate,delay,log});
@@ -254,25 +281,13 @@ async function run(){
   check(!await query('#head [data-page-settings]'),'tools_should_not_open_page_management');
   await until(()=>query('.tg-editor [data-item=search4]'),'tool_board');
   const placed=id=>'.tg-editor [data-item='+id+']';
-  const dragTool=async(from,n)=>{
-    const gesture=(selector,cellIndex)=>{
-      const a=document.querySelector(selector),cell=document.querySelector('[data-cell="'+cellIndex+'"]');
-      const b=cell.getBoundingClientRect(),d=new DataTransfer();
-      const send=(el,type,r)=>el.dispatchEvent(new DragEvent(type,{dataTransfer:d,clientX:r.x+6,clientY:r.y+6,cancelable:true,bubbles:true}));
-      send(a,'dragstart',a.getBoundingClientRect());
-      send(cell,'dragover',b);send(cell,'drop',b);send(a,'dragend',b);
-      return !!d.types.length;
-    };
-    const didDrop=await evaluate('('+gesture.toString()+')('+JSON.stringify(from)+','+n+')');
-    check(didDrop,'tool_drag_start');
-  };
-  await dragTool('[data-available=clock2]',10);
+  await dragTool.move('[data-available=clock2] .tg-launch',10,15);
   await until(()=>query(placed('clock2')),'clock_drag');
   check(!await query('[data-available=clock2]'),'unplaced_only');
   await capture('14-tools-placed');
   await click('[data-remove=clock2]');
   await until(()=>query('[data-available=clock2]'),'clock_back');
-  await dragTool(placed('timer'),11);
+  await dragTool.move(placed('timer')+' .tg-grab',11);
   await until(()=>evaluate("document.querySelector('[data-item=timer]').style.gridColumnStart==='4'"),'move_timer');
   await click('[data-undo]');
   await until(()=>evaluate("document.querySelector('[data-item=timer]').style.gridColumnStart==='2'"),'undo_move');
@@ -291,7 +306,14 @@ async function run(){
     await until(()=>island.webContents.executeJavaScript("!document.querySelector('[data-bookmark]')"),'forget_bookmark');
     const islandTool=sel=>island.webContents.executeJavaScript("document.querySelector("+JSON.stringify(sel)+").click();true");
     await islandTool('.tg-shortcut[data-tool-open=worldClock]');
-    await until(()=>query('#main[data-page=worldClock]'),'clock_from_island');
+    await until(async()=>{
+      const child=island.contentView.children[0]?.webContents;
+      return child&&!child.isLoadingMainFrame()&&child.executeJavaScript("!!document.querySelector('.world-clock-add-btn')");
+    },'clock_in_island',7500);
+    check(await query('.tg-editor'),'clock_changed_desktop');
+    await islandTool('[data-module=tool-home]');
+    await until(()=>island.webContents.executeJavaScript("!!document.querySelector('.tg-board')"),'back_to_grid');
+    await nav('todo');
     await islandTool('[data-act=tool-page]');
     await until(()=>query('.tg-editor'),'layout_from_island');
     log.island.tools=true;
@@ -415,6 +437,7 @@ app.on('browser-window-created',(_,win)=>{
     });
   });
 });
-setTimeout(()=>{log.timeout=true;fs.writeFileSync(file,JSON.stringify(log,null,2));app.exit(2);},100000).unref();
+setTimeout(()=>{log.timeout=true;fs.writeFileSync(file,JSON.stringify(log,null,2));app.exit(2);},135000).unref();
 process.on('uncaughtException',error=>{console.error('qa failure',error.message.slice(0,150),String(error.stack).split('\n')[1]);app.exit(1);});
+const exerciseHistory=process.env.NOTCH_QA_ONLY_HISTORY==='1'?require('./clipboard-history-smoke.cjs').fixture(root):null;
 require(path.join(root,'ui/app/candidate.cjs'));

@@ -1,0 +1,16 @@
+.clipboard-page .clip-view{
+  --plate:var(--paper);--stroke:var(--line);--faint:var(--hair);--over:var(--fill);
+  --btnText:var(--on);--hot:var(--red);--sub:var(--muted)
+}
+.clipboard-page .ico{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.clipboard-page .clip-tools,.clipboard-page .clip-status,.clipboard-page .clip-foot{font-size:13px}
+.clipboard-page .clip-list{max-height:clamp(210px,43vh,440px);scrollbar-width:thin}
+.clipboard-page .clip-list::-webkit-scrollbar{display:block}
+.clipboard-page .clip-row.row{padding:0 4px;min-height:0;gap:2px;border:none}
+.clipboard-page .clip-pick:hover{background:transparent}
+.clipboard-page .clip-stage,.clipboard-page .clip-large{height:clamp(240px,50vh,480px)}
+.clipboard-page .clip-empty{min-height:clamp(150px,30vh,300px);text-align:center}
+.clipboard-page .clip-empty small{font-size:13px}
+#window .clipCards>div{padding:14px 16px;flex-direction:row;align-items:center;gap:7px}
+#window .clipCards strong{font-size:20px}
+#window .clipCards small{font-size:12px;color:var(--muted)}

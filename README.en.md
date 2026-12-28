@@ -34,7 +34,7 @@ The downloads above point to the latest published stable release. Check your ins
 > Screenshots show the development build. The new island, editable time presets and global chat shortcut require a build containing these changes.
 
 - The Windows installer follows the display language. The app follows the system on all three platforms, with English as the fallback. Choose Simplified Chinese, Traditional Chinese, English or Japanese in **Settings → General → Language**. You can also enable **Launch at startup**.
-- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, Server monitoring and Toolbox. Tabs divide the available width evenly. The panel stays at 584 × 582 pixels and adapts to smaller work areas.
+- Open the desktop client from the system tray or the island. Under **Settings → Manage pages**, choose between one and eight pages and move them into your preferred order. To-do, Alerts, Clipboard and Files are on by default. Add AI chat, Websites, Server monitoring and Toolbox. Tabs divide the available width evenly. The panel stays at 584 × 582 pixels and adapts to smaller work areas. Reopening the island restores the last tab you selected.
 - Scroll over the bottom bar to move one tab at a time. Scrolling stops at the first or last tab. Scroll over a header or the page to move its list. Use the pin to switch between floating and top docking.
 - In **Settings → To-do settings**, choose a default time, hide presets, add custom delays such as 15 or 30 minutes and reorder by dragging or using the arrows. Disabling the default selects the first active option. Existing tasks keep their deadlines.
 - Press **Ctrl + Alt + Space** or **⌘ + ⌥ + Space** on Mac to type directly into AI chat. First use enables the tab. Choose J or K with the same modifiers in **Settings → Island** if the default key is already in use. You can also turn the shortcut off.
@@ -44,17 +44,25 @@ The downloads above point to the latest published stable release. Check your ins
 
 Open **Alerts → Reminder settings** or **Settings → Notifications**. Unfinished tasks at their deadline, website incidents, high CPU, RAM or disk use and high peer latency are enabled by default and can be switched separately. Server alerts include the server number and measured usage at 90% or higher. A round-trip time of 300 ms or more shows the peer and reading.
 
-When the island is collapsed, the cat pulls down a small card. Hover to open the matching item and move away to collapse it. The same ongoing high reading won't reopen the card on each sample. Do not disturb keeps reminders available for review. Interactive website requests can still open their own form when notifications are enabled.
+When the island is collapsed, the cat pulls down a small card. Hover to open the matching item. A highlight runs around the new card once, or appears as a still outline with reduced motion. Move away to collapse it. Your previous tab returns on the next open. The same ongoing high reading won't reopen the card on each sample. Do not disturb keeps reminders available for review. Interactive website requests can still open their own form when notifications are enabled.
 
 Use **Alerts → Pause alerts** for 5 or 30 minutes, 1, 6 or 12 hours, or a full day. You can still view alerts. Select **Do not disturb → End pause** to resume early. The end time survives a restart. Ending a pause preserves your separate Do not disturb setting.
 
 With no active alerts or during a pause, the top edge shows only a thin strip. When expanded, the cat tilts away from the pointer up to 45 degrees on each side, then follows it with its eyes.
 
+### Use the clipboard on one computer
+
+Open **Clipboard** on the island or desktop to see text and images copied since the app started, even without a paired device. Click a row to copy it again or double-click an image to enlarge it. Both views reflect deletions immediately.
+
+- **Local clipboard history** is on by default. Pause it under **Clipboard → Clipboard settings**. Encrypted history is limited to three days, 1,024 items and 64 MiB. If secure storage is unavailable, history stays in memory for the current session. Locking the screen suspends capture and hides previews.
+- **Sync across devices** is independent. After pairing, select a partner and enable sync on both computers. New copies are shared when connected. Reconnecting does not upload the offline history. Choosing a history entry counts as a new copy.
+- Each item is limited to 20 MiB. The app skips private clipboard formats, some password patterns and pairing invitations. Pause both features before handling sensitive content. Linux clipboard monitoring currently requires X11.
+
 ### Arrange your toolbox
 
-Enable Toolbox in **Settings → Manage pages**, then click **Tools → Customize** on the island or open Toolbox on the desktop.
+Enable Toolbox in **Settings → Manage pages**, then click **Tools → Customize** on the island or open Toolbox on the desktop. Click a tool to use it inside the island, then choose **Back to toolbox** to return to the grid.
 
-1. Drag apps from the right onto the 4 × 4 board. Scroll down for widgets. Click **+** to place an item in the first available space.
+1. Drag apps from the right onto the 4 × 4 board. Scroll down for widgets. Click **+** to place an item in the first available space. The translucent preview is the same size as the final tile. Red outlines show occupied cells and the editor names the conflicting tools. Press Esc to cancel.
 2. Drag to move or swap items of the same size. Click **−** or drag back to remove. The changes appear on the island immediately. You can undo the last change or restore the default layout.
 3. Apps use one cell. Bookmarks, calculator, two clocks, notes and timer have 2 × 2 widgets. The 2 × 4 and 4 × 2 note widgets share the same note.
 4. The first four distinct bookmarks show their notes or titles. Choose Bing, Google, Baidu or DuckDuckGo in the wide widget. Press Enter or click **Go** to open your default browser. The app remembers the engine. The clock shows the first two time zones in World Clock.

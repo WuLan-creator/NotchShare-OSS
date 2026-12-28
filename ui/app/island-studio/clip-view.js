@@ -4,7 +4,10 @@
     trash:'M4 7h16m-11 0V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5',
     image:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 12 5-5 4 4 3-3 6 6M17 8a1 1 0 1 0-2 0 1 1 0 1 0 2 0',
     copy:'M10 9h8q2 0 2 2v8q0 2-2 2h-8q-2 0-2-2v-8q0-2 2-2Zm-6 6V5q0-2 2-2h9',
-    board:'M9 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5'
+    board:'M9 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5',
+    close:'M6 6l12 12M18 6 6 18', right:'m10 6 6 6-6 6', done:'M5 12l5 5 9-10',
+    time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
+    local:'M12 3 4 6v5q0 6 8 10 8-4 8-10V6ZM8 11l3 3 5-5'
   }
   const glyph = key => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+art[key]+'"/></svg>'
   const pad = n => String(n).padStart(2,'0')
@@ -27,11 +30,12 @@
     ]
   }
 
-  window.mountClipView = ({el, api, icon, esc, resize, t}) => {
+  const escapeHTML = value => String(value).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';')
+  window.mountClipView = ({el, api, icon=glyph, esc=escapeHTML, resize=()=>{}, t, showName=true}) => {
     let msg=t.clipWords
     let visible = false, confirming = false, busy = false, revision = 0
     let page = 0, pages = 1, total = 0
-    let rows = [], mode = '', notice = '', failure = '', copied = null, status = '', paused = false
+    let rows = [], mode = '', notice = '', failure = '', copied = null, status = '', historyOff = false
     let preview = null, scrollBefore = 0, delayedCopy, pendingImage, observer, decoder, drawing = false
     const jobs = new Map()
     el.classList.add('clip-view')
@@ -160,15 +164,18 @@
     }
 
     function syncStatus(data) {
-      const problem = data.error && data.error !== 'clipboard_paused' ?
-        Object.hasOwn(msg.problems, data.error) ? msg.problems[data.error] : msg.syncError : ''
-      const peers = !paused && Array.isArray(data.peers) ? data.peers.map(peer => {
-        const name = esc(String(peer?.name || msg.source).slice(0, 64))
+      const syncing = data.enabled && data.error !== 'clipboard_paused'
+      const problem = [...new Set([data.historyError, data.error]
+        .filter(key=>key && !['clipboard_paused','peer_missing'].includes(key))
+        .map(key=>Object.hasOwn(msg.problems,key) ? msg.problems[key] : key===data.historyError ? msg.readError : msg.syncError))].join(' · ')
+      const peers = syncing && Array.isArray(data.peers) ? data.peers.map((peer,i) => {
+        const name = showName ? esc(String(peer?.name || msg.source).slice(0, 64)) : msg.peer+' '+(i+1)
         const online = peer?.online === true
         return '<span class="clip-peer'+(online?' clip-online':'')+'"><bdi title="'+name+'">'+name+'</bdi>'+
           '<span>'+(online?msg.online:msg.offline)+'</span></span>'
       }).join('') : ''
-      const summary = paused ? msg.paused : !peers ? msg.noPeers : data.group ? msg.group : msg.pair
+      const summary = (historyOff ? msg.recordOff : msg.recordOn)+' · '+
+        (!syncing ? msg.paused : !peers ? msg.noPeers : data.group ? msg.group : msg.pair)
       return '<div class="clip-status" role="status"><span>'+summary+'</span>'+
         (peers ? '<div class="clip-peers">'+peers+'</div>' : '')+
         (problem ? '<span class="clip-problem">'+problem+'</span>' : '')+'</div>'
@@ -194,7 +201,7 @@
       const content = failure ?
         '<div class="clip-empty list-scroll">'+glyph('board')+failure+'<button type="button" data-clip-action="retry">'+msg.retry+'</button></div>' :
         rows.length ? '<ul class="clip-list list-scroll" aria-label="'+msg.list+'">'+rows.map(rowHTML).join('')+'</ul>' :
-          '<div class="clip-empty list-scroll">'+glyph('board')+msg.empty+'<small>'+(paused?msg.pausedHint:msg.emptyHint)+'</small></div>'
+          '<div class="clip-empty list-scroll">'+glyph('board')+msg.empty+'<small>'+(historyOff?msg.pausedHint:msg.emptyHint)+'</small></div>'
       const hint = !api ? msg.demoHint : notice || (rows.some(row => row.mime==='image/png') ? msg.viewHint : '')
       el.innerHTML = '<div class="clip-sheet platter"><div class="clip-tools top-shelf">'+header+'</div>'+status+content+'</div>'+
         (failure ? '' : '<div class="clip-foot bottom-shelf"><span>'+icon(mode===msg.secure || !api?'local':'time')+mode+'</span>'+
@@ -224,22 +231,24 @@
     async function reload(destination=page) {
       if (!visible || busy || !api) return
       const ticket = ++revision
-      let data
-      try { data = (await api.list(destination))?.result } catch { /* No IPC details in the UI. */ }
+      let response
+      try { response = await api.list(destination) } catch { /* No IPC details in the UI. */ }
       if (!visible || ticket !== revision) return
+      const locked = response?.error==='clipboard_locked' || response?.result?.locked
+      const data = locked || response?.error ? null : response?.result
       const focus = focusKey()
       confirming = false
-      failure = Array.isArray(data?.rows) ? '' : msg.readError
+      failure = locked ? msg.locked : Array.isArray(data?.rows) ? '' : msg.readError
       page = data?.page ?? 0
       pages = data?.pages ?? 1
       total = data?.total ?? data?.rows?.length ?? 0
       rows = failure ? [] : data.rows.slice(0, 24).map(item => ({
         id:item.id, mime:item.mime, at:Number(item.at), bytes:Number(item.bytes),
-        source:String(item.origin==='self'?msg.self:item.origin==='removed'?msg.removedPeer:item.source || msg.source).slice(0, 64),
+        source:String(item.origin==='self'?msg.self:item.origin==='removed'?msg.removedPeer:showName?item.source || msg.source:msg.peer).slice(0, 64),
         preview:item.mime === 'text/plain' ? String(item.preview || '').slice(0, 96) : ''
       }))
       mode = failure ? '' : data.persistent ? msg.secure : msg.temporary
-      paused = !data?.enabled || data.error === 'clipboard_paused'
+      historyOff = data?.historyEnabled === false
       status = failure ? '' : syncStatus(data)
       paint(focus)
     }
@@ -323,7 +332,17 @@
         next?.querySelector('.clip-pick').focus()
       }
     })
-    api?.onChanged?.(() => { if (visible && !busy) void reload() })
+    api?.onChanged?.(locked => {
+      if (!visible) return
+      // A lock event must also interrupt pending copies and image decoding.
+      if (locked===true) {
+        view.hide()
+        visible = true
+        el.hidden = false
+        failure = msg.locked
+        paint()
+      } else if (!busy) void reload()
+    })
     const view = {
       language(words) { view.hide(); msg=words },
       show() {
@@ -347,7 +366,7 @@
         clearImages()
         preview = null
         scrollBefore = 0
-        visible = confirming = busy = paused = false
+        visible = confirming = busy = historyOff = false
         rows = []
         page = total = 0
         pages = 1

@@ -16,7 +16,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
   ])
   let state={locked:true,sources:[]}, shelf, editor, selected, timer, feedback='', feedbackUntil=0
   let incidentKeys=new Set(), taskKeys=new Set()
-  let taskWake=false, incidentWake
+  let taskWake=false, incidentWake, requestKey
   const requested = new Map()
   const key = (source,id,revision) => JSON.stringify([source.id,id,revision])
   const expiry = task => Date.parse(task.expires_at)
@@ -83,6 +83,7 @@ function createSiteV2({api,esc,icon,change,t={}}) {
     const newTask=notify && !state.locked && pending.find(row=>eligible(row) &&
       !running(row) && !taskKeys.has(taskEvent(row)))
     taskWake=Boolean(newTask)
+    requestKey=newTask?key(newTask.source,newTask.task.id,newTask.task.kind):null
     if (newTask && !oldEditor) selected=newTask.key
     incidentWake=notify && notifyIncidents && !state.locked && !previous.locked &&
       found.find(({source,notice})=>notice.kind==='incident'&&!notice.silent&&!incidentKeys.has(key(source,notice.id,notice.kind)))
@@ -285,7 +286,9 @@ function createSiteV2({api,esc,icon,change,t={}}) {
 
   function render(el) {
     if (!shelf || shelf!==el) {
+      const initialSelection=selected
       hide()
+      selected=initialSelection
       shelf=el
       el.innerHTML='<div class="site-task-slot"></div><div class="site-reports"></div>'
       el.addEventListener('click',click)
@@ -401,6 +404,8 @@ function createSiteV2({api,esc,icon,change,t={}}) {
     get newIncident(){return incidentWake && {id:incidentWake.notice.id,source:incidentWake.source.id,name:incidentWake.notice.name,detail:incidentWake.notice.reason}},
     activeIncident:target=>reports().some(({source,notice})=>source.id===target.source && notice.id===target.id && notice.kind==='incident'),
     get taskWake(){return taskWake},
+    get requestKey(){return requestKey},
+    activeRequest:id=>tasks().some(row=>key(row.source,row.task.id,row.task.kind)===id&&eligible(row)),
     count:()=>tasks().length+reports().filter(({notice})=>notice.kind==='incident').length,
     get hasTasks(){return tasks().length>0},
     get hasContent(){return !!(feedback || tasks().length || reports().length || mutedCount() ||
@@ -445,7 +450,7 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const site=next.siteNotices && next.sites.alerts.find(x=>!seen.has(epoch(x)) && !acknowledged.has(epoch(x)))
     for (const item of next.sites.alerts) remember(seen,epoch(item))
     const siteWake=siteV2.ingest(next.siteV2,!next.offline && next.siteNotices,ready)
-    lastIncident=siteV2.newIncident || (site && site.kind!=='recovered' ? {id:site.id,name:site.name,detail:site.detail}:null)
+    lastIncident=siteV2.newIncident || (site && site.kind!=='recovered' ? {id:site.id,since:site.since,name:site.name,detail:site.detail}:null)
     // Existing actionable tasks can wake the island once after a restart.
     const focus=siteV2.taskWake?'interaction':siteWake?'alerts':ready && !next.offline ? file?'files':site?'alerts':null : null
     data=next
@@ -513,7 +518,8 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     const body=el.querySelector('.linked-alert-rows')
     const html=tasks+rows+(isSite?siteList():'') || (enabled&&siteV2.hasContent?'':isSite?empty:
       '<div class="empty">'+icon('alerts')+esc(t.reminderHint)+'</div>')
-    if (body.innerHTML!==html) body.innerHTML=html
+    // Temporary focus attributes and a running halo are not a data change.
+    if (body._noticeHTML!==html) {body._noticeHTML=html;body.innerHTML=html}
     const footer=el.querySelector('.linked-alert-foot')
     const tools=notice()+(!enabled||data.workspace?.locked?'':
       isSite?btn('live-site-setup',total?t.manageSites:t.addSites,'right','simulate'):
@@ -607,6 +613,8 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
     get editingSite(){return siteV2.editing},
     get busy(){return processing},
     get newIncident(){return lastIncident},
+    get requestKey(){return siteV2.requestKey},
+    activeRequest:siteV2.activeRequest,
     activeIncident:target=>target.source?siteV2.activeIncident(target):visibleSites().some(row=>row.id===target.id && row.kind!=='recovered'),
     get allowTodo(){return data.todoNotices!==false},
     get down(){return data.offline},

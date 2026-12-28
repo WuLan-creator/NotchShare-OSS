@@ -45,19 +45,23 @@ export function validGrid(items){
 }
 // Never silently evict a placed tile. A move onto one equally sized item
 // exchanges their positions. A drop from the drawer must fit an empty area.
-export function place(items,id,x,y){
-  const dest={id,x,y}, spots=cells(dest)
-  if(!spots.length)return null
+export function placement(items,id,x,y){
+  const dest={id,x,y},spots=cells(dest)
   const old=items.find(item=>item.id===id)
   const rest=items.filter(item=>item.id!==id)
-  const overlaps=rest.filter(item=>cells(item).some(n=>spots.includes(n)))
-  if(overlaps.length){
-    const swap=overlaps[0],a=tile(id),b=tile(swap.id)
-    if(!old||overlaps.length!==1||a.w!==b.w||a.h!==b.h)return null
+  const collisions=rest.filter(item=>cells(item).some(n=>spots.includes(n)))
+  const refuse=()=>({next:null,spots,blocked:collisions.flatMap(cells).filter(n=>spots.includes(n)),collisions})
+  if(!spots.length)return refuse()
+  if(collisions.length){
+    const swap=collisions[0],a=tile(id),b=tile(swap.id)
+    if(!old||collisions.length!==1||a.w!==b.w||a.h!==b.h)return refuse()
     rest[rest.indexOf(swap)]={id:swap.id,x:old.x,y:old.y}
   }
   const next=[...rest,dest].sort((a,b)=>a.y-b.y||a.x-b.x)
-  return validGrid(next)?next:null
+  return validGrid(next)?{next,spots,blocked:[],collisions}:refuse()
+}
+export function place(items,id,x,y){
+  return placement(items,id,x,y).next
 }
 export function firstFit(items,id){
   if(items.some(item=>item.id===id))return null

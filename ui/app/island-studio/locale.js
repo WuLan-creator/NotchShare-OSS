@@ -342,6 +342,10 @@
     cancel: ["取消","取消","Cancel","キャンセル"],
     cleared: ["已清空历史","已清空記錄","History cleared","消去しました"],
     paused: ["同步已暂停","同步已暫停","Sync paused","同期停止中"],
+    recordOn: ["本机记录已开","本機記錄已開","History on","履歴オン"],
+    recordOff: ["本机记录已关","本機記錄已關","History off","履歴オフ"],
+    locked: ["解锁后可查看剪贴板历史","解鎖後可查看剪貼簿記錄","Unlock to view clipboard history.","ロックを解除すると履歴を表示できます"],
+    peer: ["其他设备","其他裝置","Other device","他の端末"],
     temporary: ["仅本次运行","僅本次執行","This session only","今回のみ"],
     group: ["多机同步","多機同步","Group sync","複数端末で同期"],
     pair: ["同步设备","同步裝置","Syncing with","同期先"],
@@ -352,8 +356,8 @@
     secure: ["本机加密","本機加密","Encrypted","暗号化済み"],
     loading: ["正在读取历史…","正在讀取記錄…","Loading history…","履歴を読み込んでいます…"],
     empty: ["还没有复制记录","還沒有複製記錄","Nothing copied yet","履歴はありません"],
-    emptyHint: ["复制过的文字和图片会出现在这里","複製過的文字和圖片會出現在這裡","Copied text and images appear here.","コピーしたテキストと画像が表示されます"],
-    pausedHint: ["暂停期间不会记录新的内容","暫停期間不會記錄新內容","History is paused.","停止中は履歴に記録されません"],
+    emptyHint: ["在本机复制文字或图片即可，无需配对","在本機複製文字或圖片即可，無需配對","Copy text or images here. No pairing needed.","ペアリングなしで、この端末のコピーを記録できます"],
+    pausedHint: ["可在「设备与共享」开启本机记录","可在「裝置與共享」開啟本機記錄","Enable history in Devices & sharing.","「デバイスと共有」で履歴をオンにできます"],
     readError: ["暂时无法读取历史","暫時無法讀取記錄","Could not load history","履歴を読み込めません"],
     retry: ["重试","重試","Retry","再試行"],
     copyError: ["未能复制，请重新选择","無法複製，請重新選擇","Select again to copy.","選び直してください"],
@@ -380,7 +384,8 @@
     clipboard_send_failed: ["发送失败","傳送失敗","Could not send","送信失敗"],
     clipboard_legacy_owner: ["其他版本正在使用剪贴板","其他版本正在使用剪貼簿","Another version is using the clipboard","別のバージョンが使用中です"],
     clipboard_format: ["内容格式不支持","不支援的內容格式","Unsupported format","未対応の形式"],
-    clipboard_wayland: ["当前桌面环境不支持同步","目前桌面環境不支援同步","Sync unavailable on this desktop","この環境では同期できません"],
+    clipboard_wayland: ["此桌面不支持后台读取剪贴板","此桌面不支援背景讀取剪貼簿","Background clipboard access is unavailable on this desktop.","この環境ではバックグラウンドでクリップボードを読めません"],
+    clipboard_platform: ["此系统不支持剪贴板监听","此系統不支援剪貼簿監聽","Clipboard monitoring is unavailable on this system.","この環境ではクリップボードを監視できません"],
     peer_missing: ["未找到已授权设备","找不到已授權的裝置","Authorized device not found","許可済みの端末が見つかりません"]
   }
   const pick=(table,index)=>Object.fromEntries(Object.entries(table).map(([key,values])=>[key,values[index]]))
