@@ -14,6 +14,10 @@ test('user facing release names do not expose anti-rollback counters',()=>{
   assert.ok(build>109);
   assert.equal(display(110),'V1.1');
   assert.equal(display(111),'V1.2');
+  assert.equal(display(112),'V1.3');
+  for (const tag of ['v1.3.0', 'notchshare-v112']) {
+    assert.equal(matches(releaseTag(tag), {version: 112, product_version: '1.3.0'}), true);
+  }
   assert.equal(display(111,'1.1.1'),'V1.1.1');
   assert.match(updateNotification('en-US',110).body,/V1\.1 /);
   assert.match(updateNotification('zh-CN',111,true,'1.2.0').body,/V1\.2 已/);
