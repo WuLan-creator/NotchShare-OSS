@@ -31,7 +31,9 @@ The Windows installer has no Authenticode signature. The macOS app is ad hoc sig
 
 The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
-**V1.3 (1.3.0)** lets you [ask a question](#ask-your-first-question) and [monitor a website](#connect-a-website-you-maintain) on a single computer, even before pairing a second device.
+**V1.3.1** restores your AI conversation and unsent text when you reopen the island. The server dashboard adds editable names and notes, saved login details and a history of recent checks.
+
+You can [ask a question](#ask-your-first-question) and [monitor a website](#connect-a-website-you-maintain) on a single computer, even before pairing a second device.
 
 - The Windows installer follows the display language. The app follows the system on all three platforms, with English as the fallback. Choose Simplified Chinese, Traditional Chinese, English or Japanese in **Settings → General → Language**. You can also enable **Launch at startup**.
 - New installations start with six pages. They are To-do, Alerts, Clipboard, Files, AI chat and Websites. Upgrades keep your previous visibility and order. To bring back a hidden page or add Server monitoring and Toolbox, open **Settings → Manage pages** from the desktop app. Choose between one and eight pages and drag to reorder. Tabs divide the available width evenly. The panel stays at 584 × 582 pixels and adapts to smaller work areas. Reopening the island restores the last tab you selected.
