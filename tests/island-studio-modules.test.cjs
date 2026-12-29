@@ -161,3 +161,12 @@ test('actual ModelProfiles validation accepts island requests and strips private
   assert.deepEqual(await chat.send('Ping',revision),{revision,text:'Pong'})
   assert.deepEqual(chunks,[{revision,text:'Pong'}])
 })
+
+test('login redirects show homepage latency; blocked, offline and old probes cannot fake a healthy result',()=>{
+  const now=100000, site={mode:'http',url:'https://example.org/login',checked:now,status:'healthy',code:303,loginRedirect:true,responseMs:41}
+  const [online,limited,stale]=publicStatus([site,{...site,status:'auth',code:403,alerted:true},{...site,checked:1}],false,now)
+  assert.deepEqual(online,{name:'example.org',state:'healthy',responseMs:41})
+  assert.deepEqual(limited,{name:'example.org',state:'restricted',responseMs:41})
+  assert.deepEqual(stale,{name:'example.org',state:'waiting'})
+  assert.deepEqual(publicStatus([site],true,now),[stale])
+})

@@ -603,3 +603,65 @@ test('test feedback distinguishes offline, rate limiting, timeout, missing recei
   assert.equal((await pending).ok,false)
   assert.equal(s.app.view().alerts.length,0)
 })
+
+test('one click reuses a send-only channel, records only real delivery and never grants approvals',async t=>{
+  const s=desktop(t)
+  const [a,b]=await Promise.all([s.app.act('connect',{}),s.app.act('connect',{})])
+  assert.equal(a.ok,true)
+  assert.deepEqual(b,a)
+  assert.equal(s.sockets.length,1)
+  const ws=s.sockets[0],key=ws.options.headers.Authorization.slice(7)
+  ws.open()
+  const url=urlFor(key)
+  const text=s.clipboard
+  const event=text.match(/ns-check-[0-9a-f]{32}/)[0]
+  assert.equal(text.split(url).length,2)
+  assert.ok(privateText(text))
+  assert.ok(!text.includes(key))
+  for(const part of ['NOTCHSHARE_WEBHOOK_URL','/notchshare/v2/','delivered','管理员','同意','拒绝','回执'])
+    assert.ok(text.includes(part))
+  assert.deepEqual(s.app.view().links,[{id:a.id,name:'我的网站',online:true}])
+  const id=a.id
+  s.request=async(_url,options)=>{
+    ws.frame({...notice,level:'info',event:JSON.parse(options.body).event_id})
+    return Response.json({delivered:true})
+  }
+  assert.equal((await s.app.act('test',{id})).ok,true)
+  ws.frame({...notice,level:'info',event:'ns-check-'+'0'.repeat(32)})
+  assert.equal(s.app.view().links[0].receivedAt,undefined)
+  ws.frame({...notice,event:'incident-a'})
+  assert.equal(s.app.view().links[0].receivedAt,start)
+  assert.equal(s.app.view().links[0].verifiedAt,undefined)
+  s.reopen()
+  const socket=s.sockets.at(-1)
+  socket.open()
+  t.mock.timers.tick(2000)
+  assert.ok(socket.frame({...notice,event,level:'info',title:'已接入'}))
+  assert.equal(s.app.view().links[0].verifiedAt,start+2000)
+  s.reopen()
+  assert.equal(s.app.view().links[0].verifiedAt,start+2000)
+  for(const value of [url,key,'已接入'])assert.equal((s.disk+JSON.stringify(s.app.view())).includes(value),false)
+  await s.app.act('reset',{id})
+  assert.equal(s.app.view().links[0].verifiedAt,undefined)
+  assert.equal(s.app.view().links[0].receivedAt,undefined)
+  assert.ok(!s.disk.includes(event))
+  assert.equal((await s.app.act('connect',{id:'not-a-channel'})).error,'invalid')
+})
+test('one click does not leak secrets via local history, user labels or false success on copy failure',async t=>{
+  const s=desktop(t)
+  const {id}=await s.add('NEVER_PASTE_THIS')
+  for(const language of ['zh-CN','zh-TW','en-US','ja-JP']){
+    s.language=language
+    assert.equal((await s.app.act('connect',{id})).ok,true)
+    assert.ok(!s.clipboard.includes('NEVER_PASTE_THIS'))
+    assert.ok(privateText(Buffer.from(s.clipboard)))
+    assert.match(s.clipboard,/\.notchshare/)
+  }
+  s.app.clipboard.readText=()=>'not copied'
+  assert.equal((await s.app.act('connect',{id})).error,'clipboard')
+  s.app.clipboard.writeText=()=>{throw Error('busy')}
+  assert.equal((await s.app.act('connect',{id})).error,'clipboard')
+  s.locked=true
+  assert.equal((await s.app.act('connect',{id})).error,'unavailable')
+  assert.equal(s.app.view().links.length,0)
+})

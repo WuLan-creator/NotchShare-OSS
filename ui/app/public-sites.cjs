@@ -7,7 +7,7 @@ const {publicUrl, probeSite} = require('./public-site-probe.cjs');
 
 const LIMIT = 24;
 const FAILURE_THRESHOLD = 3;
-const negativeResponses = new Set(['auth', 'abnormal', 'reported_down']);
+const negativeResponses = new Set(['abnormal', 'reported_down']);
 const httpSamples = new Set(['healthy', 'auth', 'abnormal', 'redirect', 'cross_host']);
 const jsonSamples = new Set(['healthy', 'abnormal', 'reported_down']);
 
@@ -24,7 +24,10 @@ function sampleOf(result, checked, mode) {
     observed = result.observed;
     expires = result.expires;
   } else if (!httpSamples.has(result.status)) return null;
-  return {status:result.status, code:result.code, responseMs:result.responseMs, checked, observed, expires};
+  const sample = {status:result.status, code:result.code, responseMs:result.responseMs, checked, observed, expires};
+  if (mode === 'http' && result.status === 'healthy' && result.loginRedirect === true &&
+      [301,302,303,307,308].includes(result.code)) sample.loginRedirect = true;
+  return sample;
 }
 function entry(url, mode, id = randomUUID(), alerted = false) {
   if (!['http', 'json'].includes(mode)) throw Error('public_sites_mode');
@@ -63,10 +66,21 @@ class PublicSites {
     try {
       const cache = JSON.parse(fs.readFileSync(this.samplesFile, 'utf8'));
       if (cache.version !== 1 || !Array.isArray(cache.rows) || cache.rows.length > LIMIT) throw Error();
+      let retired = false;
       for (const row of cache.rows) {
         const site = this.sites.get(row.id);
-        if (site) site.lastValid = sampleOf(row, row.checked, site.mode);
+        if (!site) continue;
+        site.lastValid = sampleOf(row, row.checked, site.mode);
+        // Older versions classified login redirects as failures. Retire only
+        // alerts backed by that legacy sample, without announcing a recovery.
+        if (site.mode === 'http' && site.event?.kind === 'failure' && site.lastValid?.status === 'auth' &&
+            [301,302,303,307,308].includes(site.lastValid.code) && site.lastValid.checked >= site.event.at) {
+          site.alerted = false;
+          site.event = null;
+          retired = true;
+        }
       }
+      if (retired) this.save(this.sites.values());
     } catch (error) { this.sampleError = error.code !== 'ENOENT'; }
   }
   flushSamples() {
@@ -101,7 +115,8 @@ class PublicSites {
       if (this.overdue(site, now)) current = 'interrupted';
       if (localOffline) current = 'local_offline';
       return {id:site.id, url:site.url, mode:site.mode, checked:site.checked, code, responseMs, observed, expires,
-        status:current, lastValid:site.lastValid,
+        status:current, ...(current === 'healthy' && site.result.loginRedirect === true && {loginRedirect:true}),
+        lastValid:site.lastValid,
         checking:!!site.task, failures:site.failures, alerted:site.alerted, event:site.event};
     })};
   }
@@ -114,7 +129,9 @@ class PublicSites {
   updateAlert(site) {
     const {status, code} = site.result;
     let kind = null;
-    if (code && negativeResponses.has(status)) kind = 'failure';
+    // Anonymous HTTP checks cannot infer an outage or recovery from an access
+    // restriction. JSON monitors still require their configured publisher feed.
+    if (code && (negativeResponses.has(status) || (site.mode === 'json' && status === 'auth'))) kind = 'failure';
     if (status === 'timeout' || status === 'offline') kind = 'unreachable';
     if (!site.failures || !kind) site.streakKind = kind;
     else if (kind !== site.streakKind) site.streakKind = 'mixed';

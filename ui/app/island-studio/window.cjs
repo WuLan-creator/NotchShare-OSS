@@ -36,7 +36,8 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
   const assets = new Set([
     'index.html','style.css','dock.css','dock.js','dock-model.mjs','tasks.js','locale.js',
     'glass.css','cat.js','surface.css','live-ui.js','clip-view.css','clip-view.js','modules.js','notice-memory.js','studio.js',
-    'tool-model.mjs','tool-view.mjs','tool-board.mjs','tool-grid.css'
+    'tool-model.mjs','tool-view.mjs','tool-board.mjs','tool-grid.css',
+    'mail-panel.mjs','mail-strings.mjs','mail-panel.css','mail-notices.css'
   ].map(name => pathToFileURL(path.join(dir, name)).href));
   ses.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !assets.has(details.url) }));
   ses.on('will-download', event => event.preventDefault());
@@ -169,17 +170,18 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
     if(!alive())return;
     if(prefs.dock==='off')savePosition({dock:'top',placement:null});
     if(prefs.dock==='off')return;
-    if(!dockReady){pendingPeek=mode==='ai'?'ai':true;return;}
+    const target=mode==='ai'||mode?.page==='mail'?mode:undefined;
+    if(!dockReady){pendingPeek=target||true;return;}
     waitingForCompact=false;
     if(prefs.monitor==='current')displayId=undefined;
     place();
     if(!qa)win.moveTop();
-    if(mode==='ai'&&!qa){
+    if(target&&!qa){
       win.show();
       win.focus();
       wc.focus();
     }
-    wc.send('studio:peek',mode==='ai'?'ai':undefined);
+    wc.send('studio:peek',target);
   }
   if(!live)app.on('second-instance',peek);
 

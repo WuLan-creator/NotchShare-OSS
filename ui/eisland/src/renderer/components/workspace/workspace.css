@@ -306,6 +306,24 @@ html[data-workspace] #window{border:0;box-shadow:none;border-radius:0;width:100%
 #window .legacy .wi-verification-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #window .legacy .wi-site-management{margin-top:12px}
 #window .legacy .taskPane,#window .legacy .workspace-assistant{height:100%;min-height:0;display:flex;flex-direction:column;gap:10px}
+#window .mailAlerts{flex:none;padding-block:9px}
+#window .mailAlerts .section{margin:0 0 5px}
+#window .mailAlerts .pill{color:var(--accent);background:var(--tint);font-variant-numeric:tabular-nums}
+#window .mailAlert{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px;padding-block:4px}
+#window .mailAlert+.mailAlert{border-top:1px solid var(--hair)}
+#window .mailAlertOpen{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(105px,28%);gap:13px;padding:10px 8px;border-radius:10px;color:var(--ink);font-size:14px;line-height:1.5;min-width:0;text-align:left}
+#window .mailAlertOpen:active{transform:none}
+#window .mailAlertOpen .ft{background:var(--tint)}
+#window .mailAlertText,#window .mailAlertSender{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+#window .mailAlert :is(strong,small,.mailAlertSender>bdi,time){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#window .mailAlertSender{text-align:right;font-size:13px}
+#window .mailAlertSender time{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+#window .mailAlert p{grid-column:1/-1;padding:0 8px 6px}
+@container app (max-width:730px){
+  #window .mailAlerts{padding-inline:10px}
+  #window .mailAlertOpen{grid-template-columns:minmax(0,1fr) minmax(88px,32%);gap:8px}
+  #window .mailAlertOpen .ft{display:none}
+}
 #window .legacy .expand-todo{height:100%;width:100%;flex:1;min-height:0}
 #window .legacy :is(.max-expand-chat,.max-expand-calculator,.max-expand-world-clock){height:100%;min-height:0}
 #window .legacy .settings-input{flex:1}

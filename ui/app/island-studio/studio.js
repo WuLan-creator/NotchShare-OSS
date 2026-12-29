@@ -13,6 +13,7 @@
     ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c])
 
   const paths = {
+    mail:'M3 5h18v14H3zM3 6l9 7 9-7',
     add:'M12 5v14M5 12h14', arrow:'M19 5v8a2 2 0 0 1-2 2H5m5-5-5 5 5 5',
     tasks:'M20 11v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h8M8 10l4 4 9-10',
     clip:'M9 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5',
@@ -78,6 +79,8 @@
   const notices=window.StudioNoticeMemory.create(read,remember)
   let pendingFocus=null, highlight=null, ringTimer
   const sensors=()=>workspace.locked?[]:workspace.sensors||[]
+  const letters=()=>!enabled('alerts')||workspace.locked||workspace.mailNotices===false?[]:workspace.mail?.alerts||[]
+  const mailKey=row=>'mail/'+row.accountId+'/'+row.id
   const sensorId=row=>JSON.stringify([row.metric,row.ref||row.index])
   const sensorTitle=row=>row.metric==='latency'?t.highLatency:
     [row.metric==='cpu'?'CPU':t[row.metric],t.resourceHigh].join(' ')
@@ -308,6 +311,12 @@
     const readings=sensors()
     if(workspace.locked){
       pendingFocus=reading=null
+      for(const view of views){
+        const rows=find(view,'.linked-alert-rows')
+        if(rows){rows.replaceChildren();delete rows._noticeHTML}
+        find(view,'.peek-title').textContent=''
+        find(view,'.peek-body strong').textContent=''
+      }
       if(!compact||peek)shrink(true)
       else paint()
       return
@@ -451,13 +460,25 @@
   }
   const primary = id => btn(id,t[id],'','primary')
   const secondary = id => btn(id,t[id],'','secondary')
+  function mailCard(row){
+    const title=esc(row.subject||t.mailUntitled),sender=esc(row.from||t.mailShort)
+    const stamp=row.date?format(row.date):'—'
+    return '<section class="card platter letter-alert" data-id="'+esc(mailKey(row))+'">'+
+      '<button type="button" class="letter-open" data-act="mail-open">'+
+      '<span class="letter-sign" aria-label="'+t.mailNew+'">'+icon('mail')+'</span>'+
+      '<strong dir="auto" title="'+title+'">'+title+'</strong>'+
+      '<bdi title="'+sender+'">'+sender+'</bdi><small dir="auto">'+esc(row.snippet||'—')+'</small>'+
+      '<time>'+esc(stamp)+'</time></button>'+
+      '<button type="button" class="letter-dismiss" data-act="mail-dismiss" title="'+t.mailDismiss+
+      '" aria-label="'+t.mailDismiss+'">'+icon('close')+'</button></section>'
+  }
   function alertView(due,events) {
     const dueCard = item => card('time',t.taskDue,item.text,t.deadline+' '+format(item.dueAt),
       primary('finish')+secondary('later')+(shared ? btn('copy-task',t.copyFull,'','secondary') : ''),item.id)
     if(linked){
       const resources=sensors().map(row=>card(row.metric==='latency'?'screen':'ssh',
         sensorTitle(row),sensorText(row),'','',sensorId(row))).join('')
-      return linked.siteCards(events,due.map(dueCard).join('')+resources)
+      return linked.siteCards(events,due.map(dueCard).join('')+letters().map(mailCard).join('')+resources)
     }
     const simulated = demoDue ? card('time',t.taskDue,t.dueDemo,t.demoDeadline,
       primary('finish')+btn('later',t.previewLater,'','secondary'),'example',true) : ''
@@ -483,8 +504,9 @@
     const done = rows.length-active.length
     const siteCount=canShowSites()&&workspace.siteNotices!==false?(linked?linked.count():Number(demoDue)+Number(site==='down')):0
     const resources=enabled('alerts')?sensors():[]
-    const pending=((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount+resources.length
-    const needsSummary=[due.length||demoDue,siteCount,resources.length].filter(Boolean).length>1||resources.length>1
+    const mail=letters()
+    const pending=((enabled('tasks')||enabled('alerts'))?due.length:0)+siteCount+resources.length+mail.length
+    const needsSummary=[due.length||demoDue,siteCount,resources.length,mail.length].filter(Boolean).length>1||resources.length>1
     const incoming=enabled('files')?(linked?linked.offers():Number(offer==='offered')):0
     // A pending to-do is not a reminder until it is due. Keep the strip
     // small through updates, hover delay, re-docking and resume from sleep.
@@ -499,6 +521,12 @@
       if(pendingFocus&&!currentPeek(pendingFocus))pendingFocus=null
       let fresh
       if(enabled('alerts')){
+        // Consume the whole batch at once and highlight only the newest mail.
+        for(const row of mail){
+          const id=mailKey(row)
+          if(notices.take('mail',id)&&!fresh)
+            fresh={type:'mail',target:'alerts',id,title:t.mailNew+' · '+row.from,text:row.subject||t.mailUntitled}
+        }
         const high=new Set(resources.map(sensorId))
         notices.reconcileSensors(high)
         for(const row of resources){
@@ -540,7 +568,7 @@
         const message = find(view,'.notice')
         message.hidden = !pending && !incoming
         message.innerHTML = incoming ? icon('files')+t.fileDemo+' · '+incoming+btn('files',t.files,'right') :
-          pending ? icon('alerts')+esc(needsSummary?t.inbox:due.length||demoDue?t.taskDue:siteCount?linked?.siteHeadline || t.web:sensorTitle(resources[0]))+' · '+
+          pending ? icon('alerts')+esc(needsSummary?t.inbox:due.length||demoDue?t.taskDue:siteCount?linked?.siteHeadline || t.web:mail.length?t.mailNew:sensorTitle(resources[0]))+' · '+
             pending+' '+(pending===1?t.oneAlert:t.pending)+(enabled('alerts')?btn('alerts',t.tryAlert,'right'):
               siteCount?btn('site',t.site,'right'):'') : ''
         find(view,'.meta').innerHTML = '<span>'+(history?t.finished:t.active)+' · '+visible.length+'</span>'+
@@ -590,6 +618,7 @@
   function currentPeek(item){
     if(workspace.locked||quiet()||!enabled(item.target))return false
     if(item.type==='todo')return dueRows().some(task=>eventKey(task)===item.key)
+    if(item.type==='mail')return letters().some(row=>mailKey(row)===item.id)
     if(item.type==='request')return workspace.siteNotices!==false && linked?.activeRequest(item.key)
     if(item.type==='site')return workspace.siteNotices!==false && linked?.activeIncident(item.item)
     return sensors().some(row=>sensorId(row)===item.id)
@@ -765,6 +794,15 @@
     if (!b) return
     const a=b.dataset.act, view=b.closest('.island')
     const id=b.closest('[data-id]')?.dataset.id
+    if(a==='mail-open'||a==='mail-dismiss'){
+      const row=letters().find(r=>mailKey(r)===id)
+      if(!row||b.disabled)return
+      b.disabled=true
+      host.live.mail(a==='mail-open'?'open':'dismiss',{accountId:row.accountId,id:row.id})
+        .then(reply=>{if(!reply?.ok)warn(t.failedAction)},()=>warn(t.failedAction))
+        .finally(()=>{b.disabled=false})
+      return
+    }
     if (shared) {
       if (a==='retry-todos') { void shared.start(); return }
       if (a==='copy-task') { void shared.copy(id,b); return }
@@ -986,6 +1024,15 @@
   host?.onResume(tick)
   host?.onPeek(mode=>{
     if(workspace.locked)return
+    if(mode?.page==='mail'){
+      if(!enabled('tools'))return
+      choose('tools')
+      pendingFocus=reading=null
+      history=false
+      shrink(false,true)
+      for(const instance of utilities.values())instance.openMail(mode)
+      return
+    }
     if(mode==='ai'){
       if(!enabled('ai'))return
       choose('ai')

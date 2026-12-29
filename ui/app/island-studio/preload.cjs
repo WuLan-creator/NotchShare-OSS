@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('studio', {
     open:id=>request('open',id),
     recheck:id=>request('recheck',id),
     tool:(name,value)=>request('tool',name,value),
+    mail:async(op,fields={})=>{
+      const {result}=await request('mail',op,fields)
+      return result||{ok:false,error:'mail_locked'}
+    },
     onToolAppsChanged(callback) {
       if(typeof callback!=='function')return;
       const listener=()=>callback();

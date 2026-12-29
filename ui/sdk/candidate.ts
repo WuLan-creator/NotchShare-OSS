@@ -53,9 +53,11 @@ export interface Selection { id:string; files:{name:string;size:number;folder?:b
 export type PublicSiteMode = 'http' | 'json';
 export type PublicSiteStatus = 'pending' | 'healthy' | 'timeout' | 'auth' | 'abnormal' | 'offline' | 'reported_down' | 'local_offline' | 'interrupted' | 'redirect' | 'cross_host' | 'invalid' | 'stale' | 'blocked';
 export interface PublicSiteSample {
+  loginRedirect?:boolean;
   status:PublicSiteStatus; code:number; responseMs:number; checked:number; observed:number|null; expires:number|null;
 }
 export interface PublicSite {
+  loginRedirect?:boolean;
   id:string; url:string; mode:PublicSiteMode; status:PublicSiteStatus; checking:boolean;
   checked:number|null; code:number|null; responseMs:number|null; observed:number|null; expires:number|null;
   failures:number; alerted:boolean; lastValid:PublicSiteSample|null;
@@ -115,8 +117,12 @@ export interface SiteV2Preview {
   status:{id:string;name:string;state:'ok'|'warning'|'error'|'unknown';reason?:string}[];
 }
 export interface CandidateState {siteV2?:SiteV2View}
+export interface MailAlert {
+  accountId:string; id:string; subject:string; from:string; date:number; snippet:string; unread:boolean;
+}
+export interface CandidateState {mailAlerts?:MailAlert[]}
 export interface WebhookAlert {id:string; name:string; since:number; at:number; title:string; detail:string; count:number; kind:'recovered'|'issue'|'info'}
-export interface CandidateState {webhook?:{secure:boolean;online:boolean;links:Array<{id:string;name:string;online:boolean}>;alerts?:WebhookAlert[]}}
+export interface CandidateState {webhook?:{secure:boolean;online:boolean;links:Array<{id:string;name:string;online:boolean;receivedAt?:number;verifiedAt?:number}>;alerts?:WebhookAlert[]}}
 export interface TailConnection {
   enabled:boolean; installed:boolean; supported:boolean;
   state:'off'|'checking'|'download'|'install'|'login'|'running'|'error';

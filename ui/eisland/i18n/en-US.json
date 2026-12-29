@@ -5858,6 +5858,10 @@
     "automaticInput": "Images are sent automatically using your Kimi settings"
   },
   "publicSites": {
+    "online": "Online",
+    "restricted": "Responding · Access restricted",
+    "loginRedirect": "The site redirected to sign-in. The timing covers only the response that sent the redirect. No account is needed and no content behind sign-in is read.",
+    "restrictionNote": "The server responded with an access restriction. This check does not trigger an outage or recovery alert.",
     "current": "Current check: {{status}}",
     "previous": "Last valid sample · {{at}} · {{status}} · HTTP {{code}} · {{ms}} ms from this device",
     "noSample": "No valid sample yet",

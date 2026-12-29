@@ -118,6 +118,22 @@ test('public checks respect the producer threshold and expose just a hostname an
   assert.deepEqual(createSites().snapshot(publicSite('healthy'), undefined, start).alerts, [])
 })
 
+test('public HTTP restrictions do not turn an outage into a login task or a recovery', () => {
+  const {snapshot} = createSites()
+  const read = (status, code, offset, patch) => snapshot(publicSite(status, offset, {
+    mode:'http', code, ...patch
+  }), undefined, start + offset)
+  const [problem] = read('abnormal', 503, 0).alerts
+  assert.equal(problem.kind, 'issue')
+  for (const code of [401,403,407]) {
+    assert.deepEqual(read('auth', code, code), {online:true, total:1, unconfirmed:0, alerts:[]})
+  }
+  const [recovery] = read('healthy', 302, 1000, {loginRedirect:true}).alerts
+  assert.equal(recovery.kind, 'recovered')
+  assert.equal(recovery.id, problem.id)
+  assert.deepEqual(read('auth', 403, 2000, {alerted:false}).alerts, [])
+})
+
 test('muting an active site suppresses subsequent recovery, without sharing state across sessions', () => {
   const one = createSites()
   assert.equal(one.snapshot(sample('failed'), undefined, start).alerts.length, 1)

@@ -49,7 +49,8 @@ node --test tests/ai-trial.test.cjs tests/ai-trial-worker.test.cjs tests/website
 ```
 
 - 免费 AI 网关使用独立 Worker、Workers AI 与 D1。D1 仅用于匿名计数，模型通过 SSE 流式返回内容。部署参数、数据库结构与限额见 [AI 网关说明](../server/ai-trial/README.md)。
-- 专属收消息链接使用独立 [Worker 与 Durable Objects](../server/hook/worker.mjs)，通过 WebSocket 接收在线回执，需配置限流绑定。中转站不保存消息历史。网址监控与 v2 互动网站由桌面端直接访问，不依赖这个中转站。
+- 网页互动的通知链接使用独立 [Worker 与 Durable Objects](../server/hook/worker.mjs)，通过 WebSocket 接收在线回执，需配置限流绑定。中转站不保存消息历史。网址监控与 v2 互动网站由桌面端直接访问，不依赖这个中转站。
+- 邮箱通过系统凭据服务保存账号。通用 IMAP / SMTP 在本机直连，Google 和 Microsoft 网页授权需要独立注册桌面应用。详见[邮箱登录与发行配置](mail-oauth.md)。
 - 自行部署时请使用各自的 HTTPS 子域名。同步核对 `ui/app/ai-trial.cjs`、`ui/app/website-hooks.cjs` 中的服务地址，以及 `ui/app/clipboard-sync.cjs` 对专属链接的过滤。网关密钥、个人链接和本地凭据不得打入安装包。
 
 ## 维护自己的发行渠道

@@ -264,7 +264,7 @@
       currentTool=''
       title('')
     }
-    async function tools(name='') {
+    async function tools(name='',target) {
       leaveBoard()
       currentTool=name
       const ticket=boardTicket
@@ -274,6 +274,13 @@
         if(ticket!==boardTicket||visible!=='tools')return
         title(toolTitle(name,toolState.language))
         if(name==='calculator'){openCalculator();return}
+        if(name==='mail'){
+          const {mountMail}=await import('./mail-panel.mjs')
+          if(ticket!==boardTicket||visible!=='tools')return
+          const mail=mountMail(el,{api,target,state:toolState.mail,language:toolState.language,back:()=>tools()})
+          board={update:state=>mail.update(state.mail),stop:()=>mail.destroy(),get editing(){return mail.editing}}
+          return
+        }
         if(!['','note','timer','toolbox'].includes(name)){
           el.innerHTML='<div class="tool-frame platter" role="region"><small class="module-status" role="status">'+esc(t.loading)+'</small></div>'+footer()
           board=mountPanel(find('.tool-frame'),toolState,{api,name,ticket,back:()=>tools(),error:t.failedAction})
@@ -353,6 +360,7 @@
         else if(next==='tools')void tools(reopen)
         else el.replaceChildren()
       },
+      openMail(target){if(visible==='tools')void tools('mail',target)},
       refreshModel,
       get editing(){return (visible==='ai'&&(inFlight||!!draft))||!!board?.editing},
     }

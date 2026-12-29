@@ -54,21 +54,48 @@ function healthSample(bytes, now) {
   const status = expires <= now ? 'stale' : {ok:'healthy', degraded:'abnormal', down:'reported_down'}[sample.status];
   return {status, observed, expires};
 }
-function redirectTarget(current, location) {
+// Match an endpoint, never a keyword in a query, a return URL or a generic
+// /login/... resource. A different host needs an explicit identity-service hint.
+const loginPage = /\/(?:log[-_]?in|sign[-_]?in)(?:\.(?:aspx?|html?|jsp|php))?\/?$/i;
+const ssoPage = /\/(?:sso|(?:sso|cas)\/login|oauth2?\/(?:v2\.0\/)?authorize|connect\/authorize|protocol\/openid-connect\/auth|adfs\/ls)\/?$/i;
+const identityHost = /^(?:accounts?|auth|cas|id|idp|identity|login|oauth2?|signin|sso)\./i;
+function redirectTarget(current, location, mode = 'http', seen = new Set([current.href])) {
   try {
-    if (!location || /[\s\\\x00-\x1f\x7f]/.test(location)) return {status:'redirect'};
+    if (!location || /[\s\\\x00-\x1f\x7f]/.test(location) ||
+        /^(?:https?:)?\/\/(?:\/|[^/?#]*@)|^https?:(?!\/\/)/i.test(location)) return {status:'redirect'};
     const next = new URL(location, current);
-    if (!['http:', 'https:'].includes(next.protocol)) return {status:'redirect'};
-    if (/\/(?:login|log-in|signin|sign-in|oauth2?\/authorize|sso)(?:[/.]|$)/i.test(decodeURIComponent(next.pathname))) return {status:'auth'};
-    if (next.hostname !== current.hostname) return {status:'cross_host'};
-    if (next.port !== current.port || (current.protocol === 'https:' && next.protocol === 'http:')) return {status:'redirect'};
-    return {next:publicUrl(next.href)};
+    if (!['http:', 'https:'].includes(next.protocol) || next.username || next.password ||
+        (current.protocol === 'https:' && next.protocol === 'http:')) return {status:'redirect'};
+    const external = next.hostname !== current.hostname;
+    if (!external && next.port !== current.port) return {status:'redirect'};
+    const path = decodeURIComponent(next.pathname);
+    if (/[\x00-\x1f\x7f\\]/.test(path) || /%2f/i.test(next.pathname)) return {status:'redirect'};
+    const login = ssoPage.test(path) || (loginPage.test(path) && (!external || identityHost.test(next.hostname)));
+    if (external && (!login || next.protocol !== 'https:' || next.port || isIP(next.hostname.replace(/^\[|\]$/g, '')))) {
+      return {status:'cross_host'};
+    }
+    // Login redirects are terminal evidence about the responding server only.
+    // Discard all SSO state before validating the endpoint; never request it.
+    if (login) {
+      next.search = next.hash = '';
+      const endpoint = path.replace(/\/$/, '');
+      for (const visited of seen) {
+        const prior = new URL(visited);
+        if (prior.origin === next.origin && decodeURIComponent(prior.pathname).replace(/\/$/, '') === endpoint) {
+          return {status:'redirect'};
+        }
+      }
+    }
+    const target = publicUrl(next.href);
+    if (seen.size >= 4 || seen.has(target)) return {status:'redirect'};
+    if (login) return mode === 'http' ? {status:'healthy', loginRedirect:true} : {status:'auth'};
+    return {next:target};
   } catch { return {status:'redirect'}; }
 }
 
 // Node's HTTP clients have no browser session or redirect handler. Only JSON mode
 // accepts a body, bounded in memory and projected onto known fields before it leaves here.
-async function requestOnce(url, mode, {lookup, now, cancel, deadline, started}) {
+async function requestOnce(url, mode, {lookup, now, cancel, deadline, started, seen}) {
   const transport = url.protocol === 'https:' ? https : http;
   let responseMs = null;
   let code = null;
@@ -81,7 +108,7 @@ async function requestOnce(url, mode, {lookup, now, cancel, deadline, started}) 
         code = response.statusCode;
         responseMs = Math.round(performance.now() - started);
         const finish = result => { resolve({code, responseMs, ...result}); response.destroy(); };
-        if ([301,302,303,307,308].includes(code)) return finish(redirectTarget(url, response.headers.location));
+        if ([301,302,303,307,308].includes(code)) return finish(redirectTarget(url, response.headers.location, mode, seen));
         if ([401,403,407].includes(code)) return finish({status:'auth'});
         if (code < 200 || code >= 300) return finish({status:'abnormal'});
         if (mode === 'http') return finish({status:'healthy'});
@@ -110,14 +137,12 @@ async function requestOnce(url, mode, {lookup, now, cancel, deadline, started}) 
 }
 async function probeSite(site, signal, {lookup = publicLookup, timeout = 8000, now = Date.now} = {}) {
   const deadline = AbortSignal.timeout(timeout);
-  const options = {lookup, now, cancel:AbortSignal.any([signal, deadline]), deadline, started:performance.now()};
+  const options = {lookup, now, cancel:AbortSignal.any([signal, deadline]), deadline, started:performance.now(), seen:new Set()};
   let next = publicUrl(site.url);
-  const seen = new Set();
   while (true) {
-    seen.add(next);
+    options.seen.add(next);
     const result = await requestOnce(new URL(next), site.mode, options);
     if (!result.next) return result;
-    if (seen.size >= 4 || seen.has(result.next)) return {code:result.code, responseMs:result.responseMs, status:'redirect'};
     next = result.next;
   }
 }

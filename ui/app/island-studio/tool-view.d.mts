@@ -1,4 +1,5 @@
-import type {Data} from './tool-model.mjs'
+import type {Data,MailItem,MailView} from './tool-model.mjs'
+export function mailRows(mail?:MailView):MailItem[]
 export function tileHTML(id:string,locale:string,data?:Data,engine?:string,now?:number):string
 export function labels(lang:string):Record<string,string>
 export function glyph(app:string):string

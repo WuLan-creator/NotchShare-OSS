@@ -5858,6 +5858,10 @@
     "automaticInput": "验证码自动发送，共用当前 Kimi 配置"
   },
   "publicSites": {
+    "online": "在线",
+    "restricted": "有响应 · 访问受限",
+    "loginRedirect": "网站已响应并跳转到登录页。只测量跳转前的响应时间，无需提供账号，也不会读取登录后的内容。",
+    "restrictionNote": "已收到访问受限的响应。本次检测不会触发故障或恢复提醒。",
     "current": "本次检测：{{status}}",
     "previous": "上次有效样本 · {{at}} · {{status}} · HTTP {{code}} · 本机 {{ms}} 毫秒",
     "noSample": "尚无有效样本",

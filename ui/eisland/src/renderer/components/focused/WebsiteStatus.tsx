@@ -71,10 +71,16 @@ export function PublicSiteList({ view, readOnly=false, variant='all', language='
     {view?.storageError && <p role="alert">{t('publicSites.error.storage')}</p>}
     <div className={quick?'web-list':'settings-cards'}>{view?.sites.map(site => {
       if(variant!=='all'&&site.mode!==mode)return null;
+      const online=site.mode==='http'&&site.status==='healthy';
+      const restricted=site.mode==='http'&&site.status==='auth'&&[401,403,407].includes(site.code??0);
+      const current=site.checking?t('publicSites.checking'):online?t('publicSites.online'):
+        restricted?t('publicSites.restricted'):t('publicSites.status.'+site.status);
       const evidence=<>
-      <p>{t('publicSites.' + site.mode)} · {t('publicSites.current', {status:t(site.checking ? 'publicSites.checking' : 'publicSites.status.' + site.status)})}</p>
+      <p>{t('publicSites.' + site.mode)} · {t('publicSites.current', {status:current})}</p>
       {!site.checking && site.status !== 'local_offline' && site.status !== 'interrupted' && site.responseMs != null &&
         <p>{t('publicSites.latency', {ms:site.responseMs})}{site.code !== null && ' · HTTP ' + site.code}</p>}
+      {!site.checking && online && site.loginRedirect && <p>{t('publicSites.loginRedirect')}</p>}
+      {!site.checking && restricted && <p>{t('publicSites.restrictionNote')}</p>}
       {site.checked !== null && site.responseMs === null && <p>{t('publicSites.noLatency')}</p>}
       {site.checked !== null && <p>{t('publicSites.checked', {time:time(site.checked), count:site.failures})}</p>}
       {site.status === 'stale' && site.observed !== null && site.expires !== null &&
@@ -86,7 +92,7 @@ export function PublicSiteList({ view, readOnly=false, variant='all', language='
           <p>{t('publicSites.sample', {at:time(site.lastValid.observed), until:time(site.lastValid.expires)})}
             {Date.now() >= site.lastValid.expires && ' · ' + t('publicSites.status.stale')}</p>}
       </div> : <p>{t('publicSites.noSample')}</p>}
-      {site.event && <p role="status">{site.event.kind === 'recovered' && site.event.openedAt !== null
+      {!restricted && site.event && <p role="status">{site.event.kind === 'recovered' && site.event.openedAt !== null
         ? t('publicSites.recoverySpan', {from:time(site.event.openedAt), time:time(site.event.at)})
         : t('publicSites.' + site.event.kind, {time:time(site.event.at)})}</p>}
       {api && <>
@@ -99,9 +105,9 @@ export function PublicSiteList({ view, readOnly=false, variant='all', language='
         {quick?<details>
           <summary className="web-line">
             <span className="web-name" dir="ltr" title={site.url}>{site.url}</span>
-            <span className="web-pill" data-online={!site.checking&&site.status==='healthy'} data-alert={site.alerted}>
-              {t(site.checking?'publicSites.checking':'publicSites.status.'+site.status)}
-              {!site.checking&&site.status==='healthy'&&site.responseMs!=null&&' · '+site.responseMs+' ms'}
+            <span className="web-pill" data-online={!site.checking&&online} data-alert={!restricted&&site.alerted}>
+              {current}
+              {!site.checking&&(online||restricted)&&site.responseMs!=null&&' · '+site.responseMs+' ms'}
             </span>
             <span className="web-details">{copy.details}</span>
           </summary>

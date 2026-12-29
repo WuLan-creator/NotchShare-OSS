@@ -1,8 +1,10 @@
 import {apps,tile,engines,timerText} from './tool-model.mjs'
+import {mailCopy} from './mail-strings.mjs'
 
 // Shared visuals. All variable text is escaped, all icons use local vectors.
 // Painting favorites must not contact a site or a third-party favicon service.
 const copy={
+  mail:['邮箱','信箱','Mail','メール'],
   calculator:['计算器','計算機','Calculator','電卓'],
   worldClock:['世界时钟','世界時鐘','World clock','世界時計'],
   urlFavorites:['网址收藏','網址收藏','Bookmarks','ブックマーク'],
@@ -70,6 +72,7 @@ export function labels(lang){
   return dictionaries.get(idx)
 }
 const icons={
+  mail:'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3.5 7l7.2 5.8q1.3 1 2.6 0L20.5 7',
   calculator:'M4 9h5M6.5 6.5v5M15 9h5M4.5 16l4 4m0-4-4 4M15 16h5m-5 3h5',
   worldClock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 5v1m0 6V8m0 4 4 2',
   urlFavorites:'M7 4h10a1 1 0 0 1 1 1v16l-6-4-6 4V5a1 1 0 0 1 1-1ZM10 8h4',
@@ -163,11 +166,44 @@ export function searchHTML(engine,t){
     '<div popover id="tg-providers" class="tg-providers" role="group" aria-label="'+t.engine+'">'+
     engines.map(name=>'<button type="button" data-engine="'+name+'" aria-pressed="'+(name===engine)+'">'+logo(name)+engineName(name,t)+'</button>').join('')+'</div>'
 }
+// The index is local to this view. Account and message IDs stay out of the DOM.
+export function mailRows(mail){
+  if(!mail?.secure||!Array.isArray(mail.accounts)||!Array.isArray(mail.items))return []
+  const accounts=new Set(mail.accounts.map(a=>a.id))
+  return mail.items.filter(row=>row&&typeof row.accountId==='string'&&accounts.has(row.accountId)&&
+    typeof row.id==='string'&&row.id).sort((a,b)=>b.date-a.date).slice(0,2)
+}
+function mailHTML(mail,locale,now){
+  const t=mailCopy(locale),rows=mailRows(mail)
+  const empty=!mail?t.inbox:!mail.secure?t.mail_storage:!mail.accounts?.length?t.add:t.empty
+  if(!rows.length)return '<button type="button" class="tg-mail-empty" data-tool-open="mail">'+
+    glyph(mail?.secure&&!mail.accounts?.length?'add':'mail')+escape(empty)+'</button>'
+  const today=new Date(now).toDateString()
+  return '<div class="tg-inbox">'+rows.map((row,index)=>{
+    const date=new Date(row.date)
+    const time=!(row.date>0&&Number.isFinite(date.getTime()))?'':date.toDateString()===today?
+      date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):
+      date.toLocaleDateString(locale,{month:'short',day:'numeric'})
+    const unread=row.unread===true
+    return '<button type="button" class="tg-letter" data-mail-index="'+index+'" data-unread="'+unread+'">'+
+      (unread?'<span class="tg-sr">'+t.unread+'</span>':'')+
+      '<span class="tg-sender" dir="auto">'+escape(row.from||t.noSender)+'</span><time>'+escape(time)+'</time>'+
+      '<strong dir="auto">'+escape(row.subject||t.noSubject)+'</strong>'+
+      '<span class="tg-snippet" dir="auto">'+escape(row.snippet)+'</span></button>'
+  }).join('')+(rows.length===1?'<button type="button" class="tg-mail-more" data-tool-open="mail">'+t.inbox+glyph('open')+'</button>':'')+'</div>'
+}
 export function tileHTML(id,locale,data={},engine='bing',now=Date.now()){
   const {app,w}=tile(id),t=labels(locale)
-  if(w===1)return '<button class="tg-shortcut" type="button" data-tool-open="'+app+'" title="'+t[app]+'">'+badge(app)+'<span>'+t[app]+'</span></button>'
+  if(w===1){
+    const unread=app==='mail'&&mailRows(data.mail).some(row=>row.unread)
+    return '<button class="tg-shortcut" type="button" data-tool-open="'+app+'" title="'+t[app]+'">'+badge(app)+
+      (unread?'<span class="tg-mail-dot"><span class="tg-sr">'+mailCopy(locale).unread+'</span></span>':'')+
+      '<span>'+t[app]+'</span></button>'
+  }
   const heading='<button type="button" class="tg-heading" data-tool-open="'+app+'" title="'+t.open+' · '+t[app]+'">'+glyph(app)+'<span>'+t[app]+'</span>'+glyph('open')+'</button>'
   switch(app){
+    case 'mail':
+      return heading+mailHTML(data.mail,locale,now)
     case 'software':
       return heading+'<div class="tg-shortcuts" data-count="'+(w*2)+'">'+shortcutsHTML(data.shortcuts,t,w*2)+'</div>'
     case 'urlFavorites':

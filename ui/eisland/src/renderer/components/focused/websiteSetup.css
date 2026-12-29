@@ -99,3 +99,126 @@
   .web-setup .web-actions {gap:6px}
   .web-setup .web-actions button {padding-inline:9px}
 }
+
+/* Web interaction controls and in-place clipboard receipt. */
+.web-interactions,.web-channel,.web-manage {display:grid; grid-template-columns:minmax(0,1fr); gap:10px}
+.web-connect,.web-interactions .web-feedback,.web-manage label {display:flex; gap:12px; align-items:center}
+.web-connect .primary {min-height:38px; padding-inline:20px; --sz:18px; font-size:14px; font-weight:600}
+.web-interactions .web-feedback {
+  gap:8px; padding:9px 12px; border-radius:12px; background:var(--mint); box-shadow:inset 0 0 0 1px var(--hair);
+  font-size:14px; font-weight:550; --sz:19px
+}
+.web-interactions .web-feedback[role=alert] {background:color-mix(in srgb,var(--red) 8%,var(--paper))}
+.web-interactions .web-feedback:is([data-hook-feedback=working],[data-hook-feedback=connecting]) {
+  background:var(--fill); color:var(--muted)
+}
+.web-interactions .web-feedback[data-hook-feedback=copied] {color:color-mix(in srgb,var(--green) 77%,var(--ink))}
+.web-channel {border-top:1px solid var(--hair); padding-top:9px; gap:6px}
+.web-channel .web-name {flex:0 1 auto; font-size:13px}
+.web-channel [data-hook=more] {margin-inline-start:auto; min-height:30px; --sz:14px}
+.web-channel [data-hook-state] {flex:none}
+:is(.web-channel,.web-overview) [data-hook-state=waiting] {color:var(--accent); background:var(--tint)}
+:is(.web-channel,.web-overview) [data-hook-state=offline] {color:var(--orange); background:var(--warm)}
+.web-verified {display:block; font-size:13px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere}
+.web-verified strong {color:var(--ink)}
+.web-overview .web-verified {margin-top:6px}
+.web-manage {padding-top:5px}
+.web-manage label {font-size:13px; color:var(--muted); flex-wrap:wrap}
+.web-manage select {
+  min-width:0; flex:1 1 140px; max-width:100%; background:var(--fill); color:var(--ink);
+  border:1px solid var(--line); padding:7px 10px; border-radius:9px; text-overflow:ellipsis
+}
+.web-manage .web-add {margin-inline-end:auto}
+.web-manage .web-confirm {color:var(--ink)}
+.web-manage .web-actions button,.web-manage .web-form button {white-space:normal; overflow-wrap:anywhere}
+
+/* Match the island's glass, one-time unroll and travelling edge reflection. */
+.web-demo {
+  display:grid; justify-items:center; grid-template-columns:minmax(0,1fr); gap:4px; padding:5px 14px 18px;
+  border-radius:15px; isolation:isolate; overflow:hidden;
+  background:radial-gradient(ellipse 58% 118% at 52% 103%,color-mix(in srgb,var(--spot) 46%,transparent),transparent),
+    linear-gradient(125deg,var(--hero),var(--fill) 57%,var(--tint));
+}
+.web-demo-caption,.web-inbox,.web-person,.web-decisions,.web-decisions strong {display:flex; align-items:center; gap:8px}
+.web-demo-caption {
+  width:100%; justify-content:space-between; font-size:12px; font-weight:500;
+  color:color-mix(in srgb,var(--muted) 80%,var(--ink))
+}
+.web-demo-caption .link {font-size:12px; gap:5px; --sz:15px; min-height:30px}
+.web-island {
+  position:relative; width:min(100%,408px); padding:12px 12px 14px; box-sizing:border-box; border-radius:26px;
+  color:var(--ink); background:linear-gradient(180deg,#f6f7fae0,#eef0f5db); backdrop-filter:blur(22px) saturate(1.35);
+  box-shadow:0 0 0 1px #1123401c,inset 0 1px 1px #fff,0 8px 18px -4px #102c5929;
+}
+:root[data-mode=night] .web-island {
+  background:linear-gradient(180deg,#0e0f12eb,#121317e3);
+  box-shadow:0 0 0 1px #000b,inset 0 1px 1px #ffffff32,0 8px 18px -4px #0005
+}
+.web-inbox {font-size:14px; font-weight:650; padding:0 7px 9px; --sz:16px}
+.web-inbox .i {color:var(--accent)}
+.web-inbox small {margin-inline-start:auto}
+.web-request {
+  position:relative; border-radius:15px; padding:11px 12px 10px; background:#ffffffbd;
+  box-shadow:inset 0 0 0 1px #1123400d,inset 0 1px 1px #fff9
+}
+:root[data-mode=night] .web-request {background:#ffffff11; box-shadow:inset 0 0 0 1px #ffffff11,inset 0 1px 1px #ffffff0a}
+.web-person {gap:10px; font-size:13px}
+.web-person strong {display:block; font-size:14px}
+.web-person .web-avatar {
+  display:grid; place-items:center; flex:none; width:35px; height:35px; border-radius:50%;
+  background:linear-gradient(135deg,var(--selection),var(--tint)); color:var(--accent); font-size:16px; font-weight:600
+}
+.web-decisions {margin-top:10px; font-size:13px; min-height:32px; justify-content:center; flex-wrap:wrap}
+.web-decisions button {
+  border-radius:999px; padding:6px 12px; min-height:32px; flex:1 1 auto; white-space:normal;
+  font-weight:550; background:color-mix(in srgb,var(--ink) 8%,transparent)
+}
+.web-decisions [data-demo=approve] {background:var(--accent); color:var(--on)}
+.web-decisions button:hover {box-shadow:inset 0 0 0 1px currentColor}
+.web-decisions strong {font-weight:550; color:var(--muted); --sz:17px}
+[data-demo-state=approved] .web-decisions strong {color:var(--green)}
+@property --web-notice-angle {syntax:'<angle>'; inherits:false; initial-value:12deg}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-reduce=true]) .web-interactions [data-hook-feedback=copied] {animation:web-receipt .25s ease-out}
+  :root:not([data-reduce=true]) .web-island[data-demo-state=request] {animation:web-unroll .62s cubic-bezier(.22,1,.36,1) both}
+  :root:not([data-reduce=true]) .web-island[data-demo-state=request] .web-request {
+    animation:web-slide .55s .1s cubic-bezier(.22,1,.36,1) both
+  }
+  :root:not([data-reduce=true]) .web-island[data-demo-state=request] .web-request::after {
+    content:""; position:absolute; pointer-events:none; inset:0; border-radius:inherit; padding:2px;
+    background:conic-gradient(from var(--web-notice-angle),transparent 0deg 245deg,
+      color-mix(in srgb,var(--accent) 25%,transparent) 277deg,var(--accent) 326deg,
+      #effcff 341deg,var(--accent) 350deg,transparent 360deg);
+    mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask-composite:exclude; animation:web-orbit 2.65s .44s cubic-bezier(.32,.1,.31,.98) 1 both
+  }
+  :root:not([data-reduce=true]) .web-decisions strong {animation:web-receipt .25s ease-out}
+}
+@keyframes web-unroll {
+  from {clip-path:inset(0 32% 94% round 19px)}
+  to {clip-path:inset(-28px round 26px)}
+}
+@keyframes web-slide {from {opacity:0; transform:translateY(-28px)} to {opacity:1; transform:translateY(0)}}
+@keyframes web-orbit {
+  0% {--web-notice-angle:12deg; opacity:0}
+  9%,83% {opacity:.86}
+  100% {--web-notice-angle:372deg; opacity:0}
+}
+@keyframes web-receipt {from {opacity:0; transform:translateY(-4px)}}
+@container website (max-width:480px) {
+  .web-connect {align-items:stretch; flex-direction:column-reverse; gap:8px}
+  .web-channel .web-line {flex-wrap:wrap; row-gap:4px}
+  .web-channel .web-name {flex:1 1 6em}
+  .web-channel .web-pill[data-hook-state] {order:1; max-width:100%}
+  .web-demo {padding-inline:9px}
+  .web-island {padding:10px; border-radius:22px}
+  .web-request {padding:10px}
+}
+@container website (max-width:355px) {
+  .web-decisions button {flex-basis:100%}
+  .web-person {align-items:start}
+  .web-person .web-avatar {width:29px; height:29px; font-size:14px}
+  .web-channel .web-line {align-items:start; flex-direction:column}
+  .web-channel .web-name {max-width:100%; flex:auto}
+  .web-channel [data-hook=more] {margin-inline-start:0; order:2}
+}
