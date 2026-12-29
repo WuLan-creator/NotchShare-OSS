@@ -25,7 +25,7 @@ function createQuickChat({models,allowed,emit,local}) {
   }
   function profile() {
     authorize()
-    let service=models(),status=service?.status()
+    let service=models(),status=service?.quickStatus?.()??service?.status()
     if(!status?.selected&&local){service=local;status=service.status()}
     const picked=status?.selected
     const provider=picked && status.profiles.find(item=>item.id===picked.profileId)

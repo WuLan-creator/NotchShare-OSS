@@ -44,6 +44,7 @@ const defaultPages=['todo','alerts','clip','files']
 const all=[...defaultPages,'ai','site','ssh','tools']
 const calls=[],errors=[]
 let model={revision:'m1',name:'Example AI',model:'Local QA'}
+let delayedProfile
 const source={id:'alpha',availability:'online',name:'Alpha',tasks:[],notices:[],canAct:true}
 const state={
   workspace:{language:'zh-CN',locked:false,pages:defaultPages,
@@ -91,6 +92,7 @@ function attach(win) {
       {id:'sample',origin:'self',preview:'One clip',mime:'text/plain',at:Date.now()}
     ]}}
     if(action==='ai-profile'){
+      if(delayedProfile)await delayedProfile
       if(calls.filter(([name])=>name==='ai-profile').length===1)await delay(260)
       return {result:model}
     }
@@ -542,6 +544,20 @@ async function test() {
   await waitFor('.assistant:not(.waiting)')
   assert.equal(await run(get('.assistant')+'.textContent'),'Reply to sample')
   assert.deepEqual(calls.findLast(([name])=>name==='ai-send'),['ai-send','sample','m1'])
+  await run("(()=>{const a=document.querySelector('.ask-text');a.value='next';a.dispatchEvent(new Event('input'))})()")
+  await click('[data-act=small]')
+  await waitFor('.small .strip')
+  let release
+  delayedProfile=new Promise(resolve=>{release=resolve})
+  try{
+    await click('.strip')
+    await waitFor('.ask-text:enabled')
+    assert.equal(await has('[data-module=send]:enabled'),true,'send ready before profile refresh')
+    assert.equal(await run(get('.ask-text')+'.value'),'next')
+    assert.equal(await run(get('.assistant')+'.textContent'),'Reply to sample')
+    assert.match(await run(get('.model-label')+'.textContent'),/Local QA/)
+  }finally{release();delayedProfile=null}
+  console.log('ok quick chat reopens with the previous answer and draft during a delayed refresh')
   await click('[data-module=models]')
   await wait(()=>calls.some(([name,target])=>name==='desktop'&&target==='models'),'open model settings')
   model=null

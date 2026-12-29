@@ -10,6 +10,41 @@ const { CodexAccount, authorizationUrl, quotaWindows } = require('../ui/app/code
 const authUrl = 'https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback';
 const sample = (windowDurationMins, usedPercent) => ({ windowDurationMins, usedPercent, resetsAt: (Date.now() + 60000) / 1000 });
 
+test('a fresh island with no account does not scan for an executable',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'notch-first-'));
+  const account=new CodexAccount({directory,executable:()=>assert.fail('unrelated CLI lookup')});
+  t.after(()=>{account.close();fs.rmdirSync(directory);});
+  await account.refreshForChat();
+  assert.equal(account.profile(),null);
+});
+
+test('island model readiness is independent of account usage windows',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'notch-ready-'));
+  let complete,fetchCount=0;
+  const quota=new Promise(resolve=>{complete=resolve;});
+  const rpc=Object.assign(new EventEmitter(),{
+    async initialize(){},close(){},
+    async call(method){
+      if(method==='account/read')return {account:{type:'chatgpt'}};
+      if(method==='model/list'){fetchCount++;return {data:[{model:'chat-example'}]};}
+      if(method==='account/rateLimits/read')return quota;
+      throw Error('unexpected RPC');
+    }
+  });
+  const account=new CodexAccount({directory,executable:()=>'/fixture/codex',connect:()=>rpc});
+  fs.mkdirSync(account.home);
+  t.after(()=>{complete({});account.close();fs.rmSync(directory,{recursive:true,force:true});});
+  await Promise.all([account.refreshForChat(),account.refreshForChat()]);
+  assert.equal(account.profile().models[0],'chat-example');
+  assert.equal(fetchCount,1);
+  assert(account.reading);
+  await account.refreshForChat();
+  complete({rateLimits:{secondary:sample(10080,10)}});
+  await account.reading;
+  assert.equal(account.view().limits.week.remaining,90);
+  assert.equal(fetchCount,1);
+});
+
 test('quota windows are shown only for supported periods and never use another metering bucket', () => {
   const primary = sample(300, 4), secondary = sample(10080, 20);
   assert.deepEqual(quotaWindows({ rateLimits: { limitId:'codex',primary,secondary } }),

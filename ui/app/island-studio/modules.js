@@ -139,7 +139,8 @@
         compose()
       }catch {
         if(ticket!==epoch)return
-        resetChat();compose();notice(t.modelLoadError)
+        const unsent=draft
+        resetChat();draft=unsent;compose();notice(t.modelLoadError)
       }
     }
     async function send() {
@@ -212,7 +213,7 @@
     })
     function chat() {
       el.innerHTML='<section class="module-card platter chat-card">'+
-        '<header class="module-head top-shelf"><button type="button" data-module="models" class="model-label">'+t.loading+'</button>'+
+        '<header class="module-head top-shelf"><button type="button" data-module="models" class="model-label">'+t.models+'</button>'+
         '<button type="button" class="minor capsule-btn" data-module="reset" disabled>'+t.newChat+'</button></header>'+
         '<div class="conversation list-scroll" role="log" aria-label="'+t.aiTitle+'"></div>'+
         '<div class="ask-bar bottom-shelf"><input class="ask-text" type="text" aria-label="'+t.ask+'" placeholder="'+t.ask+
@@ -226,7 +227,18 @@
       input.addEventListener('keydown',e=>{
         if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();void send()}
       })
-      pendingProfile=load()
+      // Reuse this unlocked session on expansion. The main process rechecks
+      // the active profile before sending, even if a background refresh races.
+      let loadingTimer
+      if(session)compose()
+      else {
+        line('conversation-note',t.preparingChat)
+        const label=find('.model-label')
+        // Avoid a loading flash on a fast IPC round trip or a second expansion.
+        loadingTimer=setTimeout(()=>{if(!session&&label.isConnected)label.textContent=t.loading},350)
+      }
+      pendingProfile=load(!!session)
+      if(loadingTimer)void pendingProfile.finally(()=>clearTimeout(loadingTimer))
     }
     function ssh(servers) {
       const scroll=find('.server-list')?.scrollTop||0
