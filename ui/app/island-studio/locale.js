@@ -218,6 +218,7 @@
     quickChatHint: ["消息将发送给所选模型。锁屏时清空对话。","訊息將傳送給所選模型。鎖定螢幕時清空對話。","Messages go to your selected model. Locking the screen clears this chat.","選択したモデルにメッセージを送信します。画面をロックすると会話は消去されます。"],
     models: ["模型与账号","模型與帳號","Models and accounts","モデルとアカウント"],
     loading: ["正在读取…","讀取中…","Loading…","読み込み中…"],
+    preparingChat: ["可以直接输入问题，正在确认当前模型。","可以直接輸入問題，正在確認目前的模型。","Start typing while we check your selected model.","モデルを確認しています。すぐに入力できます。"],
     stopped: ["已停止生成","已停止產生","Stopped","停止しました"],
     thinking: ["正在回复…","回覆中…","Waiting for a reply…","返信中…"],
     modelChanged: ["模型已更改，请核对后再发送","模型已變更，請核對後再傳送","Model changed. Check before sending again.","モデルが変更されました。確認してから再送してください"],

@@ -206,17 +206,38 @@ class CodexAccount {
     return this.starting;
   }
 
+  canRefresh(knownOnly,force) {
+    return !this.closed && this.enabled && this.state !== 'signingIn' &&
+      (!knownOnly || fs.existsSync(this.home)) &&
+      (force || Date.now() - (this.lastRead || 0) >= REFRESH_MS);
+  }
+
+  async refreshForChat() {
+    // refresh() builds a full settings view on early return. Avoid searching
+    // PATH for a CLI on each expansion when no account has been set up.
+    if (!this.reading && !this.canRefresh(true,false)) return;
+    const warm=!!this.profile();
+    const check=this.reading || this.refresh();
+    // The account may still be fetching usage windows. A previously verified
+    // selection can render now. A cold start must wait for model identity.
+    if (warm) { void check.catch(()=>{}); return; }
+    await (this.modelsReady || check);
+  }
+
   refresh(knownOnly = true, force = false) {
-    if (this.closed || !this.enabled || this.state === 'signingIn' ||
-        (knownOnly && !fs.existsSync(this.home)) || (!force && Date.now() - (this.lastRead || 0) < REFRESH_MS)) {
+    if (!this.canRefresh(knownOnly,force)) {
       return Promise.resolve(this.view());
     }
     if (this.reading) return this.reading;
-    this.reading = this.readAccount().finally(() => { this.reading = null; });
+    let ready;
+    this.modelsReady=new Promise(resolve=>{ready=resolve;});
+    this.reading = this.readAccount(ready).finally(() => {
+      ready();this.modelsReady=null;this.reading=null;
+    });
     return this.reading;
   }
 
-  async readAccount() {
+  async readAccount(modelsReady) {
     const generation = this.generation;
     this.lastRead = Date.now();
     try {
@@ -230,9 +251,9 @@ class CodexAccount {
         this.error = null;
       } else {
         this.state = 'signedIn';
-        const [models, rate] = await Promise.allSettled([
-          rpc.call('model/list', { limit: 64, includeHidden: false }), rpc.call('account/rateLimits/read'),
-        ]);
+        const list = Promise.allSettled([rpc.call('model/list', { limit: 64, includeHidden: false })]);
+        const quota = Promise.allSettled([rpc.call('account/rateLimits/read')]);
+        const [models] = await list;
         if (generation !== this.generation || this.state !== 'signedIn' || this.closed || rpc !== this.rpc) return this.view();
         if (models.status === 'fulfilled') {
           const data = Array.isArray(models.value?.data) ? models.value.data : [];
@@ -245,8 +266,11 @@ class CodexAccount {
           }
           this.models = [...unique.values()].slice(0, 64);
         }
-        this.limits = rate.status === 'fulfilled' ? quotaWindows(rate.value) : {};
         this.error = this.models.length ? null : 'model_account_models';
+        modelsReady?.();
+        const [rate] = await quota;
+        if (generation !== this.generation || this.state !== 'signedIn' || this.closed || rpc !== this.rpc) return this.view();
+        this.limits = rate.status === 'fulfilled' ? quotaWindows(rate.value) : {};
       }
     } catch {
       if (generation === this.generation && this.state !== 'signingIn') {

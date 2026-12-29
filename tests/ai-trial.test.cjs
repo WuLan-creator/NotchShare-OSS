@@ -35,6 +35,36 @@ function fixture(t, implementation) {
 const q = content => ({role:'user',content});
 const a = content => ({role:'assistant',content});
 const status = remaining => Response.json({available:true,limit:10,remaining,mode:'lifetime'});
+test('the island can type and send on a selected trial without waiting for other accounts or a slow first quota check',async t=>{
+  let finish;
+  const remote=new Promise(resolve=>{finish=resolve;});
+  const {models,trial,calls}=fixture(t,path=>path.endsWith('/status')?remote:stream(chunk('ready')+'data: [DONE]\n\n'));
+  models.select({profileId:TRIAL,model:'NotchShare'});
+  let reads=0;
+  models.codex={profile:()=>null,refresh:()=>{reads++;return Promise.resolve();},view:()=>({})};
+  const chat=createQuickChat({models:()=>models,allowed:()=>true});
+  for(let i=0;i<10;i++)await models.prepareIsland();
+  const picked=chat.profile();
+  assert.equal(picked.mode,TRIAL);
+  assert.equal(reads,0);
+  assert.equal(calls.length,1);
+  assert.equal((await chat.send('test',picked.revision)).text,'ready');
+  finish(status(10));await trial.reading;
+  assert.equal(chat.profile().trial.remaining,9);
+  assert.equal(reads,0);
+});
+
+test('an unresolved implicit account is checked before picking a different provider',async t=>{
+  const {models,calls}=fixture(t,()=>status(5));
+  let selected=null;
+  models.codex={profile:()=>selected,refreshForChat:async()=>{
+    await Promise.resolve();
+    selected={id:'openai-chatgpt-account',name:'Testing',models:['test-model'],protocol:'responses',url:'https://example.org'};
+  }};
+  await models.prepareIsland();
+  assert.equal(models.quickStatus().selected.profileId,selected.id);
+  assert.equal(calls.length,0);
+});
 const chunk = text => 'data: '+JSON.stringify({choices:[{delta:{content:text},reasoning:'private'}]})+'\r\n\r\n';
 function stream(body, remaining=9) {
   const bytes = Buffer.from(body);

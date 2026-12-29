@@ -188,7 +188,8 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
     }
     if(action==='ai-profile'){
       if(!active('ai')||!siteAllowed())throw Error('chat_locked')
-      if(handler?.models?.prepare)await handler.models.prepare()
+      if(handler?.models?.prepareIsland)await handler.models.prepareIsland()
+      else if(handler?.models?.prepare)await handler.models.prepare()
       else if(!handler?.models?.status()?.selected)await local.prepare()
       return chat.profile()
     }

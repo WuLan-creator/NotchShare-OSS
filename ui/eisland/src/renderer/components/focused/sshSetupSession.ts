@@ -1,10 +1,10 @@
 /* eIsland · GPL-3.0-or-later. */
 import {useSyncExternalStore} from 'react';
 import {validSshHost,validSshPort,validSshUser} from './sshAddressInput';
-import {errorCode,result,type SshApi,type SshHost,type SshSample} from './sshSampling';
+import {errorCode,result,type SshApi,type SshHost,type SshSample,type SshProfile} from './sshSampling';
 
 type Api=SshApi & {releaseKey?:(keyRef:string)=>Promise<unknown>};
-type Fields={host:string;port:string;user:string;method?:'key'|'password'};
+type Fields={host:string;port:string;user:string;method?:'key'|'password';profile?:SshProfile;replaceId?:string};
 type Key={keyRef:string;label:string};
 type Review={ticket:string;algorithm:string;fingerprint:string;expiresAt:number};
 type Action='picker'|'inspect'|'connect';
@@ -12,7 +12,7 @@ export interface Draft extends Fields {
   key:Key|null;review:Review|null;pending:Action|null;error:string;ticketExpired:boolean;
 }
 const blank=():Draft=>({host:'',port:'22',user:'',key:null,review:null,pending:null,error:'',ticketExpired:false});
-export const hasEntries=(d:Draft)=>!!(d.host||d.user||d.port!=='22'||d.key);
+export const hasEntries=(d:Draft)=>!!(d.host||d.user||d.port!=='22'||d.key||d.replaceId||Object.values(d.profile||{}).some(Boolean));
 export const canInspect=(d:Draft)=>(d.method==='password'||!!d.key)&&validSshHost(d.host.trim())&&validSshPort(d.port)&&validSshUser(d.user.trim());
 // Main issues single-use tickets for five minutes. A delayed renderer timer is also checked on click.
 export const TICKET_MS=300_000;
@@ -28,6 +28,7 @@ export class SshSetupSession {
   private expiry:ReturnType<typeof setTimeout>|undefined;
   private viewJob:Promise<void>|null=null;
   private hostsVersion=0;
+  private savedAddDraft:Draft|null=null;
   constructor(private api:Api){}
   snapshot=()=>this.state;
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener);};};
@@ -60,7 +61,32 @@ export class SshSetupSession {
   add(){
     if(!this.state.removing)this.update({adding:true,removeError:''});
   }
-  close(){this.update({adding:false});}
+  reconnect(host:SshHost){
+    if(this.state.removing||this.state.draft.pending||this.state.adding)return;
+    // A separate login edit must never overwrite a partly filled new host.
+    // Re-check its fingerprint if the user resumes the add form later.
+    clearTimeout(this.expiry);
+    this.savedAddDraft={...this.state.draft,review:null,ticketExpired:false};
+    this.update({adding:true,selected:host.id,removeError:'',draft:{
+      ...blank(),host:host.host,user:host.user,port:String(host.port),method:host.method,
+      profile:host.profile,replaceId:host.id,
+    }});
+  }
+  async saveProfile(id:string,profile:SshProfile){
+    if(!this.api.update)throw Error('ssh_unavailable');
+    if(!result(await this.api.update(id,profile)))throw Error('ssh_storage');
+    this.hostsVersion++;
+    this.update({hosts:this.state.hosts.map(h=>h.id===id?{...h,profile}:h)});
+  }
+  private resumeAdd(){
+    const draft=this.savedAddDraft??blank();
+    this.savedAddDraft=null;
+    return draft;
+  }
+  close(){
+    if(this.state.draft.replaceId)this.discard();
+    else this.update({adding:false});
+  }
   select(id:string){
     const host=this.state.hosts.find(h=>h.id===id);
     if(!this.state.adding&&!this.state.removing&&host&&id!==this.state.selected){
@@ -91,7 +117,7 @@ export class SshSetupSession {
     this.operation=null;
     clearTimeout(this.expiry);
     const {key}=this.state.draft;
-    this.update({draft:blank(),adding:false});
+    this.update({draft:this.resumeAdd(),adding:false});
     this.release(key);
   }
   private async run(kind:Action,work:(op:symbol)=>Promise<void>){
@@ -121,7 +147,9 @@ export class SshSetupSession {
   inspect(){
     const d=this.state.draft;
     if(!canInspect(d)||d.review)return;
-    const fields={host:d.host.trim(),user:d.user.trim(),port:Number(d.port),...(d.method==='password'?{method:'password' as const}:{keyRef:d.key!.keyRef})};
+    const fields={host:d.host.trim(),user:d.user.trim(),port:Number(d.port),
+      ...(d.profile?{profile:d.profile}:{}),...(d.replaceId?{replaceId:d.replaceId}:{}),
+      ...(d.method==='password'?{method:'password' as const}:{keyRef:d.key!.keyRef})};
     return this.run('inspect',async op=>{
       const info=result(await this.api.inspect(fields));
       if(this.operation!==op)return;
@@ -146,9 +174,12 @@ export class SshSetupSession {
     return this.run('connect',async op=>{
       const {id,sample}=result(await this.api.connect(d.method==='password'?{ticket:review.ticket,password:password!,remember}:review.ticket));
       if(this.operation!==op)return;
-      const hosts=[...this.state.hosts.filter(h=>h.id!==id),{...address,id}];
+      const current=this.state.hosts.find(h=>h.id===id);
+      const next={...address,id,method:d.method||'key' as const,profile:d.profile??current?.profile,
+        temporary:d.method==='password'&&!remember,keyLabel:d.method==='password'?'':d.key?.label,sample,checkedAt:Date.now()};
+      const hosts=current?this.state.hosts.map(h=>h.id===id?next:h):[...this.state.hosts,next];
       this.hostsVersion++;
-      this.update({draft:blank(),adding:false,hosts,selected:id,seed:sample,loaded:true,loadError:'',removeError:''});
+      this.update({draft:this.resumeAdd(),adding:false,hosts,selected:id,seed:sample,loaded:true,loadError:'',removeError:''});
       this.release(d.key);
     });
   }

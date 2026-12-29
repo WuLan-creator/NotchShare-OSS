@@ -115,6 +115,17 @@ function nav(name){return click('[data-nav="'+name+'"]');}
 async function run(){
   await until(()=>query('#window[data-app-window]'),'no desktop',30000);
   if(expectIsland)await checkIsland();
+  if(exerciseServers){
+    // Hidden Electron windows can return the previous frame when throttled.
+    main.webContents.setBackgroundThrottling(false);
+    main.setContentSize(1080,940);
+    const paint=()=>main.webContents.capturePage(undefined,{stayHidden:true});
+    await exerciseServers({evaluate,nav,capture,paint,click,fill,query,until,check,delay});
+    checkWindows(true,'server_windows');
+    log.singleWindow=true;
+    if(log.problems.length)throw Error('server_geometry');
+    return;
+  }
   if(expectIsland&&exerciseHistory){
     await exerciseHistory({evaluate,island,until,nav,click,check,capture,delay,dir,log});
     checkWindows(true,'history_windows');
@@ -345,7 +356,9 @@ async function run(){
       await fill('[data-issue-title]','');await fill('[data-issue-body]','');
     }
     if(name==='updates'){
-      check(await evaluate("document.querySelector('[data-updates]').textContent.includes('NotchShare V1.2')"),'product_version');
+      const product=require(path.join(root,'ui/app/product-version.cjs'));
+      const expected='NotchShare V'+product.productVersion.replace(/\.0$/,'');
+      check(await evaluate("document.querySelector('[data-updates]').textContent.includes("+JSON.stringify(expected)+")"),'product_version');
       check(!await query('#releaseKey'),'unrequested_credential');
       const automatic=()=>evaluate("document.querySelector('[data-updates] [role=switch]').getAttribute('aria-checked')");
       check(await automatic()==='true','automatic_default');
@@ -417,7 +430,8 @@ async function run(){
     }
     if(name==='sshSettings'){
       await capture('28-hosts');
-      await click('.ssh-empty-state button');await capture('28-add-host');
+      await until(()=>query('[data-ssh-page] [data-ssh-open-setup]'),'ssh_dashboard_ready');
+      await click('[data-ssh-page] [data-ssh-open-setup]');await capture('28-add-host');
       await until(()=>query('[data-ssh-setup]'),'ssh_setup_form');
       await evaluate("(()=>{const m=document.querySelector('[data-ssh-method]');m.value='password';m.dispatchEvent(new Event('change',{bubbles:true}));})()");
       await until(async()=>!await query('[data-ssh-key]'),'password_mode');
@@ -483,4 +497,5 @@ app.on('browser-window-created',(_,win)=>{
 setTimeout(()=>{log.timeout=true;fs.writeFileSync(file,JSON.stringify(log,null,2));app.exit(2);},135000).unref();
 process.on('uncaughtException',error=>{console.error('qa failure',error.message.slice(0,150),String(error.stack).split('\n')[1]);app.exit(1);});
 const exerciseHistory=process.env.NOTCH_QA_ONLY_HISTORY==='1'?require('./clipboard-history-smoke.cjs').fixture(root):null;
+const exerciseServers=process.env.NOTCH_QA_ONLY_SERVERS==='1'?require('./server-dashboard-smoke.cjs').fixture(root):null;
 require(path.join(root,'ui/app/candidate.cjs'));

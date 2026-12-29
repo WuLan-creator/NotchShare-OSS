@@ -1,8 +1,8 @@
 /* eIsland · GPL-3.0-or-later. */
 import type {CandidateSDK,Response,SshSample} from '@notchshare/../sdk/candidate';
-export type {SshHost,SshSample} from '@notchshare/../sdk/candidate';
+export type {SshHost,SshSample,SshCheck,SshProfile} from '@notchshare/../sdk/candidate';
 export type SshApi=CandidateSDK['sshStatus'];
-const codes=new Set(['address','key','secure_store','profile_exists','expired','unavailable','timeout','auth','changed','unreachable','negotiation','refused','dns','unsupported','output','storage','busy','missing','limit'].map(s=>'ssh_'+s));
+const codes=new Set(['address','key','secure_store','profile_exists','expired','unavailable','timeout','auth','changed','unreachable','negotiation','refused','dns','unsupported','output','storage','busy','missing','limit','clipboard'].map(s=>'ssh_'+s));
 export const sshError=(code:unknown):string=>typeof code==='string'&&codes.has(code)?code:'ssh_unavailable';
 export function result<T>(reply:Response<T>):T {if(!reply.ok)throw Error(sshError(reply.error));return reply.result;}
 export function errorCode(e:unknown) {return sshError(e instanceof Error?e.message:'');}

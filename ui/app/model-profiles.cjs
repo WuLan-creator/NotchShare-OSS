@@ -56,10 +56,10 @@ class ModelProfiles {
     } catch { /* A legacy file error must not hide working chat profiles. */ }
   }
 
-  status(data = this.read()) {
+  status(data = this.read(), quick = false) {
     const profiles = data.profiles.map(({ id, name, protocol, url, models, encrypted }) =>
       ({ id, name, protocol, url, models, hasKey: encrypted !== null }));
-    const legacy = this.legacyProfile();
+    const legacy = quick && data.selected && data.selected.profileId!==LEGACY ? null : this.legacyProfile();
     if (legacy) profiles.unshift(legacy);
     const account = this.codex?.profile();
     if (account) profiles.unshift(account);
@@ -82,10 +82,24 @@ class ModelProfiles {
       this.contextKey = contextKey;
       this.contextId = randomUUID();
     }
-    return { secure: this.kimi.available(), profiles, selected, contextId:this.contextId,
+    return { secure: !quick && this.kimi.available(), profiles, selected, contextId:this.contextId,
       ...(this.trial ? {trial:this.trial.view()} : {}),
       ...(this.local ? {local:this.local.status().selected} : {}),
-      ...(this.codex ? { account: this.codex.view() } : {}) };
+      ...(!quick && this.codex ? { account: this.codex.view() } : {}) };
+  }
+
+  // A quick chat needs its selected route, not every account's quotas, executable
+  // search or keychain availability. Still resolve an implicit account first.
+  quickStatus() { return this.status(this.read(),true); }
+  async prepareIsland() {
+    const selected=this.read().selected?.profileId;
+    if (this.codex && (!selected || selected===CODEX_PROFILE)) {
+      if (this.codex.refreshForChat) await this.codex.refreshForChat();
+      else await this.codex.refresh();
+    }
+    const route=this.quickStatus().selected?.profileId;
+    if (route===TRIAL) void this.trial.refresh();
+    if (route===LOCAL) await this.local.prepare();
   }
 
   async prepare(checkTrial = false) {
@@ -190,7 +204,7 @@ class ModelProfiles {
     if (!Array.isArray(messages) || !messages.length || messages.length > 256 || JSON.stringify(messages).length > 1024 * 1024 ||
         !messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string')) throw Error('model_context');
     const data = this.read();
-    const status = this.status(data);
+    const status = this.status(data,true);
     const chosen = selection || status.selected;
     if (!chosen) throw Error('model_missing_selection');
     if (chosen.profileId !== status.selected?.profileId || chosen.model !== status.selected?.model ||

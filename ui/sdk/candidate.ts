@@ -133,7 +133,16 @@ export interface CandidateState {tailscale?:TailConnection}
 export interface Response<T> { ok:boolean; result:T; error?:string }
 export interface VerificationEntry {key:string;server:string;id:string;revision:number;job:string;attempt:number;sentAt:number;expires:number;image_mime:string;image_base64:string;prompt:string;events:{kind:string;at:number;text:string;truncated:boolean}[]}
 export interface VerificationHistory {version:number;entries:VerificationEntry[]}
-export interface SshHost {id:string;host:string;port:number;user:string;sample?:SshSample|null}
+export interface SshProfile {
+  name?:string;location?:string;note?:string;expiresOn?:string;alternate?:string;
+  nameEn?:string;locationEn?:string;noteEn?:string;
+}
+export interface SshCheck {at:number;cpu?:number;ram?:number|null;disk?:number|null;error?:string}
+export interface SshHost {
+  id:string;host:string;port:number;user:string;sample?:SshSample|null;
+  profile?:SshProfile;method?:'key'|'password';keyLabel?:string;temporary?:boolean;
+  history?:SshCheck[];checkedAt?:number|null;error?:string;
+}
 export interface SshSample {at:number;cpu:number;memory:{used:number;total:number};swap:{used:number;total:number};load:number[];uptime:number;disks:{mount:string;used:number;total:number}[];processes:{pid:number;name:string;cpu:number;memory:number}[]}
 export interface CandidateState {
   sshOverview?:{host?:string;sample:Pick<SshSample,'at'|'cpu'|'memory'|'disks'>|null;error:string}|null;
@@ -146,9 +155,12 @@ export interface CandidateSDK {
   websiteMuteVerification?:(source:string,site:string)=>Promise<Response<boolean>>;
   sshStatus:{
     view:()=>Promise<Response<{hosts:SshHost[]}>>;
+    update?:(id:string,fields:SshProfile)=>Promise<Response<boolean>>;
+    refresh?:(id:string)=>Promise<Response<SshSample>>;
+    use?:(id:string,action:'command'|'password'|'alternate'|'locate')=>Promise<Response<boolean>>;
     chooseKey:()=>Promise<Response<{keyRef:string;label:string}|null>>;
     releaseKey?:(keyRef:string)=>Promise<Response<boolean>>;
-    inspect:(fields:{host:string;port:number;user:string;keyRef?:string;method?:'password'})=>Promise<Response<{ticket:string;fingerprint:string;algorithm:string}>>;
+    inspect:(fields:{host:string;port:number;user:string;keyRef?:string;method?:'password';profile?:SshProfile;replaceId?:string})=>Promise<Response<{ticket:string;fingerprint:string;algorithm:string}>>;
     connect:(ticket:string|{ticket:string;password:string;remember:boolean})=>Promise<Response<{id:string;sample:SshSample}>>;
     read:(id:string)=>Promise<Response<SshSample>>;
     remove:(id:string)=>Promise<Response<boolean>>;
