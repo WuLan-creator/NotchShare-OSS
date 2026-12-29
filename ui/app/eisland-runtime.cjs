@@ -43,6 +43,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const idle=()=>!!workspace&&workspace.economy&&!workspace.visible()&&!workspace.editing()&&!held.size&&!remote?.suspended&&!modules?.deadline;
  const selections=new Map(),notices=new Map(),handlers=[];
  const locks=new Set();
+ const sshClipboard=new (require('./ssh-clipboard.cjs').SshClipboard)({clipboard,ClipboardItem,getSync:()=>clip});
  const lockEvents=Object.fromEntries(['lock-screen','suspend','unlock-screen','resume'].map(name=>[name,()=>{
    if(name==='lock-screen'||name==='suspend')locks.add(name);
    else locks.delete(name==='resume'?'suspend':'lock-screen');
@@ -50,7 +51,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    if(clip){clip.locked=locks.size>0;if(clip.locked)workspace?.studio?.parent?.webContents.send('studio:collapse');}
    tailscale?.lock();siteCenter.reset();
    if(locks.size)webhooks.pause();else webhooks.start();
-   if(locks.size)mail.pause();else mail.start();
+   if(locks.size){mail.pause();void sshClipboard.clear();}else mail.start();
    publish();
    if(locks.size){
      void kvm?.pause().catch(()=>{});
@@ -221,7 +222,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
  const demo=new MonitorDemo();
  const monitorSources=new MonitorSources({directory,storage,isOnline:()=>net.isOnline(),changed:publish});
  const sshInteraction=new SshInteraction(ownedHold('ssh-setup'));
- const sshStatus=new SshStatus({directory,storage,choose:async()=>{
+ const sshStatus=new SshStatus({directory,storage,language:aiLocale,choose:async()=>{
   const result=await dialog.showOpenDialog(win,{properties:['openFile']});
   return result.canceled?null:result.filePaths[0];
  }});
@@ -317,6 +318,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   if(closed)return;closed=true;
   webhooks.close();
   mail.close();
+  await sshClipboard.clear();
   showPairCodeRequest(null);
   tailscale?.stop();feedIpc.close();feeds.close();sshInteraction.close();sshStatus.close();demo.close();monitorSources.close();publicSites.close();invitations?.close();siteCenter.close();
   for(const [name,fn] of Object.entries(lockEvents))powerMonitor.removeListener(name,fn);
@@ -535,7 +537,27 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
   handler('candidate:public-sites-remove',id=>publicSites.remove(id));
   handler('candidate:public-sites-check',id=>publicSites.check(id));
   handler('candidate:monitor-demo',async()=>parseConnection(await demo.start()));
-  handler('candidate:ssh-view',()=>sshStatus.view());
+  const sshVisible=()=>!closed&&!locks.size&&!clip?.locked&&awakeUI()&&(hiddenQA||(win.isVisible()&&!win.isMinimized()));
+  handler('candidate:ssh-view',()=>sshStatus.view(true));
+  handler('candidate:ssh-update',(id,fields)=>{
+   if(!sshVisible())throw Error('ssh_expired');
+   const saved=sshStatus.update(id,fields);
+   publish();return saved;
+  });
+  handler('candidate:ssh-refresh',id=>{
+   if(!sshVisible())throw Error('ssh_expired');
+   return sshStatus.read(id,false,true);
+  });
+  handler('candidate:ssh-use',(id,action)=>{
+   const owner=win;
+   const active=()=>sshVisible()&&owner===win&&win.isFocused()&&!kvm?.active&&!kvm?.starting;
+   if(!active())throw Error('ssh_expired');
+   return sshInteraction.run(()=>sshStatus.use(id,action,{
+    active,show:file=>shell.showItemInFolder(file),
+    confirm:account=>sshClipboard.confirm(owner,dialog,aiLocale(),account),
+    copy:value=>sshClipboard.copy(value,active)
+   }));
+  });
   handler('candidate:ssh-release-key',keyRef=>sshStatus.releaseKey(keyRef));
   handler('candidate:ssh-key',()=>sshInteraction.run(()=>sshStatus.chooseKey()));
   handler('candidate:ssh-inspect',fields=>sshInteraction.run(()=>sshStatus.inspect(fields)));

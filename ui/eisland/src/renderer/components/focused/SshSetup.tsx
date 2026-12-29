@@ -3,6 +3,7 @@ import {useEffect,useLayoutEffect,useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {parseSshAddressInput,validSshHost} from './sshAddressInput';
 import {canInspect,hasEntries,useSshSession,type SshSetupSession} from './sshSetupSession';
+import {SshProfileFields} from './SshProfileFields';
 
 export function SshSetup({session}:{session:SshSetupSession}){
   const {t}=useTranslation();
@@ -49,10 +50,12 @@ export function SshSetup({session}:{session:SshSetupSession}){
       if(document.activeElement===end&&next){e.preventDefault();next.focus();}
     }}>
     <div data-ssh-setup data-ssh-pending={pending??undefined} className="ssh-setup">
-    <header className="ssh-dialog-heading"><h2 id="ssh-setup-title">{t('sshStatus.setup')}</h2>
-      <button type="button" data-ssh-close-setup onClick={()=>session.close()}>{t('sshStatus.cancel')}</button></header>
+    <header className="ssh-dialog-heading"><h2 id="ssh-setup-title">{t(draft.replaceId?'sshStatus.board.changeLogin':'sshStatus.setup')}</h2>
+      <button type="button" data-ssh-close-setup disabled={!!draft.replaceId&&pending==='connect'} onClick={()=>session.close()}>{t('sshStatus.cancel')}</button></header>
     <p id="ssh-address-hint" data-ssh-address-hint className="ssh-intro">{t('sshStatus.formHint')}</p>
     <fieldset disabled={!!pending} className="ssh-fields">
+      {draft.replaceId?<p className="sb-recheck">{t('sshStatus.board.newLogin')}</p>:
+        <SshProfileFields compact profile={draft.profile} change={profile=>session.edit({profile})}/>}
       <label className="ssh-host-field">{t('sshStatus.host')}<input data-ssh-host value={host} placeholder="ssh://user@example.org" maxLength={512} aria-describedby="ssh-address-hint" autoComplete="off" spellCheck={false}
         onPaste={e=>{
           const raw=e.clipboardData.getData('text/plain');if(!raw)return;

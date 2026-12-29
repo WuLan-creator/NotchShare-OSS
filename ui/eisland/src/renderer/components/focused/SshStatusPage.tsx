@@ -6,6 +6,8 @@ import {samplerFor,STALE_MS,type Reading,type SshApi,type SshSample} from './ssh
 import {SshSetup} from './SshSetup';
 import {sshSessionFor,useSshSession} from './sshSetupSession';
 import './sshStatus.css';
+import {ServerDashboard} from './ServerDashboard';
+import './serverDashboard.css';
 
 function formatBytes(n:number,numbers:Intl.NumberFormat){
   const units=['B','KiB','MiB','GiB','TiB','PiB'];let i=0;
@@ -59,6 +61,7 @@ export function SshReading({api,id,seed}:{api:SshApi;id:string;seed:SshSample|nu
 export default function SshStatusPage({mode}:{mode?:'status'|'settings'}={}){
   const {t}=useTranslation();
   const api=window.notchCandidate?.sshStatus;
+  if(api&&mode)return <ServerDashboard api={api} details={sample=><SshMeasurements sample={sample}/>}/>;
   if(api)return <SshHostsPage api={api} mode={mode}/>;
   return <div className="max-expand-settings-panel ssh-page" data-ssh-page>
     <header className="ssh-heading"><h2>{t('maxExpand.nav.serverStatus')}</h2></header>

@@ -115,7 +115,11 @@ Choose a position in **Settings → Island**. The preview follows the live islan
 - **Left or right** docks a vertical capsule at the center of the edge. It rotates through SSH hosts every three seconds, showing CPU, RAM and system disk use. Rotation reuses cached samples. An unavailable value is shown as a dash.
 - **Floating** starts just below the top edge. Drag to reposition the island, or use **Reset to top** to recenter it.
 
-Enable **Server monitoring** in **Settings → Manage pages** to view hosts from the island. The screenshot shows all eight tabs, with sample host names and readings.
+Enable **Server monitoring** in **Settings → Manage pages**. The desktop dashboard compares CPU, memory, disk usage, uptime and load averages across hosts. Use the pencil to edit a name, location, note or expiry date. Open **Connection** to copy a login command or locate the private key file. **History** keeps the last 12 checks per host for the current session. The screenshots use sample data.
+
+![Desktop dashboard with four servers, resource usage, load averages and last check times](docs/images/server-dashboard-en-US.png)
+
+The island shows a compact overview alongside the other enabled tabs.
 
 ![Expanded island with eight tabs and CPU, RAM and disk usage for four sample servers](docs/images/servers-en-US.png)
 

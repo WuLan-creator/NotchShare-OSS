@@ -131,6 +131,7 @@ test('preload through runtime opens feed verification, guards other routes, rest
   './widget-state.cjs':{Widgets:class extends Quiet{read(){return {}; }},SystemStatus:class {sample(){return {};}}},
   './startup.cjs':{get:()=>({}),menu(){}},'./updates.cjs':{Updates:class extends Quiet{stop(){}},health:async()=>{}},
   './clipboard-sync.cjs':require('../ui/app/clipboard-sync.cjs'), // No studio or clipboard listener in this fixture.
+  './ssh-clipboard.cjs':require('../ui/app/ssh-clipboard.cjs'), // Exercise shutdown with no pending password.
  };
  function load(name){
   const file=require.resolve('../ui/app/'+name+'.cjs'),local=createRequire(file),m={exports:{}};

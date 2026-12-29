@@ -283,3 +283,100 @@ test('remember is opt-in and bound to the reviewed username, endpoint and key',a
   assert.equal(a.indicators()[0].cpu,null);
   a.remove(id);assert.deepEqual(a.view().hosts,[]);
 });
+
+test('editing a label survives restart, updates the island and does not change the pinned login',async t=>{
+ const f=fixture(t),{a,d}=f;
+ const {id}=await a.connect((await f.inspect()).ticket);
+ const before=a.rows()[0],profile={name:'Backup',location:'Tokyo',note:'/backup',expiresOn:'2028-02-29',alternate:'example.net'};
+ assert(a.update(id,{...profile,name:' Backup ',host:'bad.example',user:'new',identity:'not-a-key',password:'do-not-save'}));
+ assert.deepEqual(a.rows()[0],{...before,profile});
+ assert.equal(a.indicators()[0].name,'Backup');
+ assert.equal(a.overview().host,'Backup');
+ assert.deepEqual(f.calls,['ssh-keyscan','ssh']);
+ const view=a.view(true).hosts[0];
+ assert.deepEqual(view.profile,profile);
+ assert.deepEqual(view.history,[{at:0,cpu:50,ram:50,disk:50}]);
+ assert.equal(view.keyLabel,'identity');
+ assert(!JSON.stringify(view).includes('notch-ssh-test-'));
+ assert(!fs.readFileSync(a.file,'utf8').includes('do-not-save'));
+ const reload=new SshStatus({directory:d});t.after(()=>reload.close());
+ assert.deepEqual(reload.view(true).hosts[0].profile,profile);
+ assert.deepEqual(reload.view(true).hosts[0].history,[]);
+ for(const p of [{name:'x\ny'},{location:'\u202eobfuscated'},{note:'x'.repeat(321)},{alternate:'host;cmd'},{expiresOn:'2027-02-29'}]){
+  assert.throws(()=>a.update(id,p),/ssh_address/);
+  assert.deepEqual(a.view(true).hosts[0].profile,profile);
+ }
+ a.update(id,{name:'东京备份节点',nameEn:'Tokyo backup'});
+ a.language=()=>'en-US';assert.equal(a.indicators()[0].name,'Tokyo backup');assert.equal(a.overview().host,'Tokyo backup');
+ a.language=()=>'zh-CN';assert.equal(a.indicators()[0].name,'东京备份节点');
+ a.update(id,{name:''});assert.equal(a.indicators()[0].name,before.host);
+});
+test('manual refresh coalesces, ages out old values and caps per-host check history',async t=>{
+ const f=fixture(t),{a}=f;
+ const {id}=await a.connect((await f.inspect()).ticket);
+ await a.read(id,false,true);
+ assert.equal(f.calls.length,2);
+ for(let i=0;i<14;i++){
+  f.advance(3000);
+  await Promise.all([a.read(id,false,true),a.read(id,false,true)]);
+ }
+ assert.equal(f.calls.length,16);
+ let row=a.view(true).hosts[0];
+ assert.equal(row.history.length,12);
+ assert.equal(row.history[0].at,42000);
+ f.advance(45000);assert.equal(a.view(true).hosts[0].sample,null);
+ f.deny();await assert.rejects(a.read(id),/ssh_auth/);
+ row=a.view(true).hosts[0];
+ assert.equal(row.error,'ssh_auth');assert.equal(row.sample,null);
+ assert.equal(row.history[0].error,'ssh_auth');
+ f.advance(90000);a.indicators();a.overview();
+ assert.equal(f.calls.length,17);
+ a.remove(id);assert(!a.history.has(id));assert(!a.blocked.has(id));
+});
+test('replacing an address requires host review and authentication, retaining notes on failure or concurrent change',async t=>{
+ const f=fixture(t),{a}=f;
+ const {id}=await a.connect((await f.inspect()).ticket);
+ a.update(id,{name:'My host'});
+ const replace=async()=>a.inspect({host:'new.example',port:2222,user:'operator',keyRef:(await a.chooseKey()).keyRef,replaceId:id});
+ const first=await replace();
+ f.deny();await assert.rejects(a.connect(first.ticket),/ssh_auth/);
+ assert.equal(a.view(true).hosts[0].host,'srv.example');
+ f.deny(false);
+ const next=await replace();a.update(id,{name:'Renamed'});
+ await a.connect(next.ticket);
+ const row=a.view(true).hosts[0];
+ assert.equal(row.id,id);assert.equal(row.host,'new.example');assert.equal(row.port,2222);
+ assert.equal(row.profile.name,'Renamed');assert.equal(row.history.length,1);
+ const stale=await replace();a.remove(id);
+ await assert.rejects(a.connect(stale.ticket),/ssh_expired/);
+});
+test('commands never carry passwords, key location stays local, and an alternative never gets a private key',async t=>{
+ const f=fixture(t),{a}=f;
+ const {id}=await a.connect((await f.inspect()).ticket);
+ const copied=[],shown=[];
+ const ops={active:()=>true,copy:text=>copied.push(text),show:file=>shown.push(file)};
+ a.update(id,{alternate:'tail.example'});
+ assert.equal(await a.use(id,'command',ops),true);
+ assert.equal(await a.use(id,'alternate',ops),true);
+ assert.equal(await a.use(id,'locate',ops),true);
+ assert.match(copied[0],/^ssh -i /);assert.match(copied[0],/reader@srv\.example$/);
+ assert(!copied[0].includes('fixture-only'));
+ assert.equal(copied[1],'ssh reader@tail.example');
+ assert.deepEqual(shown,[fs.realpathSync(f.file)]);
+ await assert.rejects(a.use(id,'password',ops),/ssh_missing/);
+ await assert.rejects(a.use(id,'locate',{...ops,active:()=>false}),/ssh_missing/);
+});
+test('password copy needs explicit consent and rechecks the selected login, focus and lock after the native prompt',async t=>{
+ const {a}=fixture(t);a.storage=storage;a.withPassword=async()=>parseSample(frame);
+ const {id}=await a.connect({ticket:(await a.inspect(login)).ticket,remember:true,password:'temporary-fixture'});
+ const copied=[],yes={active:()=>true,confirm:async()=>true,copy:value=>copied.push(value)};
+ assert(!JSON.stringify(a.view(true)).includes('temporary-fixture'));
+ assert.equal(await a.use(id,'password',{...yes,confirm:async()=>false}),false);
+ let active=true;
+ await assert.rejects(a.use(id,'password',{...yes,active:()=>active,confirm:()=>{active=false;return true}}),/ssh_expired/);
+ assert.deepEqual(copied,[]);
+ assert.equal(await a.use(id,'password',yes),true);
+ assert.equal(await a.use(id,'command',yes),true);
+ await assert.rejects(a.use(id,'password',{...yes,confirm:()=>{a.remove(id);return true}}),/ssh_expired/);
+ assert.deepEqual(copied,['temporary-fixture','ssh reader@srv.example']);
+});

@@ -19,6 +19,28 @@ function setup(){
 }
 afterEach(()=>vi.useRealTimers());
 
+it('keeps a new server draft separate when changing or cancelling a saved login',async()=>{
+  const {api,session,draft}=setup();
+  await session.load();
+  session.add();session.edit(fields);await session.pick();await session.inspect();session.close();
+  session.reconnect(host);
+  expect(draft().replaceId).toBe(host.id);
+  session.close();
+  expect(draft()).toMatchObject({...fields,key:oldKey,review:null});
+  expect(draft().replaceId).toBeUndefined();
+  expect(api.releaseKey).not.toHaveBeenCalled();
+  session.reconnect(host);
+  session.edit({method:'password'});
+  await session.inspect();
+  api.connect.mockResolvedValueOnce(ok({id:host.id,sample}));
+  await session.connect(draft().review!,'fixture',true);
+  expect(session.snapshot().hosts).toHaveLength(1);
+  expect(draft()).toMatchObject({...fields,key:oldKey,review:null});
+  expect(draft().replaceId).toBeUndefined();
+  session.discard();
+  expect(api.releaseKey).toHaveBeenCalledWith('opaque');
+});
+
 it('keeps only a ref and basename; cancellation, picker failures and failed releases leave the usable selection intact',async()=>{
   const {api,session,draft}=setup();session.edit(fields);await session.pick();
   api.chooseKey.mockResolvedValueOnce(ok(null)).mockRejectedValueOnce(Error('private filesystem detail'));

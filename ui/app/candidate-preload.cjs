@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('notchCandidate', {
   websiteMuteVerification:(source,site)=>ipcRenderer.invoke('candidate:website-mute-verification',source,site),
   sshStatus:{
     view:()=>ipcRenderer.invoke('candidate:ssh-view'),
+    update:(id,fields)=>ipcRenderer.invoke('candidate:ssh-update',id,fields),
+    refresh:id=>ipcRenderer.invoke('candidate:ssh-refresh',id),
+    use:(id,action)=>ipcRenderer.invoke('candidate:ssh-use',id,action),
     chooseKey:()=>ipcRenderer.invoke('candidate:ssh-key'),
     releaseKey:keyRef=>ipcRenderer.invoke('candidate:ssh-release-key',keyRef),
     inspect:fields=>ipcRenderer.invoke('candidate:ssh-inspect',fields),
