@@ -2,8 +2,8 @@
 
 // Build numbers order signed updates, rollbacks and host components. Only
 // productVersion is intended as the public version of the UI and installers.
-const build = 111;
-const productVersion = '1.2.0';
+const build = 112;
+const productVersion = '1.3.0';
 const productPattern = /^(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})$/;
 function validProduct(value) {
   return typeof value === 'string' && productPattern.test(value);
@@ -11,6 +11,7 @@ function validProduct(value) {
 function display(version, product) {
   if (validProduct(product)) return 'V' + product.replace(/\.0$/, '');
   if (version === build) return 'V' + productVersion.replace(/\.0$/, '');
+  if (version === 111) return 'V1.2';
   if (version === 110) return 'V1.1';
   return 'v' + version;
 }
