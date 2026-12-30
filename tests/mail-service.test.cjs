@@ -62,6 +62,167 @@ function setup(t){
   return s
 }
 
+test('two inboxes, equal message ids, out-of-order arrivals, local read and restart are independent',async t=>{
+  const s=setup(t)
+  const first=await s.app.act('authorize',{provider:'google',custom:true})
+  assert.ok(first.ok)
+  await s.add()
+  s.items.splice(1,0,{...fixture(3),date:fixture(2).date-1})
+  const other={accountId:first.id,id:'9:3'}
+  const mail=await s.app.act('refresh',other)
+  assert.deepEqual(mail.view.alerts.map(i=>i.accountId),[first.id])
+  assert.equal((await s.call('refresh')).view.alerts.length,2)
+  const opened=await s.app.act('read',other)
+  assert.equal(opened.message.localOnly,true)
+  assert.equal(opened.message.unread,false)
+  assert.deepEqual(opened.view.alerts.map(i=>i.accountId),[s.id])
+  assert.ok(!s.decrypted.includes('Private subject'))
+  s.start()
+  const restored=await s.app.act('refresh',other)
+  assert.equal(restored.view.items.find(i=>i.id===other.id).unread,false)
+  assert.deepEqual((await s.call('refresh')).view.alerts.map(i=>i.accountId),[s.id])
+  s.items.push({...fixture(0),date:1})
+  assert.equal((await s.app.act('refresh',other)).view.alerts.length,1)
+})
+test('30s background arrivals signal changes; opening during next poll waits, marks read and clears only that alert',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1700000000000})
+  const s=setup(t)
+  await s.add()
+  const before=s.changed,marks=[]
+  s.items.unshift(fixture(4),fixture(3))
+  s.driver.markRead=async(_,id)=>marks.push(id)
+  t.mock.timers.tick(30000)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok(s.changed>before)
+  assert.equal(s.app.view().alerts.length,2)
+  const hold=Promise.withResolvers()
+  s.driver.list=async()=>hold.promise
+  t.mock.timers.tick(30000)
+  const reading=s.call('read',{id:'9:3'})
+  hold.resolve(s.items)
+  const result=await reading
+  assert.ok(result.ok)
+  assert.deepEqual(marks,['9:3'])
+  assert.equal(result.message.localOnly,false)
+  assert.deepEqual(result.view.alerts.map(i=>i.id),['9:4'])
+  assert.equal((await s.call('refresh')).view.items.find(i=>i.id==='9:3').unread,false)
+  s.items[1].unread=false
+  await s.call('refresh')
+  s.items[1].unread=true // A later deliberate mark-as-unread must sync, without a new arrival.
+  const again=await s.call('refresh')
+  assert.equal(again.view.items[1].unread,true)
+  assert.deepEqual(again.view.alerts.map(i=>i.id),['9:4'])
+})
+test('a read or mark failure cannot lose a message, and recovery does not re-announce the same one',async t=>{
+  const s=setup(t)
+  await s.add()
+  s.items.unshift(fixture(3))
+  await s.call('refresh')
+  const read=s.driver.read
+  s.driver.read=async()=>{throw Error('mail_offline')}
+  const fields={id:'9:3'}
+  const failed=await s.call('read',fields)
+  assert.equal(failed.error,'mail_offline')
+  assert.equal(failed.view.alerts.length,1)
+  assert.ok(failed.view.items[0].unread)
+  s.driver.read=read
+  s.driver.markRead=async()=>{throw Error('mail_offline')}
+  const opened=await s.call('read',fields)
+  assert.ok(opened.message.localOnly)
+  assert.equal(opened.view.alerts.length,0)
+  assert.equal((await s.call('refresh')).view.items[0].unread,false)
+})
+test('renewal preserves pending cards, checks the address, and keeps contacts out of state and disk',async t=>{
+  const s=setup(t)
+  const first=await s.app.act('authorize',{provider:'google',custom:true})
+  const accountId=first.id
+  s.items.unshift(fixture(3))
+  await s.app.act('refresh',{accountId})
+  const connect={accountId,provider:'google'}
+  const issue=s.driver.authorize
+  s.driver.authorize=async()=>({provider:'google',email:'other@example.org'})
+  assert.equal((await s.app.act('authorize',connect)).error,'mail_account')
+  s.driver.authorize=async(...args)=>({...await issue(...args),contacts:true,manage:true})
+  const replacement=await s.app.act('authorize',connect)
+  assert.equal(replacement.id,accountId)
+  assert.equal(replacement.view.alerts[0].id,'9:3')
+  s.driver.contacts=async()=>({entries:[{name:'Test Contact',email:'person@example.org'}]})
+  const directory=await s.app.act('contacts',{accountId})
+  assert.deepEqual(directory.contacts,[{name:'Test Contact',email:'person@example.org'}])
+  assert.ok(!JSON.stringify(directory.view).includes('Test Contact')&&!s.decrypted.includes('Test Contact'))
+})
+test('trash and external links are restricted to the opened message and use native confirmation',async t=>{
+  const s=setup(t),actions=[]
+  await s.add()
+  const opened={id:'9:1'}
+  s.driver.read=async()=>({...fixture(1),body,links:['https://example.org/'],reference:'<abc@example.org>'})
+  s.driver.trash=async(_,id)=>actions.push(id)
+  s.app.openLink=async url=>{actions.push(url);return true}
+  assert.equal((await s.call('trash',opened)).error,'mail_missing')
+  const result=await s.call('read',opened)
+  assert.ok(!result.message.links)
+  assert.equal((await s.call('link',{...opened,index:3})).error,'mail_invalid')
+  assert.ok((await s.call('link',{...opened,index:0,url:'file:///ignored'})).ok)
+  assert.equal((await s.call('trash',opened)).error,'mail_cancelled')
+  assert.equal(s.app.view().items.length,2)
+  s.app.confirmTrash=async()=>true
+  assert.equal((await s.call('trash',{id:'9:2'})).error,'mail_missing')
+  assert.ok((await s.call('trash',opened)).ok)
+  assert.deepEqual(actions,['https://example.org/','9:1'])
+  assert.equal(s.app.view().items.length,1)
+  assert.equal((await s.call('trash',opened)).error,'mail_missing')
+  assert.equal(s.app.opened,null)
+})
+test('leaving the reader releases only that message, including after late navigation',async t=>{
+  const s=setup(t)
+  await s.add()
+  const one=await s.call('read',{id:'9:2'}),two=await s.call('read',{id:'9:1'})
+  await s.app.act('forget',{viewId:one.message.viewId})
+  assert.equal(s.app.opened.id,'9:1')
+  await s.app.act('forget',{viewId:two.message.viewId})
+  assert.equal(s.app.opened,null)
+  assert.equal((await s.call('translate',{id:'9:1'})).error,'mail_missing')
+})
+test('untrusted HTML becomes a bounded, inert tree, with links kept outside the tree',()=>{
+  const {layout}=require('../ui/app/mail-rich.cjs')
+  const {rich,links}=layout('<h2 style="color:#abcdef;position:fixed" onclick="never()">Title</h2>'+
+    '<table><tr><td>Data</td></tr></table><p style="display:none">hidden</p><svg><text>tracking</text></svg>'+
+    '<form>form body</form><iframe src="https://example.invalid"></iframe><img src="https://example.invalid/tracker">'+
+    '<script>steal()</script><style>body{background:url(https://example.invalid)}</style>'+
+    '<a href="file:///path">Files</a><a href="javascript:x">X</a><a href="https://example.org/test">Details</a>')
+  assert.deepEqual(rich[0],{tag:'h2',style:{color:'#abcdef'},children:['Title']})
+  assert.equal(rich[1].tag,'table')
+  assert.deepEqual(links,['https://example.org/test'])
+  assert.doesNotMatch(JSON.stringify(rich),/never|position|hidden|tracking|form body|tracker|steal|javascript|file:|https:/)
+  assert.deepEqual(layout('<div>'.repeat(60)+'text'+'</div>'.repeat(60)),{})
+  assert.deepEqual(layout('x'.repeat(300000)),{})
+})
+test('translation uses only the selected provider, POSTs masked message text, and never falls back on error',async()=>{
+  const {translate}=require('../ui/app/mail-translate.cjs')
+  const source='Hello new@example.org https://example.org/login 921584'
+  const options={engine:'google',from:'auto',to:'zh-CN'}
+  const log=[]
+  const fetch=async(url,opts)=>{
+    assert.equal(opts.method,'POST')
+    assert.equal(opts.credentials,'omit')
+    assert.equal(opts.redirect,'error')
+    assert.ok(!opts.headers.Authorization)
+    assert.doesNotMatch(url,/Hello|example\.org/)
+    const form=new URLSearchParams(opts.body)
+    const text=form.get('q')
+    assert.doesNotMatch(text,/example\.org|921584|https:/)
+    log.push(new URL(url).hostname)
+    if(form.has('langpair'))return Response.json({responseStatus:200,responseData:{translatedText:text}})
+    return Response.json([[[text]]])
+  }
+  for(const engine of ['google','mymemory'])assert.equal(await translate(source,{...options,engine},{fetch}),source)
+  assert.deepEqual(log,['translate.googleapis.com','api.mymemory.translated.net'])
+  let count=0
+  await assert.rejects(translate(source,options,{fetch:async()=>{count++;return new Response('',{status:429})}}),/mail_quota/)
+  assert.equal(count,1)
+  await assert.rejects(translate(source,{...options,engine:'https://example.invalid'},{fetch:assert.fail}),/mail_invalid/)
+  await assert.rejects(translate(source,{...options,to:'evil'},{fetch:assert.fail}),/mail_invalid/)
+})
 test('empty installation never polls; initial sync does not turn historical unread messages into reminders',async t=>{
   const s=setup(t)
   assert.equal(s.app.timer,null)
@@ -285,13 +446,13 @@ test('background poll observes the idle interval, network backoff and offline pa
   const s=setup(t)
   await s.add()
   const tick=async ms=>{t.mock.timers.tick(ms);await new Promise(resolve=>setImmediate(resolve))}
-  await tick(119999)
+  await tick(29999)
   assert.equal(s.count,1)
   s.network=false
   await tick(1)
   assert.equal(s.app.view().accounts[0].error,'mail_offline')
   s.network=true
-  await tick(239999)
+  await tick(59999)
   assert.equal(s.count,1)
   await tick(1)
   assert.equal(s.count,2)

@@ -9,14 +9,14 @@ const providers = {
     authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
     token: 'https://oauth2.googleapis.com/token',
     api: 'https://gmail.googleapis.com/gmail/v1/users/me',
-    scopes: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'],
+    scopes: ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/contacts.readonly'],
     client: /^[a-zA-Z0-9_-]{1,180}\.apps\.googleusercontent\.com$/,
   },
   microsoft: {
     authorize: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
     token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
     api: 'https://graph.microsoft.com/v1.0/me',
-    scopes: ['User.Read', 'Mail.Read', 'Mail.Send', 'offline_access'],
+    scopes: ['User.Read', 'Mail.ReadWrite', 'Mail.Send', 'offline_access', 'Contacts.Read'],
     client: /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
   },
 };
@@ -170,7 +170,9 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
     const details = configuration(account.provider, account);
     const body = new URLSearchParams({client_id: account.clientId, ...fields});
     if (account.clientSecret) body.set('client_secret', account.clientSecret);
-    if (details === providers.microsoft) body.set('scope', details.scopes.join(' '));
+    // A refresh must not silently request scopes the user never granted.
+    if (details === providers.microsoft && fields.grant_type === 'authorization_code')
+      body.set('scope', details.scopes.join(' '));
     const data = await exchange(details.token, {
       method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: body.toString(),
     }, {token: true, signal});
@@ -179,7 +181,16 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
         (data.token_type && !/^bearer$/i.test(data.token_type))) fail('mail_auth');
     if (typeof data.scope === 'string') {
       const granted = data.scope.split(' ').map(s => s.replace(/^https:\/\/graph\.microsoft\.com\//i, '').toLowerCase());
-      if (!details.scopes.every(s => s === 'offline_access' || granted.includes(s.toLowerCase()))) fail('mail_auth');
+      const google = details === providers.google;
+      const has = name => granted.includes((google ? 'https://www.googleapis.com/auth/' : '') + name);
+      const modify = has(google ? 'gmail.modify' : 'mail.readwrite');
+      if (google ? !modify && !(has('gmail.readonly') && has('gmail.send')) :
+        !has('user.read') || !has('mail.send') || !(modify || has('mail.read'))) fail('mail_auth');
+      account.manage = modify;
+      account.contacts = has(google ? 'contacts.readonly' : 'contacts.read');
+    } else if (fields.grant_type === 'authorization_code') {
+      // OAuth permits scope omission when all requested scopes were granted.
+      account.manage = account.contacts = true;
     }
     account.accessToken = data.access_token;
     account.expiresAt = now() + Math.min(data.expires_in, 86400) * 1000;
@@ -202,18 +213,19 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
 
   function api(account, signal) {
     const details = configuration(account?.provider, account);
-    return async (path, {body, text, bytes, expected} = {}) => {
-      const sending = body !== undefined;
-      const url = details.api + path;
+    return async (path, {body, method, bytes, expected, people = false} = {}) => {
+      const write = body !== undefined;
+      const sending = write && /\/(?:sendMail|send|reply)$/.test(path);
+      if (people && (details !== providers.google || write || !path.startsWith('?'))) fail('mail_invalid');
+      const url = (people ? 'https://people.googleapis.com/v1/people/me/connections' : details.api) + path;
       const call = async (token, renew = false) => exchange(url, {
-        method: sending ? 'POST' : 'GET',
+        method: write ? (method === 'PATCH' ? 'PATCH' : 'POST') : 'GET',
         headers: {Authorization: 'Bearer ' + token, Accept: 'application/json',
-          ...(text && {Prefer: 'outlook.body-content-type="text"'}),
-          ...(sending && {'Content-Type': 'application/json'})},
-        ...(sending && {body: JSON.stringify(body)}),
+          ...(write && {'Content-Type': 'application/json'})},
+        ...(write && {body: JSON.stringify(body)}),
       }, {signal, sending, bytes, expected, renew});
       const token = await access(account, signal);
-      const result = await call(token, !sending);
+      const result = await call(token, !write);
       if (result !== null) return result;
       // Only a 401 on a read can renew and retry. Never replay a send or 403.
       if (account.accessToken === token) account.expiresAt = 0;
@@ -237,10 +249,19 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
   async function read(account, id, {signal} = {}) {
     return mail.read(account?.provider, api(account, signal), id);
   }
-  async function send(account, message, {signal} = {}) {
-    return mail.send(account, api(account, signal), message);
+  async function send(account, message, {signal, reply} = {}) {
+    return mail.send(account, api(account, signal), message, reply);
   }
+  const modify = fn => guarded(async (account,id,{signal}={})=>{
+    if (!account.manage) fail('mail_auth');
+    return fn(account.provider,api(account,signal),id);
+  },'mail_offline');
   return {authorize: guarded(authorize, 'mail_auth'), list: guarded(list, 'mail_offline'),
+    markRead: modify(mail.markRead), trash: modify(mail.trash),
+    contacts: guarded(async (account,{signal}={})=>{
+      if (!account.contacts) fail('mail_auth');
+      return mail.contacts(account.provider,api(account,signal));
+    },'mail_offline'),
     read: guarded(read, 'mail_missing'), send: guarded(send, 'mail_send')};
 }
 

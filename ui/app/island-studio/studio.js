@@ -206,7 +206,9 @@
       (host?btn('pin','','pin','wbtn',t.pinTop):'')+btn('small','','up','wbtn',t.collapse)+(host?.live ? btn('live-desktop','','screen','wbtn is-on',t.desk) : host ? btn('quit','','close','wbtn',t.quit) : '')+'</div>'+
       (host?.live?btn('tool-page',t.toolPage,'gear','tool-customize capsule-btn'):'')+
       (host?'<div class="palette platter" hidden>'+btn('auto',t.themeAuto,'screen')+btn('night',t.night,'night')+btn('dawn',t.dawn,'dawn')+'</div>':'')+
-      '<header class="hero hdr"><h1></h1><p></p></header>'+
+      '<header class="hero hdr"><h1></h1><p></p>'+
+      '<button type="button" class="letter-cue" data-act="mail-open" aria-live="polite" hidden>'+icon('mail')+
+      '<strong></strong><span dir="auto"></span></button></header>'+
       '<div class="pane pages"><section class="todo page active"><div class="top-shelf"><div class="quick composer">'+icon('add')+
       '<input class="text" maxlength="2000" autocomplete="off" aria-label="'+t.quick+'" placeholder="'+t.quick+'">'+
       btn('save','','arrow','enter-btn',t.save+' · '+t.send)+'</div>'+
@@ -539,7 +541,7 @@
       if(linked?.allowTodo!==false&&workspace.todoNotices!==false){
         for(const row of rows)if(!row.done&&!row.alert&&row.nextPrompt>row.dueAt)notices.forget('todo',eventKey({...row,nextPrompt:row.dueAt}))
         const first=notices.dueBatch(due,eventKey)
-        if(first)fresh={type:'todo',id:first.id,key:eventKey(first),
+        if(first&&fresh?.type!=='mail')fresh={type:'todo',id:first.id,key:eventKey(first),
           target:enabled('alerts')?'alerts':'tasks',title:t.dueShort,text:first.text}
       }
       if(fresh&&offerFocus(fresh))return
@@ -556,6 +558,24 @@
         pane==='files'&&linked?linked.subtitle+(host.release?'':' · '+t.linked):pane==='files'?t.fileHint:
         pane==='tools'?find(view,'.utility').dataset.toolTitle||t.toolsHint:t[pane+'Hint']
       view.dataset.quiet=String(quiet())
+      // A pinned/expanded island cannot show the compact peek. Keep a visible,
+      // actionable cue until this arrival is viewed, without changing pages.
+      const cue=find(view,'.letter-cue')
+      const arrival=!compact&&pane!=='alerts'&&pendingFocus?.type==='mail'&&currentPeek(pendingFocus)
+        ?mail.find(row=>mailKey(row)===pendingFocus.id):null
+      cue.hidden=!arrival
+      if(arrival){
+        const id=mailKey(arrival)
+        if(cue.dataset.id!==id){
+          cue.dataset.id=id
+          find(cue,'strong').textContent=t.mailNew
+          find(cue,'span').textContent=arrival.subject||t.mailUntitled
+          cue.title=arrival.from+' · '+(arrival.subject||t.mailUntitled)
+        }
+      }else if(cue.dataset.id){
+        delete cue.dataset.id
+        find(cue,'strong').textContent=find(cue,'span').textContent=cue.title=''
+      }
       find(view,'.strip>i').hidden=true
       find(view,'.pill-info').innerHTML=esc(incoming&&workspace.fileNotices!==false?t.files+' '+incoming:t.alerts+' '+pending)+' <span>· '+esc(t.tasks)+' '+active.length+'</span>'
       find(view,'.composer').classList.toggle('ready',!!find(view,'.text').value.trim())
@@ -1035,7 +1055,7 @@
       pendingFocus=reading=null
       history=false
       shrink(false,true)
-      if(!mode.id&&!over){
+      if(!over){
         mailIntroUntil=performance.now()+12000
         maybeHide(12000)
       }

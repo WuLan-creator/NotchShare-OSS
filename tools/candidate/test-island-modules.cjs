@@ -62,14 +62,28 @@ function attach(win) {
     if(action==='snapshot')return {result:state}
     if(action==='mail'){
       const mail=state.workspace.mail
+      if(!state.workspace.locked&&a==='contacts'&&mail.accounts.some(acc=>acc.id===b.accountId)){
+        return {result:{ok:true,view:mail,contacts:[{name:'陈雨桐',email:'chen@example.org'},
+          {name:'Alex Morgan',email:'alex@example.org',recent:true}]}}
+      }
       const item=mail?.items.find(i=>i.accountId===b.accountId&&i.id===b.id)
       if(!item||state.workspace.locked)return {result:{ok:false,error:'mail_locked'}}
+      if(a==='translate')return {result:{ok:true,view:mail,translation:'请在星期五前确认出席。'}}
       if(a==='open')win.webContents.send('studio:peek',{page:'mail',accountId:b.accountId,id:b.id})
-      if(a==='read'||a==='dismiss'){
+      if(a==='read'||a==='dismiss'||a==='trash'){
+        if(a==='read')item.unread=false
+        if(a==='trash')mail.items=mail.items.filter(i=>i!==item)
         mail.alerts=mail.alerts.filter(i=>i!==item)
         win.webContents.send('studio:snapshot',state)
       }
-      return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,body:'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
+      const rich=item.accountId==='user-2'?require('../../ui/app/mail-rich.cjs').layout(
+        '<div style="font-size:12px;color:#3563aa;font-weight:bold">NOTCHSHARE · STUDIO</div>'+
+        '<h2>Team design review</h2><p>Please confirm your attendance by <strong>Friday</strong>.</p>'+
+        '<table><tr style="background-color:#eef4ff"><td>10:30 – 11:30</td><td>Studio 2 · Tokyo</td></tr></table>'+
+        '<a style="background:#1955b9;border-radius:12px;color:white;display:inline-block;padding:7px 12px" href="https://example.org/meeting">View agenda</a>'+
+        '<img src="https://example.invalid/not-loaded"><script>throw Error()</script>'):{}
+      return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,replyTo:'chen@example.org',...rich,
+        body:item.accountId==='user-2'?'Please confirm your attendance by Friday.':'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
     }
     if(action==='notices-pause'){
       const deadline=require('../../ui/app/workspace-settings.cjs').muteDeadline(a)

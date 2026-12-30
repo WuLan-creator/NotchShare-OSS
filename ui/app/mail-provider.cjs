@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const {createRequire} = require('node:module');
+const {layout} = require('./mail-rich.cjs');
 const BODY_BYTES = 256 * 1024;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
 const fail = code => { throw Error(code); };
@@ -34,7 +35,7 @@ function parser() {
       wordwrap: false, limits: {maxInputLength: BODY_BYTES, maxDepth: 64, maxChildNodes: 10000},
       selectors: [...skip.map(selector => ({selector, format: 'skip'})), {selector: 'a', options: {ignoreHref: true}}],
     });
-    codecs = {html, mime: load('libmime'), decode: load('he').decode};
+    codecs = {html, mime: load('libmime'), decode: load('he').decode, addresses: load('nodemailer/lib/addressparser')};
   }
   return codecs;
 }
@@ -146,7 +147,16 @@ function gmailBody(payload) {
     }
   }
   visit(payload, 0);
-  const part = plain || html;
+  const body = decodePart(plain || html);
+  let formatting = {};
+  if (html) {
+    try { formatting = layout(plain ? decodePart(html) : body); }
+    catch { /* keep the plain text when the alternative is unavailable */ }
+  }
+  return {body: bodyText(body, !plain), ...formatting};
+}
+
+function decodePart(part) {
   if (!part) return '';
   const raw = part.body.data;
   if (raw.length > 4 * Math.ceil(BODY_BYTES / 3)) fail('mail_large');
@@ -157,20 +167,83 @@ function gmailBody(payload) {
   let content;
   try { content = new TextDecoder(charset || 'utf-8').decode(bytes); }
   catch { content = bytes.toString('utf8'); }
-  return bodyText(content, part === html);
+  return content;
 }
 
+function reference(value) {
+  return typeof value === 'string' && /^<[^<>\s\p{Cc}]{1,250}@[^<>\s\p{Cc}]{1,250}>$/u.test(value) ? value : '';
+}
+function sender(value) {
+  try {
+    const list = parser().addresses(value, {flatten:true});
+    if (list.length === 1 && address(list[0].address)) return list[0].address;
+  } catch { /* no trustworthy reply address */ }
+  return '';
+}
 async function read(provider, api, id) {
   if (!validId(id)) fail('mail_invalid');
   const google = provider === 'google';
-  const select = google ? '?format=full&fields=id,labelIds,internalDate,snippet,payload' : '?$select=' + graphFields + ',body';
-  const data = await api(messagePath(id) + select, {text: !google, bytes: 2 * 1024 * 1024});
+  const select = google ? '?format=full&fields=id,threadId,labelIds,internalDate,snippet,payload' :
+    '?$select=' + graphFields + ',body,replyTo,internetMessageId';
+  const data = await api(messagePath(id) + select, {bytes: 2 * 1024 * 1024});
   if (data.id !== id) fail('mail_missing');
-  const body = google ? gmailBody(data.payload) : bodyText(data.body?.content, data.body?.contentType?.toLowerCase() !== 'text');
-  return {...metadata(provider, data), body};
+  const meta = metadata(provider, data);
+  if (google) return {...meta, ...gmailBody(data.payload),
+    replyTo: sender(header(data.payload, 'reply-to') || header(data.payload, 'from')),
+    reference: reference(header(data.payload, 'message-id')), threadId: validId(data.threadId) ? data.threadId : ''};
+  const html = data.body?.contentType?.toLowerCase() === 'html';
+  const reply = data.replyTo?.[0]?.emailAddress?.address || data.from?.emailAddress?.address;
+  return {...meta, body: bodyText(data.body?.content, html), ...(html && layout(data.body?.content)),
+    replyTo: address(reply) ? reply : '', multipleRecipients:data.replyTo?.length > 1, reference: reference(data.internetMessageId)};
 }
 
-async function send(account, api, message) {
+async function markRead(provider, api, id) {
+  if (!validId(id)) fail('mail_invalid');
+  return provider === 'google' ? api(messagePath(id) + '/modify', {body: {removeLabelIds:['UNREAD']}}) :
+    api(messagePath(id) + '?$select=id,isRead', {method:'PATCH', body:{isRead:true}});
+}
+
+async function trash(provider, api, id) {
+  if (!validId(id)) fail('mail_invalid');
+  return provider === 'google' ? api(messagePath(id) + '/trash', {body:{}}) :
+    api(messagePath(id) + '/move', {expected:201, body:{destinationId:'deleteditems'}});
+}
+
+async function contacts(provider, api) {
+  const google = provider === 'google';
+  const result = new Map();
+  let next = google ? '?personFields=names,emailAddresses&pageSize=500' : '/contacts?$select=displayName,emailAddresses&$top=500';
+  for (let page = 0; next && page < 6 && result.size < 2000; page++) {
+    const data = await api(next, {people:google, bytes: 2 * 1024 * 1024});
+    const entries = google ? data.connections || [] : data.value;
+    if (!Array.isArray(entries)) fail('mail_offline');
+    for (const entry of entries) {
+      if (!Array.isArray(entry?.emailAddresses)) continue;
+      for (const item of entry.emailAddresses) {
+        const email = google ? item?.value : item?.address;
+        if (!address(email) || result.size >= 2000) continue;
+        const name = oneLine(google ? entry.names?.[0]?.displayName : entry.displayName || item.name, 120);
+        result.set(email.toLowerCase(), {email, name});
+      }
+    }
+    if (google) {
+      next = opaquePage(data.nextPageToken) ?
+        '?personFields=names,emailAddresses&pageSize=500&pageToken=' + encodeURIComponent(data.nextPageToken) : '';
+    } else {
+      next = '';
+      if (data['@odata.nextLink']) {
+        const url = new URL(data['@odata.nextLink']);
+        if (url.origin !== 'https://graph.microsoft.com' || url.pathname !== '/v1.0/me/contacts' || !opaquePage(url.search))
+          fail('mail_invalid');
+        next = '/contacts' + url.search;
+      }
+    }
+  }
+  return {entries:[...result.values()], truncated:!!next || result.size >= 2000};
+}
+const opaquePage = value => typeof value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(value);
+
+async function send(account, api, message, reply) {
   if (!message || Object.keys(message).some(k => !['to', 'subject', 'body'].includes(k))) fail('mail_invalid');
   const {to, subject = '', body} = message;
   if (!address(to) || !address(account.email) || !isText(subject) || !isText(body) || !body.trim() ||
@@ -181,17 +254,22 @@ async function send(account, api, message) {
     const {mime} = parser();
     const subjectLine = 'Subject: ' + (subject ? mime.encodeWord(subject, 'B', 64) : '');
     const encoded = Buffer.from(body.replace(/\r\n?|\n/g, '\r\n')).toString('base64');
+    const ref = reference(reply?.reference);
     const raw = ['From: ' + account.email, 'To: ' + to, mime.foldLines(subjectLine, 76),
+      ...(ref ? ['In-Reply-To: ' + ref, 'References: ' + ref] : []),
       'Date: ' + new Date().toUTCString().replace('GMT', '+0000'), 'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '',
       encoded.match(/.{1,76}/g).join('\r\n'), ''].join('\r\n');
-    const result = await api('/messages/send', {body: {raw: Buffer.from(raw).toString('base64url')}});
+    const result = await api('/messages/send', {body: {raw: Buffer.from(raw).toString('base64url'),
+      ...(ref && validId(reply?.threadId) && {threadId:reply.threadId})}});
     if (!validId(result.id)) fail('mail_send');
     return true;
   }
+  if (validId(reply?.id) && reply.replyTo === to && !reply.multipleRecipients)
+    return api(messagePath(reply.id) + '/reply', {expected:202, body:{comment:body}});
   return api('/sendMail', {expected: 202, body: {
     message: {subject, body: {contentType: 'Text', content: body}, toRecipients: [{emailAddress: {address: to}}]},
   }});
 }
 
-module.exports = {profile, list, read, send, bodyText, summary};
+module.exports = {profile, list, read, send, markRead, trash, contacts, bodyText, summary, reference, sender, address};

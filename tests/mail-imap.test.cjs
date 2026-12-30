@@ -47,6 +47,23 @@ function fake(overrides = {}) {
   }
   return {calls, ImapFlow:Client};
 }
+test('IMAP uses UIDVALIDITY, Seen and explicit MOVE only to the special Trash mailbox', async () => {
+  const calls = [];
+  const changes = {
+    async messageFlagsAdd(...args){calls.push(args);return true;},
+    async messageMove(...args){calls.push(args);return true;},
+    async list(){return [{path:'Unsafe'}, {path:'Deleted',specialUse:'\\Trash'}];}
+  };
+  const server=fake({...changes,capabilities:new Map([['MOVE',true]])});
+  const mail=createImap(server);
+  await assert.rejects(mail.markRead(account,'46:7'),is('mail_missing'));
+  await mail.markRead(account,'45:7');
+  await mail.trash(account,'45:7');
+  assert.deepEqual(calls,[[7,['\\Seen'],{uid:true}],[7,'Deleted',{uid:true}]]);
+  assert.ok(server.calls.every(entry=>entry.open.options.readOnly===false));
+  await assert.rejects(createImap(fake(changes)).trash(account,'45:7'),is('mail_trash'));
+  assert.equal(calls.length,2);
+});
 test('normalize permits only account fields, strict ports and a single sender; SMTP is optional', async () => {
   const mail = createImap();
   const input = {...account, smtpHost:'', sender:'injected', auth:{}, tls:{}, logger:true, file:'/etc/example'};

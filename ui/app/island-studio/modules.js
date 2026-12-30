@@ -293,7 +293,7 @@
           const {mountMail}=await import('./mail-panel.mjs')
           if(ticket!==boardTicket||visible!=='tools')return
           const mail=mountMail(el,{api,target,state:toolState.mail,language:toolState.language,back:()=>tools()})
-          board={update:state=>mail.update(state.mail),stop:()=>mail.destroy(),get editing(){return mail.editing}}
+          board={update:state=>mail.update(state.mail),openMail:mail.navigate,stop:()=>mail.destroy(),get editing(){return mail.editing}}
           return
         }
         if(!['','note','timer','toolbox'].includes(name)){
@@ -375,7 +375,11 @@
         else if(next==='tools')void tools(reopen)
         else el.replaceChildren()
       },
-      openMail(target){if(visible==='tools')void tools('mail',target)},
+      openMail(target){
+        if(visible!=='tools')return
+        if(board?.openMail)board.openMail(target)
+        else void tools('mail',target)
+      },
       refreshModel,
       get editing(){return (visible==='ai'&&(inFlight||!!draft))||!!board?.editing},
     }

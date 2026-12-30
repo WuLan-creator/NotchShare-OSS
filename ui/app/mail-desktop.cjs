@@ -65,6 +65,32 @@ function desktopOptions({dialog,shell,parent,language,locked,env=process.env,pre
         return {clientId:installed.client_id,...(installed.client_secret&&{clientSecret:installed.client_secret})}
       }catch{throw Error('mail_oauth_config')}
     },
+    async confirmTrash({email,subject}){
+      const [message,move]=({
+        'zh-CN':['将这封邮件移到邮箱的回收站？','移到回收站'],
+        'zh-TW':['要將這封信移到信箱的垃圾桶嗎？','移到垃圾桶'],
+        'ja-JP':['このメールをごみ箱に移動しますか？','ごみ箱に移動']
+      })[language()]||['Move this message to Trash?','Move to Trash']
+      const {response}=await dialog.showMessageBox(owner(),{title:'NotchShare',type:'question',
+        buttons:[labels()[5],move],defaultId:0,cancelId:0,noLink:true,message,detail:email+'\n'+subject})
+      owner()
+      return response===1
+    },
+    async openLink(href){
+      const url=new URL(href)
+      if(url.protocol!=='https:'||url.username||url.password)throw Error('mail_invalid')
+      const [message,open]=({
+        'zh-CN':['在默认浏览器打开邮件里的链接？','打开链接'],
+        'zh-TW':['在預設瀏覽器開啟信中的連結？','開啟連結'],
+        'ja-JP':['メール内のリンクをブラウザーで開きますか？','開く']
+      })[language()]||['Open this email link in your browser?','Open link']
+      const {response}=await dialog.showMessageBox(owner(),{title:'NotchShare',type:'question',
+        buttons:[labels()[5],open],defaultId:0,cancelId:0,noLink:true,message,detail:url.host+'\n\n'+url.href})
+      if(response!==1)return false
+      owner()
+      await shell.openExternal(url.href)
+      return true
+    },
     async confirmSend({from,to,subject,body}){
       const [,message,sender,recipient,heading,cancel,send]=labels()
       const snippet=body.replace(/[\p{Cc}\p{Cf}\s]+/gu,' ').trim()

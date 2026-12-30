@@ -11,7 +11,7 @@ const google = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const graph = 'https://graph.microsoft.com/v1.0/me';
 const googleToken = 'https://oauth2.googleapis.com/token';
 const microsoftToken = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
-const googleScopes = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
+const googleScopes = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/contacts.readonly';
 const googleApp = {clientId: '1234-test.apps.googleusercontent.com', clientSecret: 'local-example-only'};
 const microsoftApp = {clientId: '12345678-1234-4234-8234-123456789abc'};
 const now = Date.UTC(2026, 1, 5, 10);
@@ -58,7 +58,7 @@ for (const provider of ['google', 'microsoft']) {
     const calls = [], gmail = provider === 'google';
     const {client, server, opened, callback} = browser(async (url, options) => {
       calls.push({url, options});
-      return calls.length === 1 ? grant({scope: gmail ? googleScopes : 'Mail.Read Mail.Send User.Read'}) :
+      return calls.length === 1 ? grant({scope: gmail ? googleScopes : 'Mail.ReadWrite Mail.Send User.Read Contacts.Read'}) :
         reply(gmail ? {emailAddress: email} : {mail: null, userPrincipalName: email});
     });
     const config = gmail ? googleApp : microsoftApp;
@@ -71,7 +71,7 @@ for (const provider of ['google', 'microsoft']) {
     assert.match(state, /^[\w-]{43}$/);
     assert.equal(q.get('client_id'), config.clientId);
     assert.equal(q.get('code_challenge_method'), 'S256');
-    assert.equal(q.get('scope'), gmail ? googleScopes : 'User.Read Mail.Read Mail.Send offline_access');
+    assert.equal(q.get('scope'), gmail ? googleScopes : 'User.Read Mail.ReadWrite Mail.Send offline_access Contacts.Read');
     assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:54021/');
     assert.equal(q.get('response_type'), 'code');
     if (gmail) assert.equal(q.get('access_type'), 'offline');
@@ -86,7 +86,7 @@ for (const provider of ['google', 'microsoft']) {
     assert.equal(response.status, 200);
     assert.equal(response.headers['Cache-Control'], 'no-store');
     assert.doesNotMatch(response.body, /temporary-code|access-test|refresh-test/);
-    assert.deepEqual(await result, account(provider));
+    assert.deepEqual(await result, {...account(provider),manage:true,contacts:true});
     assert.equal(callback(params).status, 400);
     assert.ok(server.closed && server.released);
     assert.equal(calls.length, 2);
@@ -118,7 +118,7 @@ test('No unconfigured browser, partial scope, absent refresh token or untrusted 
   await assert.rejects(client.authorize('microsoft', googleApp), /^Error: mail_oauth_config$/);
   await assert.rejects(client.authorize('microsoft', {...microsoftApp, clientSecret: 'forbidden'}), /mail_oauth_config/);
   assert.equal(server.settings, undefined);
-  for (const response of [grant({refresh_token: undefined}), grant({scope: googleScopes.split(' ')[0]}),
+  for (const response of [grant({refresh_token: undefined}), grant({scope: googleScopes.split(' ')[1]}),
     grant({access_token: 'unsafe\r\nheader'}), grant({token_type: 'unknown'})]) {
     const b = browser(() => response);
     const result = b.client.authorize('google', googleApp);
@@ -258,7 +258,7 @@ test('Gmail prefers inline plain text, decodes charsets, skips attachments and s
   assert.ok(calls.every(url => url.startsWith(google + '/messages/id?format=full&')));
 });
 
-test('Graph requests text, handles HTML fallback locally and never changes the read flag', async () => {
+test('Graph requests original content, parses HTML locally and leaves read flags to the explicit operation', async () => {
   const calls = [];
   const api = mock((url, opts) => {
     calls.push({url, opts});
@@ -273,7 +273,7 @@ test('Graph requests text, handles HTML fallback locally and never changes the r
   for (const {url, opts} of calls) {
     assert.ok(url.startsWith(graph + '/messages/id?'));
     assert.equal(opts.method, 'GET');
-    assert.equal(opts.headers.Prefer, 'outlook.body-content-type="text"');
+    assert.equal(opts.headers.Prefer, undefined);
   }
 });
 
@@ -313,6 +313,79 @@ test('Gmail sends exactly one RFC 2047 subject and one UTF-8 body, Graph sends o
   assert.ok(sent.every(s => s.opts.method === 'POST' && s.opts.headers['Content-Type'] === 'application/json'));
 });
 
+test('mail changes are scoped to an exact message and explicit trash, never a permanent delete', async () => {
+  const calls=[];
+  const api=mock((url,opts)=>{
+    calls.push([url,opts.method,JSON.parse(opts.body)]);
+    return reply({id:'id'},url.endsWith('/move')?201:200);
+  });
+  await assert.rejects(api.markRead(account(),'id'),/mail_auth/);
+  await assert.rejects(api.trash(account(),'id'),/mail_auth/);
+  for(const provider of ['google','microsoft']){
+    const current={...account(provider),manage:true};
+    await api.markRead(current,'id');
+    await api.trash(current,'id');
+    await assert.rejects(api.trash(current,'../other'),/mail_invalid/);
+  }
+  assert.deepEqual(calls,[
+    [google+'/messages/id/modify','POST',{removeLabelIds:['UNREAD']}],
+    [google+'/messages/id/trash','POST',{}],
+    [graph+'/messages/id?$select=id,isRead','PATCH',{isRead:true}],
+    [graph+'/messages/id/move','POST',{destinationId:'deleteditems'}],
+  ]);
+});
+test('contact sync is optional, paginated and never takes a provider token off origin',async()=>{
+  const calls=[];
+  const api=mock((url,options)=>{
+    calls.push(url);
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    if(url.startsWith(graph))return reply({value:[{displayName:'Alex',emailAddresses:[{address:'alex@example.org'}]}]});
+    assert.equal(new URL(url).origin,'https://people.googleapis.com');
+    if(calls.length===1)return reply({connections:[{names:[{displayName:'Ada'}],emailAddresses:[{value:'ada@example.org'},{value:'\r\nunsafe'}]}],
+      nextPageToken:'abc&fields=malformed'});
+    assert.equal(new URL(url).searchParams.get('pageToken'),'abc&fields=malformed');
+    return reply({connections:[{emailAddresses:[{value:'other@example.org'}]}]});
+  });
+  await assert.rejects(api.contacts(account()),/mail_auth/);
+  assert.deepEqual((await api.contacts({...account(),contacts:true})).entries,[
+    {name:'Ada',email:'ada@example.org'},{name:'',email:'other@example.org'}]);
+  const outlook={...account('microsoft'),contacts:true};
+  assert.deepEqual((await api.contacts(outlook)).entries,[{name:'Alex',email:'alex@example.org'}]);
+  let attempts=0;
+  const untrusted=mock(()=>{attempts++;return reply({value:[],'@odata.nextLink':'https://example.org/v1.0/me/contacts?$skip=1'});});
+  await assert.rejects(untrusted.contacts(outlook),/mail_invalid/);
+  assert.equal(attempts,1);
+});
+test('old Gmail credentials remain readable after token renewal without gaining write or contact access',async()=>{
+  const active={...account(),expiresAt:0};
+  const api=mock(url=>url===googleToken?
+    grant({scope:'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send'}):reply({messages:[]}));
+  assert.deepEqual(await api.list(active),[]);
+  assert.equal(active.manage,false);
+  assert.equal(active.contacts,false);
+});
+test('Gmail message keeps its original layout, Reply-To and thread without copying credentials or attachments',async()=>{
+  const html='<h2>News</h2><p>Details</p><a href="https://example.org/meet">Agenda</a>';
+  const source=gmailMessage('mid',{threadId:'t1',payload:{mimeType:'multipart/alternative',
+    headers:[{name:'Reply-To',value:'Team <team@example.org>'},{name:'Message-ID',value:'<m.1@example.org>'}],
+    parts:[{mimeType:'text/plain',body:{data:encoded('Details')}},{mimeType:'text/html',body:{data:encoded(html)}}]}});
+  const calls=[];
+  const api=mock((url,options)=>{
+    if(options.method==='GET')return reply(source);
+    calls.push(JSON.parse(options.body));
+    return reply({id:'sent'});
+  });
+  const active=account(),opened=await api.read(active,'mid');
+  assert.equal(opened.body,'Details');
+  assert.equal(opened.replyTo,'team@example.org');
+  assert.equal(opened.rich[0].tag,'h2');
+  assert.deepEqual(opened.links,['https://example.org/meet']);
+  assert.ok(!JSON.stringify(opened.rich).includes('https://'));
+  await api.send(active,{to:opened.replyTo,subject:'Re: News',body:'Ok'},{reply:opened});
+  assert.equal(calls[0].threadId,'t1');
+  assert.match(Buffer.from(calls[0].raw,'base64url').toString(),/In-Reply-To: <m\.1@example.org>\r\nReferences: <m\.1@example.org>/);
+});
 test('Reject header injection, multiple recipients, attachments, long messages and uncertain sends without retry', async () => {
   for (const provider of ['google', 'microsoft']) {
     const active = account(provider);

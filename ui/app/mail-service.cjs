@@ -1,13 +1,13 @@
 'use strict'
 // All network, mail credentials, OAuth tokens and raw messages stay in the main
-// process. Only a bounded list of summaries and the selected plain text go to the island.
+// process. Only summaries and the opened message's safe layout go to the island.
 const fs = require('node:fs')
 const path = require('node:path')
 const {randomUUID} = require('node:crypto')
 const {atomic} = require('../updater/common.cjs')
-const pageSize = 20, maxAccounts = 5, pollMs = 120000
+const pageSize = 20, maxAccounts = 5, pollMs = 30000, idleMs = 120000
 const providers = ['google','microsoft','imap']
-const known = /^mail_(invalid|auth|offline|tls|missing|send|large|cancelled|oauth_config|storage|busy|locked|limit)$/
+const known = /^mail_(invalid|auth|offline|tls|missing|send|large|cancelled|oauth_config|storage|busy|locked|limit|trash|translate|quota|language|grant|account)$/
 const fail = code => { throw Error(code) }
 const denied = error => ({ok:false,error})
 const safeError = error => known.test(error?.message) ? error.message : 'mail_offline'
@@ -27,7 +27,8 @@ function secure(storage) {
       (process.platform!=='linux'||['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(backend))
   } catch { return false }
 }
-const record = ({id,account,seen,alerts}) => ({id,account,seen,alerts})
+const record = ({id,account,seen,alerts,localRead}) => ({id,account,seen,alerts,localRead})
+const canManage = account => account.provider==='imap'||account.manage===true
 const validList = (ids,n) => Array.isArray(ids)&&ids.length<=n&&ids.every(identifier)
 const accountEnabled = account => account.provider!=='imap'||!!account.smtpHost
 function restore(saved) {
@@ -38,7 +39,7 @@ function restore(saved) {
     if (typeof id!=='string'||!/^[0-9a-f-]{36}$/.test(id)||rows.has(id)||!providers.includes(account?.provider)||
         !account.email||compact(account.email,320)!==account.email||!validList(seen,100)||!validList(alerts,pageSize))
       fail('mail_storage')
-    rows.set(id,{id,account,seen,alerts,items:[],next:0,misses:0})
+    rows.set(id,{id,account,seen,alerts,localRead:validList(entry.localRead,100)?entry.localRead:[],items:[],next:0,misses:0})
   }
   return rows
 }
@@ -47,8 +48,8 @@ function restore(saved) {
 // go into the encrypted envelope. No subjects, addresses of senders or bodies.
 class MailService {
   constructor({directory,storage,locked,online=()=>true,changed=()=>{},notices=()=>true,
-    now=Date.now,config={},chooseGoogle,confirmSend,openExternal,openWebmail,mailFetch,imap,oauth}) {
-    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,openExternal,openWebmail,mailFetch,imap,oauth})
+    now=Date.now,config={},chooseGoogle,confirmSend,confirmTrash,openLink,openExternal,openWebmail,mailFetch,imap,oauth}) {
+    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,confirmTrash,openLink,openExternal,openWebmail,mailFetch,imap,oauth})
     this.file=path.join(directory,'mail-accounts.json')
     this.rows=new Map()
     this.active=false
@@ -93,6 +94,7 @@ class MailService {
     this.timer=null
     this.login?.abort()
     this.login=null
+    this.opened=null
     for(const row of this.rows.values())row.operation?.abort()
     this.rows.clear()
     this.ready=false
@@ -117,7 +119,11 @@ class MailService {
       this.timer=null
       if(!this.available())return
       for(const row of this.rows.values()){
-        if(!row.operation&&row.next<=this.now())void this.act('refresh',{accountId:row.id})
+        if(!row.operation&&row.next<=this.now()){
+          const done=this.act('refresh',{accountId:row.id})
+          row.poll=done
+          void done.finally(()=>{if(row.poll===done)row.poll=null})
+        }
       }
       this.schedule()
     },Math.max(5,next-this.now()))
@@ -140,10 +146,11 @@ class MailService {
     const locked=!this.available()
     const rows=locked?[]:[...this.rows.values()]
     const accounts=rows.map(({id,account,error,operation})=>({id,provider:account.provider,email:account.email,
-      canSend:accountEnabled(account),busy:!!operation,...(error&&{error})}))
+      canSend:accountEnabled(account),canManage:canManage(account),contacts:!!account.contacts,
+      busy:!!operation,...(error&&{error})}))
     const items=rows.flatMap(r=>r.items).sort((a,b)=>b.date-a.date)
     const alerts=!locked&&this.notices()?items.filter(i=>this.rows.get(i.accountId).alerts.includes(i.id)):[]
-    return {locked,secure:!locked&&!!this.ready,accounts,items,alerts,
+    return {locked,secure:!locked&&!!this.ready,accounts,items,alerts,checkSeconds:(this.notices()?pollMs:idleMs)/1000,
       configured:{google:!locked&&!!this.client('google'),microsoft:!locked&&!!this.client('microsoft')}}
   }
   reconcile(row,raw,baseline=false) {
@@ -158,7 +165,12 @@ class MailService {
     }
     // The first successful sync is a baseline, even for an empty inbox.
     // An older message moving back into the last page is not a new arrival.
-    const firstKnown=items.findIndex(i=>seen.has(i.id))
+    const lastKnown=items.findLastIndex(i=>seen.has(i.id))
+    const local=new Set(row.localRead)
+    for(const i of items){
+      if(!i.unread)local.delete(i.id)
+      else if(local.has(i.id))i.unread=false
+    }
     const alerts=new Set(row.alerts)
     if(!baseline&&this.notices()){
       // A delayed IMAP message can have an earlier sender date than the
@@ -171,7 +183,11 @@ class MailService {
       for(const [index,i] of items.entries()){
         if(!i.unread||seen.has(i.id))continue
         const [validity,uid]=i.id.split(':')
-        if(watermark.size?+uid>(watermark.get(validity)??Infinity):firstKnown<0||index<firstKnown)
+        // Concurrent header requests complete out of order, and a newly
+        // delivered message may sort behind a known one. Only the old tail
+        // newly uncovered by a deletion should stay silent.
+        if(watermark.size?+uid>(watermark.get(validity)??Infinity):lastKnown<0||index<lastKnown||
+            i.date>0&&i.date>=items[lastKnown].date)
           alerts.add(i.id)
       }
     }
@@ -179,10 +195,11 @@ class MailService {
     // UIDVALIDITY changes invalidate the entire preceding IMAP ID set.
     const epoch=row.account.provider==='imap'&&items.length?items[0].id.split(':')[0]+':':''
     row.seen=[...new Set([...ids,...seen])].filter(id=>id.startsWith(epoch)).slice(0,100)
+    row.localRead=row.seen.filter(id=>local.has(id))
     row.alerts=this.notices()?items.filter(i=>i.unread&&alerts.has(i.id)).map(i=>i.id):[]
     row.error=''
     row.misses=0
-    row.next=this.now()+pollMs
+    row.next=this.now()+(this.notices()?pollMs:idleMs)
   }
   async add(op,fields,allowed) {
     if(this.login)fail('mail_busy')
@@ -210,17 +227,23 @@ class MailService {
       guard()
       if(!account?.email||account.provider!==provider||compact(account.email,320)!==account.email)fail('mail_invalid')
       const existing=[...this.rows.values()].find(r=>r.account.email.toLowerCase()===account.email.toLowerCase())
+      if(fields.accountId&&(!existing||fields.accountId!==existing.id||provider!==existing.account.provider))fail('mail_account')
+      if(existing?.poll){await existing.poll;guard()}
       if(existing?.operation)fail('mail_busy')
       if(!existing&&this.rows.size>=maxAccounts)fail('mail_limit')
-      const row={id:existing?.id||randomUUID(),account,seen:[],alerts:[],items:[]}
+      const row={id:existing?.id||randomUUID(),account,seen:[],alerts:[],localRead:[],items:[]}
       const items=await driver.list(account,{signal:login.signal,limit:pageSize})
+      if(existing?.poll)await existing.poll
       guard()
       if(existing&&(this.rows.get(existing.id)!==existing||existing.operation))fail('mail_busy')
-      this.reconcile(row,items,true)
+      const same=existing?.account.provider===provider
+      if(same)Object.assign(row,{seen:existing.seen,alerts:existing.alerts,localRead:existing.localRead})
+      this.reconcile(row,items,!same)
       const next=new Map(this.rows)
       next.set(row.id,row)
       this.persist(next)
       this.rows=next
+      if(this.opened?.accountId===row.id)this.opened=null
       return {id:row.id}
     }finally{if(this.login===login)this.login=null}
   }
@@ -229,6 +252,10 @@ class MailService {
     if(!this.ready)fail('mail_storage')
     if(!fields||typeof fields!=='object'||Array.isArray(fields)||JSON.stringify(fields).length>60000)fail('mail_invalid')
     if(op==='cancel'){this.login?.abort();return {}}
+    if(op==='forget'){
+      if(this.opened&&fields.viewId===this.opened.viewId)this.opened=null
+      return {}
+    }
     if(op==='webmail'){
       if(!['google','microsoft','microsoftWork'].includes(fields.provider)||!this.openWebmail)fail('mail_invalid')
       await this.openWebmail(fields.provider)
@@ -242,6 +269,7 @@ class MailService {
       next.delete(row.id)
       this.persist(next)
       this.rows=next
+      if(this.opened?.accountId===row.id)this.opened=null
       row.operation?.abort()
       return {}
     }
@@ -252,7 +280,12 @@ class MailService {
       try{this.persist()}catch(e){row.alerts=before;throw e}
       return {}
     }
-    if(!['refresh','read','send'].includes(op))fail('mail_invalid')
+    if(!['refresh','read','send','trash','contacts','link','translate'].includes(op))fail('mail_invalid')
+    // Opening a card during a background refresh should not lose the click.
+    if(row.poll&&op!=='refresh'){
+      await row.poll
+      if(!this.available()||!allowed()||this.rows.get(row.id)!==row)fail('mail_locked')
+    }
     if(row.operation)fail('mail_busy')
     const controller=row.operation=new AbortController(), {signal}=controller
     const epoch=this.epoch
@@ -276,8 +309,66 @@ class MailService {
         guard()
         if(!message||message.id!==fields.id||typeof message.body!=='string')fail('mail_missing')
         if(Buffer.byteLength(message.body)>256*1024)fail('mail_large')
+        const {sender,address}=require('./mail-provider.cjs')
+        const replyTo=address(message.replyTo)?message.replyTo:sender(message.from)
+        const item=row.items.find(i=>i.id===fields.id)
+        let localOnly=false
+        if(item.unread||message.unread){
+          if(canManage(account)&&driver.markRead){
+            try{await driver.markRead(account,fields.id,{signal})}catch{localOnly=true}
+            guard()
+          }else localOnly=true
+          // Also cover the race with the provider's eventual read-index update.
+          row.localRead=[...new Set([fields.id,...row.localRead])].slice(0,100)
+        }
+        item.unread=false
         row.alerts=row.alerts.filter(id=>id!==fields.id)
-        return {message:{...summary(message,row.id),body:message.body}}
+        const viewId=randomUUID()
+        this.opened={viewId,accountId:row.id,id:message.id,body:message.body,subject:message.subject,links:message.links,
+          replyTo,threadId:message.threadId,reference:message.reference,multipleRecipients:message.multipleRecipients}
+        return {message:{...summary(message,row.id),viewId,body:message.body,unread:false,localOnly,replyTo,
+          ...(message.rich&&{rich:message.rich})}}
+      }else if(op==='contacts'){
+        const {sender}=require('./mail-provider.cjs')
+        const list=new Map()
+        let people,contactError
+        if(account.contacts&&driver.contacts){
+          try{people=await driver.contacts(account,{signal})}
+          catch(error){contactError=safeError(error)}
+        }
+        guard()
+        for(const entry of people?.entries||[])list.set(entry.email.toLowerCase(),entry)
+        for(const item of row.items){
+          const email=sender(item.from)
+          if(email&&!list.has(email.toLowerCase()))list.set(email.toLowerCase(),{email,name:compact(item.from.split('<')[0],120),recent:true})
+        }
+        return {contacts:[...list.values()],synced:!!people,truncated:!!people?.truncated,contactError}
+      }else if(op==='trash'||op==='link'||op==='translate'){
+        const message=this.opened
+        if(!message||message.accountId!==row.id||message.id!==fields.id)fail('mail_missing')
+        if(op==='link'){
+          const url=Number.isInteger(fields.index)&&message.links?.[fields.index]
+          if(!url||!this.openLink)fail('mail_invalid')
+          if(!await this.openLink(url))fail('mail_cancelled')
+        }else if(op==='translate'){
+          if(!message.body.trim())fail('mail_missing')
+          const {translate}=require('./mail-translate.cjs')
+          const result=await translate(message.body,fields,{fetch:this.mailFetch,signal})
+          guard()
+          return {translation:result}
+        }else{
+          if(!canManage(account))fail('mail_grant')
+          if(!row.items.some(i=>i.id===message.id))fail('mail_missing')
+          const confirmed=await this.confirmTrash?.({email:account.email,subject:compact(message.subject,200)})
+          guard()
+          if(!confirmed||this.opened!==message)fail('mail_cancelled')
+          await driver.trash(account,message.id,{signal})
+          guard()
+          row.items=row.items.filter(i=>i.id!==message.id)
+          row.alerts=row.alerts.filter(id=>id!==message.id)
+          row.localRead=row.localRead.filter(id=>id!==message.id)
+          this.opened=null
+        }
       }else{
         if(!accountEnabled(account))fail('mail_invalid')
         const {to,subject,body}=fields
@@ -288,7 +379,9 @@ class MailService {
         const confirmed=await this.confirmSend?.({from:account.email,to,subject,body})
         guard()
         if(!confirmed)fail('mail_cancelled')
-        await driver.send(account,{to,subject,body},{signal})
+        const reply=fields.replyId&&this.opened?.accountId===row.id&&this.opened.id===fields.replyId&&
+          this.opened.replyTo===to?this.opened:undefined
+        await driver.send(account,{to,subject,body},{signal,reply})
         guard()
       }
       return {}
@@ -312,6 +405,7 @@ class MailService {
     let result
     try{result={ok:true,...await this.execute(op,fields,allowed)}}
     catch(e){result=denied(safeError(e))}
+    if(op==='forget')return result
     this.schedule()
     if(this.available())this.changed()
     if(!this.available()||!allowed())return denied('mail_locked')
