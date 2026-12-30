@@ -4,7 +4,9 @@ const {createRequire} = require('node:module');
 const net = require('node:net');
 const path = require('node:path');
 const {domainToASCII} = require('node:url');
-const {bodyText, summary} = require('./mail-provider.cjs');
+const {bodyText, summary, reference, address: validAddress} = require('./mail-provider.cjs');
+const {layout} = require('./mail-rich.cjs');
+const {MAX_FILES, MAX_BYTES} = require('./mail-attachments.cjs');
 
 // Keep the mail stack out of the startup path when no mailbox has been added.
 const mailRequire = createRequire(path.resolve(__dirname, '../eisland/package.json'));
@@ -59,7 +61,7 @@ function normalize(input) {
 // Do not forward server text, MIME content, connection options or login details.
 function failure(error, fallback) {
   const code = String(error?.code || '');
-  if (/^mail_(invalid|auth|offline|tls|missing|send|large|cancelled)$/.test(error?.message)) return Error(error.message);
+  if (/^mail_(invalid|auth|offline|tls|missing|send|large|cancelled|trash|locked|file_(large|invalid|save))$/.test(error?.message)) return Error(error.message);
   if (error?.tlsFailed || /TLS|CERT|SSL|SELF_SIGNED|UNABLE_TO_VERIFY|ISSUER/.test(code) ||
       /certificate|starttls|tls handshake/i.test(error?.message)) return Error('mail_tls');
   if (error?.authenticationFailed || code === 'EAUTH' || [534,535].includes(error?.responseCode)) return Error('mail_auth');
@@ -94,7 +96,7 @@ async function fetchPage(client, range, query, limit, options) {
 
 // Fetch a single inline text section with BODY.PEEK. Never fetch an attachment,
 // the raw message, or a forwarded message's body as the inbox preview.
-function textPart(node, depth = 0) {
+function textPart(node, depth = 0, prefer = 'text/plain') {
   if (!node || depth > 20 || node.disposition?.toLowerCase() === 'attachment' ||
       node.parameters?.name || node.dispositionParameters?.filename) return null;
   if (node.type === 'text/plain' || node.type === 'text/html') {
@@ -103,13 +105,42 @@ function textPart(node, depth = 0) {
     return {key, node};
   }
   if (!node.type?.startsWith('multipart/')) return null;
-  let html = null;
+  let fallback = null;
   for (const child of node.childNodes || []) {
-    const part = textPart(child, depth + 1);
-    if (part?.node.type === 'text/plain') return part;
-    if (part) html ??= part;
+    const part = textPart(child, depth + 1, prefer);
+    if (part?.node.type === prefer && (prefer !== 'text/html' || !(part.node.size > MAX_PART))) return part;
+    if (part) fallback ??= part;
   }
-  return html;
+  return fallback;
+}
+
+const section = key => typeof key === 'string' && /^[1-9]\d{0,5}(?:\.[1-9]\d{0,5}){0,19}$/.test(key);
+function collectFiles(root) {
+  const attachments = [];
+  let moreFiles = false, parts = 0;
+  function visit(node, depth) {
+    if (!node || moreFiles) return;
+    if (++parts > 512 || depth > 20) { moreFiles = true; return; }
+    const type = node.type?.toLowerCase() || '';
+    if (type.startsWith('multipart/')) {
+      for (const child of node.childNodes || []) visit(child, depth + 1);
+      return;
+    }
+    const name = node.dispositionParameters?.filename || node.parameters?.name;
+    const disposition = node.disposition?.toLowerCase();
+    if (disposition !== 'attachment' && (!name && (!type || ['text/plain','text/html'].includes(type)) ||
+        !name && disposition === 'inline' && node.id && type.startsWith('image/'))) return;
+    if (attachments.length === MAX_FILES) { moreFiles = true; return; }
+    const key = node.part || (depth === 0 ? '1' : '');
+    const encoding = node.encoding?.toLowerCase();
+    // BODYSTRUCTURE reports transfer-encoded bytes, not the size on disk.
+    const wire = Number.isSafeInteger(node.size) && node.size >= 0 ? node.size : null;
+    const size = wire !== null && encoding === 'base64' ? Math.floor(wire * 3 / 4) : wire;
+    attachments.push({key, name, type, size, encoding, unavailable:!section(key),
+      approximate:encoding === 'quoted-printable' || encoding === 'base64'});
+  }
+  visit(root, 0);
+  return attachments.length || moreFiles ? {attachments, moreFiles} : {};
 }
 
 function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, ca} = {}) {
@@ -118,11 +149,11 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
 
   // Also bound the whole operation, including DNS and servers that keep a
   // socket busy indefinitely. Closing the transport interrupts pending I/O.
-  async function run(signal, fallback, task) {
+  async function run(signal, fallback, task, deadline = timeout) {
     if (signal?.aborted) throw Error('mail_cancelled');
     const stop = Promise.withResolvers();
     const cancel = () => stop.reject(Error('mail_cancelled'));
-    const timer = setTimeout(() => stop.reject(Error('mail_offline')), timeout);
+    const timer = setTimeout(() => stop.reject(Error('mail_offline')), deadline);
     const scope = {fail:stop.reject, closed:false};
     signal?.addEventListener('abort', cancel, {once:true});
     try {
@@ -136,7 +167,7 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
       try { scope.close?.(); } catch { /* never expose a transport error */ }
     }
   }
-  async function inbox(account, signal, task) {
+  async function inbox(account, signal, task, writable = false, deadline) {
     const config = normalize(account);
     return run(signal, 'mail_offline', async scope => {
       const Client = ImapFlow || mailRequire('imapflow').ImapFlow;
@@ -147,14 +178,15 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
       scope.close = () => client.close();
       client.on('error', scope.fail);
       await client.connect();
-      const box = await client.mailboxOpen('INBOX', {readOnly:true});
+      const box = await client.mailboxOpen('INBOX', {readOnly:!writable});
+      if (writable && box.readOnly) throw Error('mail_auth');
       if (!uid(box.uidValidity)) throw Error('mail_missing');
       const result = await task(client, String(box.uidValidity), box.exists);
       await client.logout().catch(() => {});
       return result;
-    });
+    }, deadline);
   }
-  async function decode(data, node, short) {
+  async function decode(data, node, short, format) {
     if (!Buffer.isBuffer(data)) return '';
     if (data.length > (short ? PREVIEW_BYTES : MAX_PART)) throw Error('mail_large');
     const charset = /^[a-z0-9._-]{1,50}$/i.test(node.parameters?.charset || '') ? node.parameters.charset : 'utf-8';
@@ -164,6 +196,7 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
     const parsed = await parse(Buffer.concat([headers, data]), {skipImageLinks:true, keepCidLinks:true, skipHtmlToText:true,
       skipTextToHtml:true, skipTextLinks:true, ignoreEmbedded:true, checksumAlgo:false,
       maxChildNodes:1, maxHtmlLengthToParse:MAX_PART});
+    if (format && node.type === 'text/html') Object.assign(format,layout(parsed.html));
     return node.type === 'text/html' ? bodyText(parsed.html, true) : bodyText(parsed.text, false);
   }
   async function list(account, {signal, limit = 20, previous = []} = {}) {
@@ -188,7 +221,7 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
       if (cache.size) fresh = missing.length ? await fetchPage(client, missing, fields, missing.length, {uid:true}) : [];
       for (const msg of fresh) {
         if (!missing.includes(msg.uid)) continue;
-        items.set(msg.uid, metadata(msg, validity));
+        items.set(msg.uid, {...metadata(msg, validity),hasAttachments:!!collectFiles(msg.bodyStructure).attachments?.length});
         const part = textPart(msg.bodyStructure);
         if (!part) continue;
         if (!parts.has(part.key)) parts.set(part.key, new Map());
@@ -214,19 +247,73 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
       const number = Number(match[2]);
       const msg = await client.fetchOne(number, fields, {uid:true});
       if (msg?.uid !== number) throw Error('mail_missing');
-      const part = textPart(msg.bodyStructure);
+      const part = textPart(msg.bodyStructure, 0, 'text/html');
+      const formatting = {};
+      const files = collectFiles(msg.bodyStructure);
       let body = '';
       if (part) {
-        if (part.node.size > MAX_PART) throw Error('mail_large');
-        const result = await client.fetchOne(number, {uid:true, bodyParts:[{key:part.key, start:0, maxLength:MAX_PART + 1}]}, {uid:true});
-        const data = result?.bodyParts?.get(part.key);
-        if (result?.uid !== number || !data) throw Error('mail_missing');
-        body = await decode(data, part.node, false);
+        try {
+          if (part.node.size > MAX_PART) throw Error('mail_large');
+          const result = await client.fetchOne(number, {uid:true, bodyParts:[{key:part.key, start:0, maxLength:MAX_PART + 1}]}, {uid:true});
+          const data = result?.bodyParts?.get(part.key);
+          if (result?.uid !== number || !data) throw Error('mail_missing');
+          body = await decode(data, part.node, false, formatting);
+        } catch (error) {
+          if (!files.attachments?.length || error?.message !== 'mail_large') throw error;
+          formatting.bodyTooLarge = true;
+        }
       }
-      return {...summary({...metadata(msg, validity), snippet:body}), body};
+      const reply = msg.envelope?.replyTo?.[0]?.address || msg.envelope?.from?.[0]?.address;
+      return {...summary({...metadata(msg, validity), snippet:body}), body, ...formatting, ...files,
+        replyTo:validAddress(reply) ? reply : '', reference:reference(msg.envelope?.messageId)};
     });
   }
-  async function send(account, message, {signal} = {}) {
+  async function download(account, id, file, {signal, write} = {}) {
+    const match = typeof id === 'string' && /^(\d+):(\d+)$/.exec(id);
+    if (!match || !uid(match[1]) || !uid(match[2])) throw Error('mail_missing');
+    if (!section(file?.key) || typeof write !== 'function') invalid();
+    if (!file.approximate && file.size > MAX_BYTES) throw Error('mail_file_large');
+    return inbox(account, signal, async (client, validity) => {
+      if (validity !== match[1]) throw Error('mail_missing');
+      // Keep the original bytes, including non-UTF8 text files. The library
+      // removes MIME transfer encoding only. A sentinel byte detects overflow.
+      const {content, meta} = await client.download(Number(match[2]), file.key, {
+        uid:true, decodeText:false, chunkSize:256 * 1024, maxBytes:MAX_BYTES + 1,
+      }) || {};
+      if (!content) throw Error('mail_missing');
+      if (file.approximate && file.encoding !== meta?.encoding?.toLowerCase()) {
+        content.destroy?.();
+        throw Error('mail_file_invalid');
+      }
+      let total = 0;
+      for await (const chunk of content) {
+        if (signal?.aborted) throw Error('mail_cancelled');
+        if ((total += chunk.length) > MAX_BYTES) throw Error('mail_file_large');
+        await write(chunk);
+      }
+      if (file.size > 0 && !total) throw Error('mail_file_invalid');
+    }, false, Math.max(timeout, 120000));
+  }
+  async function change(account, id, signal, move) {
+    const match = typeof id === 'string' && /^(\d+):(\d+)$/.exec(id);
+    if (!match || !uid(match[1]) || !uid(match[2])) throw Error('mail_missing');
+    return inbox(account, signal, async (client, validity) => {
+      if (validity !== match[1]) throw Error('mail_missing');
+      const number = Number(match[2]);
+      if (!move) {
+        if (!await client.messageFlagsAdd(number, ['\\Seen'], {uid:true})) throw Error('mail_offline');
+        return true;
+      }
+      // Avoid the copy + delete + expunge fallback on servers without MOVE.
+      if (!client.capabilities?.has('MOVE')) throw Error('mail_trash');
+      const box = (await client.list()).find(item => item.specialUse === '\\Trash');
+      if (!box?.path || /^inbox$/i.test(box.path)) throw Error('mail_trash');
+      if (signal?.aborted) throw Error('mail_cancelled');
+      if (!await client.messageMove(number,box.path,{uid:true})) throw Error('mail_trash');
+      return true;
+    }, true);
+  }
+  async function send(account, message, {signal,reply} = {}) {
     const config = normalize(account);
     if (!config.smtpHost || !message || typeof message !== 'object' ||
         Object.keys(message).some(key => !['to','subject','body'].includes(key))) invalid();
@@ -255,13 +342,17 @@ function createImap({ImapFlow, simpleParser, createTransport, timeout = 25000, c
       });
       scope.close = () => { socket?.destroy(); transport.close(); };
       transport.on?.('error', scope.fail);
+      const ref = reference(reply?.reference);
       const result = await transport.sendMail({from:config.email, to, subject, text:body,
+        ...(ref && {inReplyTo:ref,references:[ref]}),
         envelope:{from:config.email, to:[to]}, disableFileAccess:true, disableUrlAccess:true});
       if (!result?.accepted?.length || result.rejected?.length) throw Error('mail_send');
       return true;
     });
   }
-  return {normalize, list, read, send};
+  return {normalize, list, read, download, send,
+    markRead:(account,id,{signal}={})=>change(account,id,signal,false),
+    trash:(account,id,{signal}={})=>change(account,id,signal,true)};
 }
 
 module.exports = {createImap};

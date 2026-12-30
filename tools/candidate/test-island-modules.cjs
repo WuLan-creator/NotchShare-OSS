@@ -48,7 +48,7 @@ let delayedProfile
 const source={id:'alpha',availability:'online',name:'Alpha',tasks:[],notices:[],canAct:true}
 const state={
   workspace:{language:'zh-CN',locked:false,pages:defaultPages,
-    servers:[{name:'East <QA>',cpu:12,ram:33,disk:96},{name:'West',cpu:null,ram:null,disk:null}]},
+    servers:[{name:'East <QA>',cpu:12,ram:33,disk:96},{name:'192.0.2.118',failed:true,cpu:null,ram:null,disk:null}]},
   sites:{alerts:[],total:1,online:true},siteV2:{locked:false,sources:[source]},siteNotices:true,
   publicStatus:[{name:'example.test',state:'healthy'}],peers:[],transfers:[]
 }
@@ -62,14 +62,36 @@ function attach(win) {
     if(action==='snapshot')return {result:state}
     if(action==='mail'){
       const mail=state.workspace.mail
+      if(!state.workspace.locked&&a==='contacts'&&mail.accounts.some(acc=>acc.id===b.accountId)){
+        return {result:{ok:true,view:mail,contacts:[{name:'陈雨桐',email:'chen@example.org'},
+          {name:'Alex Morgan',email:'alex@example.org',recent:true}]}}
+      }
       const item=mail?.items.find(i=>i.accountId===b.accountId&&i.id===b.id)
       if(!item||state.workspace.locked)return {result:{ok:false,error:'mail_locked'}}
+      if(a==='download'||a==='showFile'){
+        assert.equal(b.viewId,'synthetic-view')
+        assert.equal(b.index,0)
+        return {result:{ok:true,view:mail,size:192512}}
+      }
+      if(a==='translate')return {result:{ok:true,view:mail,translation:'请在星期五前确认出席。'}}
       if(a==='open')win.webContents.send('studio:peek',{page:'mail',accountId:b.accountId,id:b.id})
-      if(a==='read'||a==='dismiss'){
+      if(a==='read'||a==='dismiss'||a==='trash'){
+        if(a==='read')item.unread=false
+        if(a==='trash')mail.items=mail.items.filter(i=>i!==item)
         mail.alerts=mail.alerts.filter(i=>i!==item)
         win.webContents.send('studio:snapshot',state)
       }
-      return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,body:'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
+      const rich=item.accountId==='user-2'?require('../../ui/app/mail-rich.cjs').layout(
+        '<div style="font-size:12px;color:#3563aa;font-weight:bold">NOTCHSHARE · STUDIO</div>'+
+        '<h2>Team design review</h2><p>Please confirm your attendance by <strong>Friday</strong>.</p>'+
+        '<table><tr style="background-color:#eef4ff"><td>10:30 – 11:30</td><td>Studio 2 · Tokyo</td></tr></table>'+
+        '<a style="background:#1955b9;border-radius:12px;color:white;display:inline-block;padding:7px 12px" href="https://example.org/meeting">View agenda</a>'+
+        '<img src="https://example.invalid/not-loaded"><script>throw Error()</script>'):{}
+      return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,replyTo:'chen@example.org',...rich,
+        ...(item.accountId==='user-2'&&{viewId:'synthetic-view',attachments:[
+          {name:'设计评审 · 会议议程.pdf',size:192512},{name:'Proposed schedule.xlsx',size:46080}
+        ]}),
+        body:item.accountId==='user-2'?'Please confirm your attendance by Friday.':'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
     }
     if(action==='notices-pause'){
       const deadline=require('../../ui/app/workspace-settings.cjs').muteDeadline(a)
@@ -474,12 +496,39 @@ async function test() {
         assert.equal(await run("document.querySelectorAll('.server-card').length"),2)
         assert.equal(await run("document.querySelector('.server-card meter').value"),12)
         assert.ok(await run("document.querySelector('.server-card').textContent.includes('East <QA>')"))
+        const cards=await run(`Array.from(document.querySelectorAll('.server-card'),node=>{
+          const id=node.querySelector('.server-id strong'),hint=node.querySelector('.server-id small')
+          return {height:node.offsetHeight,columns:Array.from(node.querySelectorAll('.usage-item'),e=>e.getBoundingClientRect().left),
+            text:hint?.textContent,below:hint&&hint.getBoundingClientRect().top>=id.getBoundingClientRect().bottom,
+            readings:Array.from(node.querySelectorAll('.usage-item b'),b=>b.textContent),
+            meters:Array.from(node.querySelectorAll('meter'),m=>m.value)}
+        })`)
+        assert.equal(cards[0].height,cards[1].height)
+        assert.deepEqual(cards[0].columns,cards[1].columns)
+        assert.deepEqual(cards[1].readings,['0%','0%','0%'])
+        assert.deepEqual(cards[1].meters,[0,0,0])
+        assert.equal(cards[1].text,{'zh-CN':'连接失败','zh-TW':'連線失敗','en-US':'Connection failed','ja-JP':'接続失敗'}[language])
+        assert.ok(cards[1].below)
+        if(process.env.NOTCH_SHOTS&&language==='zh-CN'){
+          const sample=state.workspace.servers
+          event({servers:[{...sample[0],name:'192.0.2.68'},sample[1]]})
+          await wait(()=>run("document.querySelector('.server-id strong')?.textContent==='192.0.2.68'"),'server example')
+          await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})
+          await delay(480)
+          await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})
+          await delay(140)
+          fs.mkdirSync(process.env.NOTCH_SHOTS,{recursive:true})
+          fs.writeFileSync(path.join(process.env.NOTCH_SHOTS,'island-servers.png'),(await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG())
+          event({servers:sample})
+        }
       }
     }
   }
   const originalServers=state.workspace.servers
-  event({servers:Array.from({length:8},(_,i)=>({name:'Monitoring server '+i,cpu:97,ram:91,disk:100}))})
+  event({servers:[{name:'Waiting',cpu:null,ram:null,disk:null}]})
   await tab('ssh')
+  await wait(()=>run("document.querySelector('.server-card[data-failed=false] .usage-item b')?.textContent==='—'"),'no synthetic zeros while awaiting a reading')
+  event({servers:Array.from({length:8},(_,i)=>({name:'Monitoring server '+i,cpu:97,ram:91,disk:100}))})
   await wait(()=>run("document.querySelectorAll('.server-card').length===8"),'full server list')
   assert.ok(await run("Array.from(document.querySelectorAll('.server-card')).every(card=>card.scrollHeight<=card.clientHeight+2 && card.querySelector('meter').getBoundingClientRect().bottom<=card.getBoundingClientRect().bottom)"))
   assert.ok(await run("document.querySelector('.server-list').scrollHeight>document.querySelector('.server-list').clientHeight"))

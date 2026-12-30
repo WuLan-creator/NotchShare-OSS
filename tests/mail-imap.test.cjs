@@ -47,6 +47,23 @@ function fake(overrides = {}) {
   }
   return {calls, ImapFlow:Client};
 }
+test('IMAP uses UIDVALIDITY, Seen and explicit MOVE only to the special Trash mailbox', async () => {
+  const calls = [];
+  const changes = {
+    async messageFlagsAdd(...args){calls.push(args);return true;},
+    async messageMove(...args){calls.push(args);return true;},
+    async list(){return [{path:'Unsafe'}, {path:'Deleted',specialUse:'\\Trash'}];}
+  };
+  const server=fake({...changes,capabilities:new Map([['MOVE',true]])});
+  const mail=createImap(server);
+  await assert.rejects(mail.markRead(account,'46:7'),is('mail_missing'));
+  await mail.markRead(account,'45:7');
+  await mail.trash(account,'45:7');
+  assert.deepEqual(calls,[[7,['\\Seen'],{uid:true}],[7,'Deleted',{uid:true}]]);
+  assert.ok(server.calls.every(entry=>entry.open.options.readOnly===false));
+  await assert.rejects(createImap(fake(changes)).trash(account,'45:7'),is('mail_trash'));
+  assert.equal(calls.length,2);
+});
 test('normalize permits only account fields, strict ports and a single sender; SMTP is optional', async () => {
   const mail = createImap();
   const input = {...account, smtpHost:'', sender:'injected', auth:{}, tls:{}, logger:true, file:'/etc/example'};
@@ -97,7 +114,7 @@ test('IMAP polls a bounded read-only page and requests only newly arrived text s
   assert.equal(log.closed, 1);
   assert.equal(log.logout, 1);
   assert.deepEqual(first.map(m => m.id), ['45:2','45:1']);
-  assert.deepEqual(first[0], {id:'45:2', subject:'Topic 2', from:'Sender <test@example.org>',
+  assert.deepEqual(first[0], {id:'45:2', subject:'Topic 2', from:'Sender <test@example.org>',hasAttachments:true,
     date:Date.UTC(2026,11,20,10,2), snippet:'预览2。', unread:true});
   const next = await mail.list(account, {previous:first});
   assert.deepEqual(next.map(m => [m.id, m.snippet, m.unread]), [['45:3','预览3。',true], ['45:2','预览2。',false]]);
@@ -317,6 +334,54 @@ test('real IMAP and SMTP clients verify a loopback certificate, use EXAMINE and 
   assert.equal(await mail.send(local, draft), true);
   assert(plain && delivered);
 });
+test('IMAP downloads the selected section over TLS in chunks and preserves non-UTF8 bytes', needsMail, async t => {
+  const options = certificate(t);
+  const raw = Buffer.alloc(236571, Buffer.from([0,255,128,65,13,10,190]));
+  const coded = raw.toString('base64').match(/.{1,76}/g).join('\r\n');
+  const mime = 'Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n' +
+    'Content-Disposition: attachment; filename="project.dat"\r\n\r\n';
+  const ranges = [];
+  const imapPort = await loopback(t,options,socket=>{
+    socket.write('* OK [CAPABILITY IMAP4rev1] loopback\r\n');
+    lines(socket,line=>{
+      const [tag,cmd,sub] = line.split(' ');
+      if (cmd === 'LOGOUT') return socket.end('* BYE done\r\n' + tag + ' OK done\r\n');
+      if (cmd === 'CAPABILITY') socket.write('* CAPABILITY IMAP4rev1\r\n');
+      if (cmd === 'LIST') socket.write('* LIST () "/" "INBOX"\r\n');
+      if (cmd === 'EXAMINE') socket.write('* FLAGS (\\Seen)\r\n* 1 EXISTS\r\n* OK [UIDVALIDITY 91] valid\r\n* OK [UIDNEXT 12] next\r\n');
+      if (cmd === 'UID' && sub === 'FETCH') {
+        const range = /BODY\.PEEK\[2\]<(\d+)\.(\d+)>/.exec(line);
+        if (range) {
+          const start = Number(range[1]), part = coded.slice(start,start+Number(range[2]));
+          ranges.push(start);
+          socket.write('* 1 FETCH (UID 11 RFC822.SIZE '+(coded.length+500)+' '+
+            (line.includes('BODY.PEEK[2.MIME]')?'BODY[2.MIME] {'+mime.length+'}\r\n'+mime+' ':'')+
+            'BODY[2]<'+start+'> {'+part.length+'}\r\n'+part+')\r\n');
+        } else if (line.includes('BODY.PEEK[1]')) {
+          socket.write('* 1 FETCH (UID 11 BODY[1]<0> {5}\r\nhello)\r\n');
+        } else {
+          socket.write('* 1 FETCH (UID 11 FLAGS () BODYSTRUCTURE (("TEXT" "PLAIN" NIL NIL NIL "7BIT" 5 1)'+
+            '("APPLICATION" "OCTET-STREAM" NIL NIL NIL "BASE64" '+coded.length+
+            ' NIL ("attachment" ("filename" "project.dat"))) "MIXED"))\r\n');
+        }
+      }
+      socket.write(tag+' OK '+(cmd==='EXAMINE'?'[READ-ONLY] ':'')+'done\r\n');
+    });
+  });
+  const local={...account,imapHost:'127.0.0.1',imapPort};
+  const imap=createImap({timeout:5000,ca:options.cert});
+  const msg=await imap.read(local,'91:11');
+  assert.equal(msg.body,'hello');
+  assert.equal(msg.attachments[0].name,'project.dat');
+  assert.deepEqual(ranges,[]);
+  const chunks=[];
+  await assert.rejects(imap.download(local,'99:11',msg.attachments[0],{write:assert.fail}),is('mail_missing'));
+  await assert.rejects(imap.download(local,'91:11',{key:'2]\r\nA SEARCH ALL'},{write:assert.fail}),is('mail_invalid'));
+  await imap.download(local,msg.id,msg.attachments[0],{write:chunk=>chunks.push(chunk)});
+  assert.deepEqual(ranges,[0,262144]);
+  assert.ok(raw.equals(Buffer.concat(chunks)));
+});
+
 test('a loopback server without STARTTLS receives neither credentials nor mail', needsMail, async t => {
   let attempted = false;
   const imapPort = await loopback(t, null, socket => {

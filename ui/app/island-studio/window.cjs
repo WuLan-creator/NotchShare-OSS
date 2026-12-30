@@ -37,7 +37,7 @@ function createWindow({profile,qa=false,live,preferences,onMove}) {
     'index.html','style.css','dock.css','dock.js','dock-model.mjs','tasks.js','locale.js',
     'glass.css','cat.js','surface.css','live-ui.js','clip-view.css','clip-view.js','modules.js','notice-memory.js','studio.js',
     'tool-model.mjs','tool-view.mjs','tool-board.mjs','tool-grid.css',
-    'mail-panel.mjs','mail-strings.mjs','mail-panel.css','mail-notices.css'
+    'mail-panel.mjs','mail-reader.mjs','mail-strings.mjs','mail-marks.mjs','mail-panel.css','mail-notices.css'
   ].map(name => pathToFileURL(path.join(dir, name)).href));
   ses.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !assets.has(details.url) }));
   ses.on('will-download', event => event.preventDefault());

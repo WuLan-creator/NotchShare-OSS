@@ -3,6 +3,8 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const {mountMail}=require('../ui/app/island-studio/mail-panel.mjs')
 const {mailLanguages,mailCopy}=require('../ui/app/island-studio/mail-strings.mjs')
+const {mailMarks}=require('../ui/app/island-studio/mail-marks.mjs')
+const {createHash}=require('node:crypto')
 
 const t=mailCopy('zh-CN')
 const account={id:'one',email:'test@example.test',provider:'google',canSend:true}
@@ -61,14 +63,100 @@ test('mail covers the four island languages, setup choices and every contracted 
     const ui=fixture(empty,undefined,{language})
     assert.ok(ui.html.includes(copy.home))
     for(const choice of ['google','microsoft','imap'])assert.ok(ui.html.includes('data-mail="'+choice+'"'))
-    assert.doesNotMatch(ui.html,/undefined|type="password"/)
+    assert.doesNotMatch(ui.html,/undefined|type="password"|JSON|clientId|OAuth|data-mail="(google|microsoft)-custom"/)
+    assert.ok(ui.html.includes(copy.openWeb)&&ui.html.includes(copy.webHint)&&ui.html.includes(copy.webOnlyHint))
     ui.click('setup')
+    assert.match(ui.html,/<details class="mail-advanced">/)
     assert.ok(ui.html.includes(copy.googleGuide)&&ui.html.includes(copy.microsoftGuide))
     ui.click('back')
     assert.match(ui.html,/data-mail-view="add"/)
     assert.deepEqual(ui.calls,[])
     ui.panel.destroy()
   }
+})
+
+test('official marks are offline, byte-identical assets. Webmail never invents an in-island login',async()=>{
+  const sums={
+    google:'0a242131424b796a26247a8edd41d66fa294da6d177897526a19b7e81aedfdb8',
+    microsoft:'703e207bb1f322fd288bc4d30f6c4ce2d5f88f2ed126bd98f8e5535b84c67aa3'
+  }
+  for(const provider of ['google','microsoft']){
+    const ui=fixture(empty)
+    const url=mailMarks[provider]
+    assert.match(url,/^data:image\/(?:svg\+xml|png);base64,/)
+    assert.ok(ui.html.includes('<img src="'+url+'"'))
+    assert.equal(createHash('sha256').update(Buffer.from(url.split(',')[1],'base64')).digest('hex'),sums[provider])
+    ui.click(provider)
+    await tick()
+    assert.deepEqual(ui.calls,[['webmail',{provider}]])
+    assert.match(ui.html,/data-mail-view="add"/)
+    assert.equal(ui.node('.mail-live').textContent,t.webOpened)
+    ui.panel.destroy()
+  }
+  const ui=fixture(empty)
+  ui.click('setup')
+  ui.click('microsoft-work')
+  await tick()
+  ui.click('google-custom')
+  await tick()
+  assert.deepEqual(ui.calls,[['webmail',{provider:'microsoftWork'}],['authorize',{provider:'google',custom:true}]])
+})
+
+test('attachments in the island use the current view and index only, handle retry and survive translation', async()=>{
+  const original={...item,hasAttachments:true}
+  let attempt=0
+  const ui=fixture({...state,items:[original]},(op,data)=>{
+    if(op==='read')return {ok:true,message:{...original,viewId:'session',body:'Hello',
+      attachments:[{name:'<img src=x onerror="p()">.xlsx',size:4096},{name:'two.zip',size:1024,error:'mail_file_large'}]}}
+    if(op==='download')return attempt++?{ok:true,size:4096}:{ok:false,error:'mail_offline'}
+    if(op==='translate')return {ok:true,translation:'你好'}
+    return {ok:true}
+  })
+  assert.ok(ui.html.includes(t.files))
+  ui.click('read',{mailId:item.id})
+  await tick()
+  assert.doesNotMatch(ui.html,/<img/)
+  assert.match(ui.html,/&lt;img[^]*4 KiB/)
+  assert.ok(ui.html.includes(t.mail_file_large))
+  assert.equal(ui.html.match(/data-mail="download"/g).length,1)
+  ui.click('download',{index:'0'})
+  await tick()
+  assert.ok(ui.html.includes(t.retryFile))
+  assert.equal(ui.node('.mail-live').textContent,t.mail_offline)
+  ui.click('download',{index:'0'})
+  await tick()
+  assert.ok(ui.html.includes(t.showFile))
+  ui.click('showFile',{index:'0'})
+  await tick()
+  const fields={accountId:'one',id:'m1',viewId:'session',index:0}
+  assert.deepEqual(ui.calls.slice(1),[['download',fields],['download',fields],['showFile',fields]])
+  ui.click('translateMenu')
+  assert.match(ui.html,/value="mymemory" selected/)
+  assert.doesNotMatch(ui.html,/value="microsoft"/)
+  ui.click('translate')
+  await tick()
+  assert.equal(ui.node('.mail-text').textContent,'你好')
+  assert.ok(ui.html.includes(t.showFile))
+  assert.deepEqual(ui.calls.at(-1),['translate',{accountId:'one',id:'m1',engine:'mymemory',from:'auto',to:'zh-CN'}])
+  ui.panel.update({locked:true})
+  assert.doesNotMatch(ui.html,/xlsx|two\.zip/)
+})
+
+test('the translator prefers Microsoft only when configured, and attachment-list failures can reload',async()=>{
+  let first=true
+  const ui=fixture({...state,microsoftTranslator:true},()=>{
+    const result={ok:true,message:{...item,body:'hello',fileListError:first,attachments:first?[]:[{name:'file.txt',size:5}]}}
+    first=false
+    return result
+  })
+  ui.click('read',{mailId:item.id})
+  await tick()
+  assert.equal(ui.node('.mail-text').textContent,'hello')
+  ui.click('reloadFiles')
+  await tick()
+  assert.match(ui.html,/file\.txt/)
+  ui.click('translateMenu')
+  assert.match(ui.html,/value="microsoft" selected/)
 })
 
 test('the inbox shows only its account and treats all sender data and message bodies as text',async()=>{
@@ -137,12 +225,13 @@ test('browser sign-in supports configured providers, Microsoft client IDs and ca
     assert.doesNotMatch(ui.html,/example.test/)
   }
   const ui=fixture(empty,()=>({ok:true,id:account.id,view:state}))
-  ui.click('microsoft')
+  ui.click('setup')
+  ui.click('microsoft-custom')
   assert.match(ui.html,/name="clientId"/)
   assert.doesNotMatch(ui.html,/type="password"/)
   ui.submit('microsoft',{clientId:' app-client-id '})
   await tick()
-  assert.deepEqual(ui.calls,[['authorize',{provider:'microsoft',clientId:'app-client-id'}]])
+  assert.deepEqual(ui.calls,[['authorize',{provider:'microsoft',clientId:'app-client-id',custom:true}]])
   assert.match(ui.html,/data-mail-view="inbox"/)
 })
 

@@ -172,11 +172,17 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    locked:()=>closed||locks.size>0||!!clip?.locked,language:()=>workspace?.language||app.getLocale()
  });
  const mailLocked=()=>closed||locks.size>0||clip?.locked!==false;
+ // The interactive Windows preview owns its own profile. Hidden QA never touches real credentials.
+ const previewMail=test&&!hiddenQA&&process.platform==='win32'&&workspace?.studio?.preview===true&&
+   !process.env.NOTCH_INSTALL_ROOT&&path.resolve(directory)===path.resolve(__dirname,'../../.local/island-preview');
  const mail=new (require('./mail-service.cjs').MailService)({
-   directory,storage,locked:mailLocked,online:()=>net.isOnline(),changed:publish,
+   directory,storage:previewMail?safeStorage:storage,locked:mailLocked,online:()=>net.isOnline(),changed:publish,
+   // Use the same system proxy as the desktop without sharing browser cookies.
+   mailFetch:!test||previewMail?(url,options)=>net.fetch(url,options):undefined,
    notices:()=>workspace?.preferences?.mailNotices!==false,
    ...require('./mail-desktop.cjs').desktopOptions({
-     dialog,shell,parent:()=>workspace?.studio?.parent,language:aiLocale,locked:mailLocked
+     dialog,shell,parent:()=>workspace?.studio?.parent,language:aiLocale,locked:mailLocked,downloads:()=>app.getPath('downloads'),
+     preview:previewMail?{directory,storage:safeStorage}:undefined
    })
  });
  // The desktop may navigate to a current reminder, never request an arbitrary
@@ -294,6 +300,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    timer=setTimeout(()=>{void poll().finally(schedule);},interval);
  }
  instance={stop,stage,health:null,startup:enabled=>typeof enabled==='boolean'?startup.set(app,process.env.NOTCH_INSTALL_ROOT||'',enabled):startup.get(app,process.env.NOTCH_INSTALL_ROOT||'')};
+ if(previewMail)instance.previewMailbox=()=>openMail();
  handler('candidate:ready',()=>ready);
  handler('candidate:models-status',checkTrial=>models.prepare(checkTrial===true));
  handler('candidate:models-account-login',async()=>{await account.login();return models.status();});

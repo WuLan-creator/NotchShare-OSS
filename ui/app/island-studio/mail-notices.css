@@ -51,3 +51,18 @@
 .island .letter-dismiss svg{width:16px;height:16px}
 .island .letter-alert button:hover{background:color-mix(in srgb,var(--text-1) 7%,transparent)}
 .island .letter-alert button:focus-visible{outline:2px solid var(--accent-text);outline-offset:-2px}
+.island .hdr .letter-cue:not([hidden]){
+  display:flex;align-items:center;gap:6px;pointer-events:auto;cursor:pointer;max-width:100%;
+  margin-top:5px;border-radius:14px;background:color-mix(in srgb,var(--accent) 13%,var(--ctrl-bg));
+  padding:5px 10px;border:1px solid color-mix(in srgb,var(--accent) 36%,transparent);
+  font-size:12px;color:var(--mail-action,var(--accent-text));line-height:17px;text-align:left
+}
+.island .hdr:has(.letter-cue:not([hidden])) p{display:none}
+.island .letter-cue :is(svg,strong){flex:none}
+.island .letter-cue svg{width:15px;height:15px}
+.island .letter-cue span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-1)}
+.island .hdr .letter-cue:is(:hover,:focus-visible){outline:1px solid var(--accent-text)}
+@media (prefers-reduced-motion:no-preference) {
+  .island:not([data-reduce=true]) .letter-cue:not([hidden]){animation:mail-arrival .85s ease-out 2}
+  @keyframes mail-arrival{50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-text) 22%,transparent)}}
+}

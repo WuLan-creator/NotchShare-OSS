@@ -245,13 +245,16 @@
       const rows=servers.map((server,i)=>{
         const name=server.name || t.serverName.replace('{n}',String(i+1))
         const metrics=[['CPU',server.cpu],[t.ram,server.ram],[t.disk,server.disk]]
-        const known=metrics.some(([,v])=>Number.isFinite(v))
-        return '<section class="module-card platter server-card"><header class="module-head top-shelf">'+icon('ssh')+
-          '<strong dir="auto" title="'+esc(name)+'">'+esc(name)+'</strong>'+
-          (!known?'<small>'+t.noSample+'</small>':'')+'</header><div class="usage">'+
-          metrics.map(([label,value])=>{
+        const failed=server.failed===true
+        const status=failed?t.serverFailed:metrics.some(([,v])=>Number.isFinite(v))?'':t.noSample
+        return '<section class="module-card platter server-card" data-failed="'+failed+'"><header class="module-head top-shelf">'+icon('ssh')+
+          '<div class="server-id"><strong dir="auto" title="'+esc(name)+'">'+esc(name)+'</strong>'+
+          (status?'<small>'+status+'</small>':'')+'</div></header><div class="usage">'+
+          metrics.map(([label,reading])=>{
+            // A failed connection gets empty bars here only. History, alerts and the side dock keep nulls.
+            const value=failed?0:reading
             const valid=Number.isFinite(value)
-            return '<div class="usage-item"><span>'+label+'</span><b>'+(valid?value+'%':'—')+
+            return '<div class="usage-item"'+(failed?' aria-hidden="true"':'')+'><span>'+label+'</span><b>'+(valid?value+'%':'—')+
               '</b>'+(valid?'<meter min="0" max="100" low="70" high="90" optimum="10" aria-label="'+label+
               '" value="'+value+'"></meter>':'<i></i>')+'</div>'
           }).join('')+'</div></section>'
@@ -290,7 +293,7 @@
           const {mountMail}=await import('./mail-panel.mjs')
           if(ticket!==boardTicket||visible!=='tools')return
           const mail=mountMail(el,{api,target,state:toolState.mail,language:toolState.language,back:()=>tools()})
-          board={update:state=>mail.update(state.mail),stop:()=>mail.destroy(),get editing(){return mail.editing}}
+          board={update:state=>mail.update(state.mail),openMail:mail.navigate,stop:()=>mail.destroy(),get editing(){return mail.editing}}
           return
         }
         if(!['','note','timer','toolbox'].includes(name)){
@@ -372,7 +375,11 @@
         else if(next==='tools')void tools(reopen)
         else el.replaceChildren()
       },
-      openMail(target){if(visible==='tools')void tools('mail',target)},
+      openMail(target){
+        if(visible!=='tools')return
+        if(board?.openMail)board.openMail(target)
+        else void tools('mail',target)
+      },
       refreshModel,
       get editing(){return (visible==='ai'&&(inFlight||!!draft))||!!board?.editing},
     }

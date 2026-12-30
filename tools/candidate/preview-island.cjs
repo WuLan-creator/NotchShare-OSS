@@ -2,6 +2,7 @@
 // Local UI preview with the real renderer, workspace IPC and task store. Use the
 // installed, authorised core in loopback mode. No production credentials, update
 // channel, install directory or device identity are used by this profile.
+// On Windows pass --preview-mail to open Mail directly without moving a toolbox tile.
 const fs=require('node:fs')
 const path=require('node:path')
 const {app}=require('electron')
