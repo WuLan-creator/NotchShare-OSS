@@ -229,6 +229,7 @@
     disk: ["硬盘","硬碟","Disk","ディスク"],
     serverName: ["{n} 号服务器","{n} 號伺服器","Server {n}","サーバー {n}"],
     noSample: ["暂无读数","暫無讀數","No data","データなし"],
+    serverFailed: ["连接失败","連線失敗","Connection failed","接続失敗"],
     noServers: ["尚未添加服务器","尚未新增伺服器","No servers added","サーバー未登録"],
     manageSsh: ["管理服务器","管理伺服器","Manage servers","サーバーを管理"],
     connectSsh: ["添加服务器","新增伺服器","Add a server","サーバーを追加"],

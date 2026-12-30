@@ -54,7 +54,7 @@ function setup(t){
   t.after(()=>{
     s.app.close()
     for(const name of fs.readdirSync(directory)){
-      assert.match(name,/^(?:mail-accounts\.json(?:\.[0-9a-f]+\.tmp)?|desktop\.json)$/)
+      assert.match(name,/^(?:mail-accounts\.json(?:\.[0-9a-f]+\.tmp)?|desktop\.json|preview-google\.enc)$/)
       fs.unlinkSync(path.join(directory,name))
     }
     fs.rmdirSync(directory)
@@ -223,7 +223,12 @@ test('a confirmed plain text send runs once; validation, cancelling, hiding or r
 test('OAuth config stays native. Refresh-token rotation is saved even if listing fails, and cancellation wins',async t=>{
   const s=setup(t)
   let reply=await s.app.act('authorize',{provider:'google'})
+  assert.equal(reply.error,'mail_oauth_config')
+  reply=await s.app.act('authorize',{provider:'google',custom:true})
   assert.ok(reply.ok)
+  assert.equal(reply.view.configured.google,true)
+  assert.deepEqual(s.app.client('google'),{clientId:'from-dialog'})
+  assert.ok(!JSON.stringify(reply).includes('from-dialog'))
   s.id=reply.id
   assert.equal(reply.view.accounts[0].canSend,true)
   assert.equal((await s.app.act('authorize',{provider:'microsoft'})).error,'mail_oauth_config')
@@ -234,11 +239,46 @@ test('OAuth config stays native. Refresh-token rotation is saved even if listing
   assert.ok(!JSON.stringify(reply).includes('private'))
   const pending=Promise.withResolvers()
   s.driver.authorize=()=>pending.promise
-  const login=s.app.act('authorize',{provider:'microsoft',clientId:'qa'})
+  const login=s.app.act('authorize',{provider:'microsoft',clientId:'qa',custom:true})
   assert.equal((await s.app.act('authorize',{provider:'google'})).error,'mail_busy')
   await s.app.act('cancel')
   pending.resolve({})
   assert.equal((await login).error,'mail_cancelled')
+})
+test('webmail is restricted to known providers and a visible, unlocked owner. It cannot add accounts',async t=>{
+  const s=setup(t),calls=[]
+  const options=desktopOptions({shell:{openExternal:url=>calls.push(url)},locked:()=>s.locked,
+    parent:()=>({isDestroyed:()=>false,isVisible:()=>!s.hidden,isMinimized:()=>false})})
+  s.app.openWebmail=options.openWebmail
+  for(const provider of ['google','microsoft','microsoftWork']){
+    const reply=await s.app.act('webmail',{provider,url:'https://example.invalid/'})
+    assert.ok(reply.ok)
+    assert.deepEqual(reply.view.accounts,[])
+  }
+  assert.deepEqual(calls,['https://mail.google.com/mail/','https://outlook.live.com/mail/','https://outlook.office.com/mail/'])
+  for(const provider of ['imap','__proto__','https://example.invalid/']){
+    assert.equal((await s.app.act('webmail',{provider})).error,'mail_invalid')
+    assert.throws(()=>options.openWebmail(provider),/mail_invalid/)
+  }
+  s.hidden=true
+  assert.equal((await s.app.act('webmail',{provider:'google'})).error,'mail_locked')
+  s.locked=true
+  assert.equal((await s.app.act('webmail',{provider:'microsoft'})).error,'mail_locked')
+  assert.equal(calls.length,3)
+})
+test('publisher registration allows a new mailbox with no file picker or renderer-provided client ID',async t=>{
+  const s=setup(t)
+  s.app.config={google:{clientId:'publisher',clientSecret:'publisher-secret'},microsoft:{clientId:'ms-publisher'}}
+  assert.deepEqual(s.app.view().configured,{google:true,microsoft:true})
+  s.app.chooseGoogle=()=>assert.fail('Unexpected picker')
+  for(const provider of ['google','microsoft']){
+    const reply=await s.app.act('authorize',{provider,clientId:'ignored'})
+    assert.ok(reply.ok)
+    assert.equal(s.app.rows.get(reply.id).account.clientId,s.app.config[provider].clientId)
+    assert.doesNotMatch(JSON.stringify(reply),/publisher|private|ignored/)
+  }
+  s.locked=true
+  assert.deepEqual(s.app.view().configured,{google:false,microsoft:false})
 })
 test('background poll observes the idle interval, network backoff and offline pause',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:1700000000000})
@@ -314,6 +354,18 @@ test('island IPC projects only enabled summaries, rejects wrong frames and canno
     await studio.history.close()
     fs.rmdirSync(path.join(s.directory,'notchshare-island-studio'))
   }
+})
+test('preview picks up only the encrypted app registration and keeps other profiles independent',t=>{
+  const s=setup(t),file=path.join(s.directory,'preview-google.enc')
+  const opts=()=>desktopOptions({env:{},preview:{directory:s.directory,storage:s.storage}}).config.google
+  const config={clientId:'local.apps.googleusercontent.com',clientSecret:'test-key'}
+  fs.writeFileSync(file,JSON.stringify(config))
+  assert.equal(opts().clientId,undefined)
+  fs.writeFileSync(file,s.storage.encryptString(JSON.stringify({...config,token_uri:'https://example.invalid'})))
+  assert.deepEqual(opts(),config)
+  assert.equal(desktopOptions({env:{}}).config.google.clientId,undefined)
+  s.storage.isEncryptionAvailable=()=>false
+  assert.equal(opts().clientId,undefined)
 })
 test('native confirmation defaults to cancel. Import accepts desktop JSON only and ignores supplied URLs',async t=>{
   const s=setup(t)

@@ -8,8 +8,15 @@
 
 ## 添加邮箱
 
-- **Google 邮箱、Outlook**　选择服务商，在系统浏览器登录并授权。发行方尚未配置桌面应用时，首次使用需要 Google 桌面客户端 JSON 或 Microsoft 应用程序 ID。见 [浏览器授权配置](mail-oauth.md)。请在服务商网页上输入密码。
+先看 Gmail 或 Outlook 右边的按钮。两家服务分别开通，同一版本中的按钮可能不同。
+
+![添加邮箱示例。Gmail 已开启岛内同步授权，Outlook 可打开网页版](images/mail-connect.png)
+
+- **登录并同步**　点一下，在系统浏览器的 Google 或 Microsoft 官方页面选账号并授权。回到灵动岛，看到收件箱才表示连接成功。普通用户无需注册开发者应用。取消授权不会添加账号。
+- **打开网页版**　使用浏览器收发邮件。该版本尚未为此服务开通岛内同步，网页登录不会开启邮件提醒。工作或学校账号可选 **同步设置 → Outlook 工作或学校网页版**。
 - **其他邮箱**　先在邮箱服务商处开启 IMAP。填邮箱地址、登录名、密码或应用专用密码，再填服务商提供的服务器地址。需要发信时勾选 **同时设置 SMTP 发信**，收发信共用登录名和密码。只需要收信可留空 SMTP。
+
+自行部署的开发者可在 **同步设置 → 开发者选项** 使用自己的[桌面应用注册信息](mail-oauth.md)。只在对应服务商的官方网站登录 Google 或 Microsoft 账号。
 
 | 用途 | 连接时就加密（TLS） | 连接后升级加密（STARTTLS） |
 | --- | --- | --- |
@@ -30,7 +37,8 @@
 
 Enable **Toolbox** and **Alerts** in desktop page management. Open the Toolbox layout editor and drag in Mail or either widget (2 × 2 or 4 × 2). Pick a message to read it inside the island.
 
-- Gmail and Outlook use your system browser. A registered desktop client is required. If the distribution has no client configuration, supply your Google desktop OAuth JSON or Microsoft application ID. See [provider registration](mail-oauth.md).
+- **Sign in & sync** opens the provider’s consent page in your system browser. The connection is ready when the inbox appears in the island. Ordinary users do not need to register an application.
+- **Open webmail** only opens the provider’s site. This build has no in-app sync or alerts for that service. For work or school accounts, use **Sync settings → Outlook web for work or school**. Self-hosted builds can use **Sync settings → Developer options** for [provider registration](mail-oauth.md).
 - For other accounts use IMAP (TLS 993 or STARTTLS 143). SMTP is optional for sending (TLS 465 or STARTTLS 587). Both use the same credentials. Follow your provider’s instructions for app passwords.
 - Up to five accounts show the latest 20 inbox messages each. The first sync is silent. Checking normally runs every two minutes while unlocked. Refresh manually if needed. The alert opens the matching email, and its close button dismisses just the alert. Neither changes the message on the server. You can turn off **New mail** in notification settings.
 - Account credentials are encrypted locally. Message bodies are fetched on demand and displayed as text. Sending is plain text to one recipient with a confirmation prompt. Attachments and translation are not included. Removing an account only disconnects this computer. Revoke access separately at the provider if needed.

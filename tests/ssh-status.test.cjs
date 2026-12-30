@@ -237,6 +237,24 @@ test('SSH password login pins the reviewed host, uses only the fixed sample and 
   assert.deepEqual(used,['sh -s']);
 });
 
+test('an island failure flag follows the latest SSH check, without faking zeros or exporting error details',async t=>{
+  const {a,advance}=fixture(t)
+  a.withPassword=async()=>parseSample(frame)
+  const {id}=await a.connect({ticket:(await a.inspect(login)).ticket,password:'fixture',remember:false})
+  const ok=a.indicators()[0]
+  assert.equal(ok.cpu,50)
+  advance(31000)
+  let attempts=0
+  a.withPassword=async()=>{attempts++;throw Error('ssh_timeout')}
+  await assert.rejects(a.read(id),/ssh_timeout/)
+  assert.deepEqual(a.indicators(),[{name:login.host,failed:true,cpu:null,ram:null,disk:null}])
+  assert.equal(a.overview().error,'ssh_timeout')
+  assert.equal(attempts,1)
+  a.withPassword=async()=>parseSample(frame)
+  await a.read(id)
+  assert.deepEqual(a.indicators(),[ok])
+})
+
 test('session-only passwords never enter a profile, history or the indicator payload',async t=>{
   const {a,d,calls,advance}=fixture(t);let reads=0;
   a.withPassword=async(row,secret)=>{assert.equal(secret,'session-only');reads++;return parseSample(frame);};
@@ -281,6 +299,7 @@ test('remember is opt-in and bound to the reviewed username, endpoint and key',a
   await assert.rejects(a.read(id),/ssh_auth/);
   assert.equal(attempts,1);
   assert.equal(a.indicators()[0].cpu,null);
+  assert.equal(a.indicators()[0].failed,true);
   a.remove(id);assert.deepEqual(a.view().hosts,[]);
 });
 

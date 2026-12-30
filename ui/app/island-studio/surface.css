@@ -31,14 +31,22 @@
 .island .server-summary span{margin-left:auto}
 .island .list-scroll>*{flex-shrink:0}
 .island .server-list{display:flex;flex-direction:column;gap:8px}
-.island .server-list>.platter.server-card{flex:none;margin:0}
-@container (min-width:490px){
-  .server-card:not(:has(.module-head small)){
-    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.45fr);
-    align-items:center;gap:14px;padding:11px 14px;min-height:59px
-  }
-  .server-card .module-head{min-width:0}
-  .server-card .usage{margin:0}
+.island .server-list>.platter.server-card{
+  flex:none;margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.45fr);
+  align-items:center;gap:14px;padding:10px 14px;min-height:59px
+}
+.server-card .module-head,.server-card .server-id{min-width:0}
+.server-card .module-head .ico{flex:none}
+.server-card .server-id :is(strong,small){display:block;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.server-card .server-id small{font-size:11px;margin:1px 0 0;line-height:15px}
+.server-card[data-failed=true] .server-id small{color:var(--amber)}
+.server-card .usage{margin:0}
+@container (max-width:489px){
+  .island .server-list>.platter.server-card{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);padding:8px 10px;gap:10px;min-height:66px}
+  .server-card .usage{gap:10px}
+  .server-card .usage-item{grid-template-columns:minmax(0,1fr);row-gap:2px;text-align:center}
+  .server-card .usage-item :is(meter,i){grid-column:1}
+  .server-card .usage-item span{font-size:11px}
 }
 .island .server-card meter{height:6px}
 .island .feed-summary{min-height:58px}

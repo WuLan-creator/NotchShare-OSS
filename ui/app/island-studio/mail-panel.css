@@ -82,7 +82,11 @@
 .mail-intro,.mail-confirm,.mail-form {display:flex; flex-direction:column; padding:12px 15px; gap:9px}
 .mail-intro,.mail-confirm,.mail-client {margin-block:auto}
 .mail-help {text-align:start;overflow-wrap:anywhere}
-.mail-help strong {font-size:13px}
+.mail-web-links {display:flex; flex-wrap:wrap; gap:6px}
+.mail-panel .mail-web-links .mail-button {color:var(--mail-action); font-size:12px}
+.mail-advanced {border-top:1px solid var(--sep); padding-top:10px}
+.mail-advanced summary {font-weight:550; cursor:pointer}
+.mail-advanced p {margin:10px 0 6px; font-size:12px; color:var(--mail-muted)}
 .mail-intro>p,.mail-client>p,.mail-form small,.mail-panel .mail-account small {font-size:12px; color:var(--mail-muted)}
 .mail-panel .mail-provider,.mail-account {
   display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:14px; font-size:14px;
@@ -91,12 +95,19 @@
 .mail-panel .mail-provider:hover {background:var(--ctrl-hover)}
 .mail-provider>span:nth-child(2),.mail-account>div {display:grid; flex:1; min-width:0; gap:2px}
 .mail-provider>span:nth-child(2) {grid-template-columns:minmax(0,1fr); white-space:normal; overflow-wrap:anywhere}
-.mail-provider small,.mail-provider>.mail-icon {font-size:12px; color:var(--mail-muted)}
+.mail-provider small {font-size:12px; color:var(--mail-muted)}
+.mail-entry-action {display:inline-flex; gap:4px; align-items:center; flex:none; color:var(--mail-action); font-size:12px; font-weight:550}
+.mail-entry-action .mail-icon {width:15px; height:15px}
 .mail-provider .mail-mark {
-  display:grid; place-items:center; color:#fff; background:linear-gradient(150deg,#51abff,#1466d2);
-  width:35px; height:35px; border-radius:11px; flex:none; font-size:19px; font-weight:700;
+  display:grid; place-items:center; color:#fff; background:#fff; overflow:hidden;
+  width:38px; height:38px; border-radius:11px; flex:none;
 }
-.mail-provider[data-mail=google] .mail-mark {color:#1966cb; background:#fff}
+.mail-mark img {display:block; width:34px; height:34px; object-fit:contain; filter:none; pointer-events:none}
+.mail-provider[data-mail=microsoft] .mail-mark img {width:38px; height:38px}
+@container mail (max-width:400px) {
+  .mail-panel .mail-provider {gap:8px; padding:9px}
+  .mail-entry-action {max-width:33%; white-space:normal; line-height:1.25}
+}
 .mail-provider[data-mail=imap] .mail-mark {background:linear-gradient(140deg,#45c7af,#0b806e)}
 .mail-mark .mail-icon {width:21px; height:21px}
 .mail-account {margin:9px 12px 0; border-radius:12px}

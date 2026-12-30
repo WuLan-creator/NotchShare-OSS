@@ -85,8 +85,9 @@ function telemetry({delay,servers,locale}={}){
     locale:['zh-CN','zh-TW','en-US','ja-JP'].includes(locale)?locale:'zh-CN',
     servers:(Array.isArray(servers)?servers:[]).map(server=>{
       const name=typeof server?.name==='string'?server.name.replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,80):'';
-      const current=server?.online===false||server?.stale?null:server;
-      return {name,cpu:percent(current?.cpu),ram:percent(current?.ram),disk:percent(current?.disk)};
+      const failed=server?.failed===true;
+      const current=failed||server?.online===false||server?.stale?null:server;
+      return {name,...(failed&&{failed:true}),cpu:percent(current?.cpu),ram:percent(current?.ram),disk:percent(current?.disk)};
     })
   };
 }

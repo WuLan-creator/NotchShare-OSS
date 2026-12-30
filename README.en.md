@@ -136,7 +136,7 @@ The island shows a compact overview alongside the other enabled tabs.
 - **Website monitoring** checks public URLs, receives alerts from scripts and handles approvals, short replies and manually entered verification codes from connected websites.
 - **Server monitoring** reads Linux metrics over SSH. Review the host key fingerprint, then authenticate by private key or password. Passwords are session-only by default. Remembering one requires a secure system key store.
 - **AI chat** opens directly in the input field. Choose the free trial, an existing account, the local helper or your own model.
-- **Toolbox** has a 4 × 4 layout with Mail, a calculator, world clock, bookmarks, notes, timer and other utilities. Open an email from a new mail alert or the 2 × 2 and 4 × 2 widgets. Read and compose plain text inside the island. Connect via IMAP with optional SMTP, or use browser sign-in for Gmail and Outlook with a registered desktop client. [Mail setup](docs/mail.md#mail-setup)
+- **Toolbox** has a 4 × 4 layout with Mail, a calculator, world clock, bookmarks, notes, timer and other utilities. Open an email from a new mail alert or the 2 × 2 and 4 × 2 widgets. Connect via IMAP with optional SMTP. For Gmail and Outlook, **Sign in & sync** enables mail and alerts inside the island. **Open webmail** provides browser access only. [Mail setup](docs/mail.md#mail-setup)
 - **Preferences** include startup, appearance, notifications, security and updates. Interface languages include Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Connect a website you maintain

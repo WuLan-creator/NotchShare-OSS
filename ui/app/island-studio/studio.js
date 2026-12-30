@@ -63,6 +63,7 @@
   let lastPage=read('last-page')
   function choose(name) {
     if(!enabled(name))return
+    mailIntroUntil=0
     pane=name
     if(lastPage!==name){
       lastPage=name
@@ -73,7 +74,7 @@
   let pane = restorePage(), mode = 'tabQuick', preset = 'none', history = false, compact = false
   let site = '', siteWake = 0, offer = '', upload = '', target = '', demoDue = false
   let timer, hide, hover, isComposing = false, dragging = null, lastSize = '', over = false
-  let blockHover = false
+  let blockHover = false, mailIntroUntil = 0
   let peek=null, reading=null, liftTimer, stowed=true, dock='top'
   const quiet=()=>workspace.quiet===true||workspace.muteUntil>Date.now()
   const notices=window.StudioNoticeMemory.create(read,remember)
@@ -730,6 +731,7 @@
     peek=null
     document.getElementById('pause-menu')?.hidePopover()
     if(yes){
+      mailIntroUntil=0
       reading=null
       clearHighlight()
     }else if(!explicit&&compact){
@@ -759,6 +761,9 @@
   function maybeHide(ms=750) {
     clearTimeout(hide)
     hide=null
+    // A tray or startup request can lose focus while the window is still expanding.
+    // Give the user time to reach Mail, then resume ordinary pointer-leave timing.
+    if(mailIntroUntil)ms=Math.max(ms,mailIntroUntil-performance.now())
     if (host && !compact) hide=setTimeout(()=>{
       hide=null
       const el = document.activeElement
@@ -976,7 +981,7 @@
     const bubble=find(el,'.peek-body')
     bubble.addEventListener('click',readPeek)
     bubble.addEventListener('pointerenter',()=>{if(peek&&!liftTimer)readPeek()})
-    el.addEventListener('pointerenter',()=>{over=true;clearTimeout(hide);hide=null})
+    el.addEventListener('pointerenter',()=>{over=true;mailIntroUntil=0;clearTimeout(hide);hide=null})
     el.addEventListener('pointerleave',()=>{over=false;blockHover=false;maybeHide()})
   }
   window.addEventListener('focus',()=>{for(const utility of utilities.values())utility.refreshModel()})
@@ -1030,6 +1035,10 @@
       pendingFocus=reading=null
       history=false
       shrink(false,true)
+      if(!mode.id&&!over){
+        mailIntroUntil=performance.now()+12000
+        maybeHide(12000)
+      }
       for(const instance of utilities.values())instance.openMail(mode)
       return
     }

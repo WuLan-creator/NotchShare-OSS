@@ -47,8 +47,8 @@ function restore(saved) {
 // go into the encrypted envelope. No subjects, addresses of senders or bodies.
 class MailService {
   constructor({directory,storage,locked,online=()=>true,changed=()=>{},notices=()=>true,
-    now=Date.now,config={},chooseGoogle,confirmSend,openExternal,imap,oauth}) {
-    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,openExternal,imap,oauth})
+    now=Date.now,config={},chooseGoogle,confirmSend,openExternal,openWebmail,mailFetch,imap,oauth}) {
+    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,openExternal,openWebmail,mailFetch,imap,oauth})
     this.file=path.join(directory,'mail-accounts.json')
     this.rows=new Map()
     this.active=false
@@ -57,7 +57,7 @@ class MailService {
   available() {return this.active&&!this.closed&&!this.locked()}
   provider(name) {
     if (name==='imap') return this.imap??=require('./mail-imap.cjs').createImap()
-    return this.oauth??=require('./mail-oauth.cjs').createOAuth({openExternal:this.openExternal})
+    return this.oauth??=require('./mail-oauth.cjs').createOAuth({openExternal:this.openExternal,fetch:this.mailFetch})
   }
   persist(rows=this.rows) {
     try {
@@ -124,6 +124,17 @@ class MailService {
     this.timer.unref?.()
   }
   get busy(){return !!this.login||[...this.rows.values()].some(r=>r.userAction)}
+  client(provider) {
+    if(this.config[provider]?.clientId)return this.config[provider]
+    // Reuse only the app registration from a previously authorised, encrypted account.
+    // Account tokens, email and identity always come from a new browser consent.
+    for(const {account} of this.rows.values()){
+      if(account.provider===provider&&account.clientId){
+        const {clientId,clientSecret}=account
+        return {clientId,...(clientSecret&&{clientSecret})}
+      }
+    }
+  }
   // A locked window receives a new empty object, including during abort.
   view() {
     const locked=!this.available()
@@ -133,7 +144,7 @@ class MailService {
     const items=rows.flatMap(r=>r.items).sort((a,b)=>b.date-a.date)
     const alerts=!locked&&this.notices()?items.filter(i=>this.rows.get(i.accountId).alerts.includes(i.id)):[]
     return {locked,secure:!locked&&!!this.ready,accounts,items,alerts,
-      configured:{google:!!this.config.google?.clientId,microsoft:!!this.config.microsoft?.clientId}}
+      configured:{google:!locked&&!!this.client('google'),microsoft:!locked&&!!this.client('microsoft')}}
   }
   reconcile(row,raw,baseline=false) {
     if(!Array.isArray(raw))fail('mail_invalid')
@@ -189,8 +200,9 @@ class MailService {
       let account
       if(provider==='imap')account=driver.normalize(fields)
       else {
-        let config=this.config[provider]
-        if(!config?.clientId)config=provider==='google'?await this.chooseGoogle?.():{clientId:fields.clientId}
+        let config=this.client(provider)
+        if(!config&&fields.custom===true)
+          config=provider==='google'?await this.chooseGoogle?.():{clientId:fields.clientId}
         guard()
         if(!config?.clientId)fail('mail_oauth_config')
         account=await driver.authorize(provider,config,{signal:login.signal})
@@ -217,6 +229,11 @@ class MailService {
     if(!this.ready)fail('mail_storage')
     if(!fields||typeof fields!=='object'||Array.isArray(fields)||JSON.stringify(fields).length>60000)fail('mail_invalid')
     if(op==='cancel'){this.login?.abort();return {}}
+    if(op==='webmail'){
+      if(!['google','microsoft','microsoftWork'].includes(fields.provider)||!this.openWebmail)fail('mail_invalid')
+      await this.openWebmail(fields.provider)
+      return {}
+    }
     if(op==='connect'||op==='authorize')return this.add(op,fields,allowed)
     const row=this.rows.get(fields.accountId)
     if(!row)fail('mail_missing')

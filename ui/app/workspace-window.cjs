@@ -282,6 +282,10 @@ function create({out,test,changed}){
     if(!tray||tray.isDestroyed())return;
       tray.setToolTip(label().title+(isTrial()?' · 灵动岛试用':''));
       const items=[{label:label().show,click:restore},{label:label().peek,click:()=>{try{showIsland();}catch{restore();}}},{type:'separator'},{label:label().exit,click:()=>app.quit()}];
+      if(preview&&process.platform==='win32'){
+        const name={'zh-CN':'打开试用邮箱','zh-TW':'開啟試用信箱','ja-JP':'メールを試す'}[workspace.language]||'Preview mail';
+        items.splice(2,0,{label:name,click:()=>services?.previewMailbox?.()});
+      }
       const menu=Menu.buildFromTemplate(items);
       if(mac){
         tray.setContextMenu(menu);
@@ -344,7 +348,10 @@ function create({out,test,changed}){
       hold:value=>{held=value;if(!value)releaseAfterIdle();},quit:()=>app.quit()});
     [services]=await Promise.all([starting,loading]);
     if(workspace.studio) await workspace.studio.start();
-    if(preview)workspace.studio?.peek();
+    if(preview){
+      const openedMail=process.argv.includes('--preview-mail')&&services.previewMailbox?.();
+      if(!openedMail)workspace.studio?.peek();
+    }
     if(!background&&!hidden)restore();
     else if(!win)activity.hide();
     else if(!hidden&&!win.isVisible()&&!win.isMinimized()){activity.hide();releaseAfterIdle();}

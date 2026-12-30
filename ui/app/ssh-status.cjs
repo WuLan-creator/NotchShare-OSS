@@ -354,13 +354,18 @@ class SshStatus{
     if(!this.indicatorPolls.has(id))this.indicatorPolls.set(id,{id,next:0,running:false,error:''});
     if(this.active.size<2&&id!==this.overviewPoll?.id&&id!==this.selectedPoll?.id)this.refreshSnapshot(this.indicatorPolls.get(id));
     const cached=this.cache.get(id);
-    const sample=cached&&now>=cached.at&&now-cached.at<SNAPSHOT_MAX_AGE?cached.sample:null;
-    return {name:this.displayName(profile)||(port===22?host:host+':'+port),cpu:percent(sample?.cpu),ram:ratio(sample?.memory),disk:ratio(rootDisk(sample))};
+    const failed=!!(this.blocked.get(id)||this.history.get(id)?.[0]?.error);
+    const sample=!failed&&cached&&now>=cached.at&&now-cached.at<SNAPSHOT_MAX_AGE?cached.sample:null;
+    return {name:this.displayName(profile)||(port===22?host:host+':'+port),...(failed&&{failed:true}),
+      cpu:percent(sample?.cpu),ram:ratio(sample?.memory),disk:ratio(rootDisk(sample))};
   });
  }
  refreshSnapshot(poll){
   if(this.blocked.has(poll.id))return;
   const now=this.now(),cached=this.cache.get(poll.id);
+  // The dashboard and the island share one failure window. Manual retries still call read directly.
+  const last=this.history.get(poll.id)?.[0];
+  if(last?.error&&now>=last.at&&now-last.at<30000)return;
   if(!poll.running&&now>=poll.next&&(!cached||now-cached.at>=30000||now<cached.at)){
    poll.running=true;
    void this.read(poll.id).then(

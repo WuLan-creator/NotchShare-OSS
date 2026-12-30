@@ -1,12 +1,28 @@
 'use strict'
 const fs=require('node:fs/promises')
+const {lstatSync,readFileSync}=require('node:fs')
+const path=require('node:path')
 const copy={
   'zh-CN':['选择 Google 桌面应用的 OAuth 配置文件','确认发送这封邮件？','发件人','收件人','主题','取消','发送'],
   'zh-TW':['選擇 Google 桌面應用程式 OAuth 設定檔','確定傳送這封郵件？','寄件人','收件人','主旨','取消','傳送'],
   'en-US':['Select a Google desktop OAuth client JSON file','Send this email?','From','To','Subject','Cancel','Send'],
   'ja-JP':['Google デスクトップ OAuth の JSON ファイルを選択','このメールを送信しますか？','差出人','宛先','件名','キャンセル','送信']
 }
-function desktopOptions({dialog,shell,parent,language,locked,env=process.env}){
+// A local developer registration can be provisioned on an isolated Windows preview.
+// Never load a plaintext JSON automatically or expose its contents to the renderer.
+function previewGoogle({directory,storage}={}){
+  if(!directory||!storage)return
+  try{
+    if(!storage.isEncryptionAvailable())return
+    const file=path.join(directory,'preview-google.enc'),meta=lstatSync(file)
+    if(!meta.isFile()||meta.size>65536)return
+    const {clientId,clientSecret}=JSON.parse(storage.decryptString(readFileSync(file)))
+    if(typeof clientId!=='string'||!/^[a-zA-Z0-9_-]{1,180}\.apps\.googleusercontent\.com$/.test(clientId)||
+       typeof clientSecret!=='string'||!/^\S{1,1024}$/.test(clientSecret))return
+    return {clientId,clientSecret}
+  }catch{return}
+}
+function desktopOptions({dialog,shell,parent,language,locked,env=process.env,preview}){
   const labels=()=>copy[language()]||copy['en-US']
   function owner(){
     const win=parent()
@@ -15,8 +31,16 @@ function desktopOptions({dialog,shell,parent,language,locked,env=process.env}){
   }
   return {
     config:{
-      google:{clientId:env.NOTCHSHARE_GOOGLE_CLIENT_ID,clientSecret:env.NOTCHSHARE_GOOGLE_CLIENT_SECRET},
+      google:previewGoogle(preview)??{clientId:env.NOTCHSHARE_GOOGLE_CLIENT_ID,clientSecret:env.NOTCHSHARE_GOOGLE_CLIENT_SECRET},
       microsoft:{clientId:env.NOTCHSHARE_MICROSOFT_CLIENT_ID}
+    },
+    openWebmail(provider){
+      owner()
+      // Webmail is a browser shortcut only. No caller-supplied URL, redirect or account details.
+      if(provider==='google')return shell.openExternal('https://mail.google.com/mail/')
+      if(provider==='microsoft')return shell.openExternal('https://outlook.live.com/mail/')
+      if(provider==='microsoftWork')return shell.openExternal('https://outlook.office.com/mail/')
+      throw Error('mail_invalid')
     },
     openExternal(url){
       owner()

@@ -48,7 +48,7 @@ let delayedProfile
 const source={id:'alpha',availability:'online',name:'Alpha',tasks:[],notices:[],canAct:true}
 const state={
   workspace:{language:'zh-CN',locked:false,pages:defaultPages,
-    servers:[{name:'East <QA>',cpu:12,ram:33,disk:96},{name:'West',cpu:null,ram:null,disk:null}]},
+    servers:[{name:'East <QA>',cpu:12,ram:33,disk:96},{name:'192.0.2.118',failed:true,cpu:null,ram:null,disk:null}]},
   sites:{alerts:[],total:1,online:true},siteV2:{locked:false,sources:[source]},siteNotices:true,
   publicStatus:[{name:'example.test',state:'healthy'}],peers:[],transfers:[]
 }
@@ -474,12 +474,39 @@ async function test() {
         assert.equal(await run("document.querySelectorAll('.server-card').length"),2)
         assert.equal(await run("document.querySelector('.server-card meter').value"),12)
         assert.ok(await run("document.querySelector('.server-card').textContent.includes('East <QA>')"))
+        const cards=await run(`Array.from(document.querySelectorAll('.server-card'),node=>{
+          const id=node.querySelector('.server-id strong'),hint=node.querySelector('.server-id small')
+          return {height:node.offsetHeight,columns:Array.from(node.querySelectorAll('.usage-item'),e=>e.getBoundingClientRect().left),
+            text:hint?.textContent,below:hint&&hint.getBoundingClientRect().top>=id.getBoundingClientRect().bottom,
+            readings:Array.from(node.querySelectorAll('.usage-item b'),b=>b.textContent),
+            meters:Array.from(node.querySelectorAll('meter'),m=>m.value)}
+        })`)
+        assert.equal(cards[0].height,cards[1].height)
+        assert.deepEqual(cards[0].columns,cards[1].columns)
+        assert.deepEqual(cards[1].readings,['0%','0%','0%'])
+        assert.deepEqual(cards[1].meters,[0,0,0])
+        assert.equal(cards[1].text,{'zh-CN':'连接失败','zh-TW':'連線失敗','en-US':'Connection failed','ja-JP':'接続失敗'}[language])
+        assert.ok(cards[1].below)
+        if(process.env.NOTCH_SHOTS&&language==='zh-CN'){
+          const sample=state.workspace.servers
+          event({servers:[{...sample[0],name:'192.0.2.68'},sample[1]]})
+          await wait(()=>run("document.querySelector('.server-id strong')?.textContent==='192.0.2.68'"),'server example')
+          await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})
+          await delay(480)
+          await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})
+          await delay(140)
+          fs.mkdirSync(process.env.NOTCH_SHOTS,{recursive:true})
+          fs.writeFileSync(path.join(process.env.NOTCH_SHOTS,'island-servers.png'),(await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG())
+          event({servers:sample})
+        }
       }
     }
   }
   const originalServers=state.workspace.servers
-  event({servers:Array.from({length:8},(_,i)=>({name:'Monitoring server '+i,cpu:97,ram:91,disk:100}))})
+  event({servers:[{name:'Waiting',cpu:null,ram:null,disk:null}]})
   await tab('ssh')
+  await wait(()=>run("document.querySelector('.server-card[data-failed=false] .usage-item b')?.textContent==='—'"),'no synthetic zeros while awaiting a reading')
+  event({servers:Array.from({length:8},(_,i)=>({name:'Monitoring server '+i,cpu:97,ram:91,disk:100}))})
   await wait(()=>run("document.querySelectorAll('.server-card').length===8"),'full server list')
   assert.ok(await run("Array.from(document.querySelectorAll('.server-card')).every(card=>card.scrollHeight<=card.clientHeight+2 && card.querySelector('meter').getBoundingClientRect().bottom<=card.getBoundingClientRect().bottom)"))
   assert.ok(await run("document.querySelector('.server-list').scrollHeight>document.querySelector('.server-list').clientHeight"))

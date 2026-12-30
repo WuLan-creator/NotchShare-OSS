@@ -30,13 +30,15 @@ test('SSH view shares sanitized dock metrics, hides locked readings and never ac
   const source={...privateFields,pages,language:'ja-JP',servers:[
     {...privateFields,name:'East\u0000',cpu:2.6,ram:0,disk:101},
     {name:'West',cpu:0,ram:30,disk:50,stale:true},
-    {name:'North',cpu:0,ram:30,disk:50,online:false}
+    {name:'North',cpu:0,ram:30,disk:50,online:false},
+    {name:'South',failed:true,cpu:87,ram:92,disk:96,error:'private'}
   ]}
   const projection=workspaceView(source,false)
   assert.deepEqual(projection,{language:'ja-JP',pages,todoPreset:'none',locked:false,servers:[
     {name:'East',cpu:3,ram:0,disk:null},
     {name:'West',cpu:null,ram:null,disk:null},
-    {name:'North',cpu:null,ram:null,disk:null}
+    {name:'North',cpu:null,ram:null,disk:null},
+    {name:'South',failed:true,cpu:null,ram:null,disk:null}
   ]})
   assert.deepEqual(workspaceView({...source,pages:defaults},false).servers,[])
   assert.deepEqual(workspaceView(source,true).servers,[])

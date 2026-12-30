@@ -1,5 +1,6 @@
 /* NotchShare · GPL-3.0-or-later */
 import {mailCopy} from './mail-strings.mjs'
+import {mailMarks} from './mail-marks.mjs'
 
 // Dynamic mailbox data is text only. No sender HTML, remote images, links or credentials in markup.
 const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -7,6 +8,7 @@ const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&l
 const paths={
   home:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  external:'M7 17 19 5M8 5h11v11',
   refresh:'M20 10A8 8 0 1 0 19 16M20 4v6h-6',
   accounts:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 20a8 6 0 0 1 16 0',
   compose:'M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l1-4 8-8 3 3-8 8z',
@@ -46,17 +48,28 @@ function accountList(accounts,t){
     button('remove',t.remove,{attrs:'data-mail-account="'+escape(account.id)+'"'})+'</div>').join('')
 }
 function providers(t,configured){
-  const row=(provider,mark,hint)=>'<button type="button" class="mail-provider" data-mail="'+provider+'">'+
-    '<span class="mail-mark" aria-hidden="true">'+mark+'</span><span><strong>'+t[provider]+'</strong><small>'+hint+'</small></span>'+icon('next')+'</button>'
-  return '<div class="mail-intro"><p>'+t.accountHint+'</p>'+
-    row('google','G',configured?.google?t.auth:t.googleSetup)+
-    row('microsoft','O',configured?.microsoft?t.auth:t.microsoftNeedsId)+row('imap',icon('mail'),'IMAP / SMTP')+'</div>'
+  const row=provider=>{
+    const manual=provider==='imap',ready=configured?.[provider]===true
+    const mark=manual?icon('mail'):'<img src="'+mailMarks[provider]+'" alt="" draggable="false">'
+    return '<button type="button" class="mail-provider" data-mail="'+provider+'">'+
+      '<span class="mail-mark" aria-hidden="true">'+mark+'</span><span><strong>'+t[provider]+'</strong>'+
+      '<small>'+(manual?'IMAP / SMTP':ready?t.syncHint:t.webHint)+'</small></span>'+
+      '<span class="mail-entry-action">'+(manual?t.manual:ready?t.auth:t.openWeb)+icon(manual?'next':'external')+'</span></button>'
+  }
+  return '<div class="mail-intro"><p>'+(configured?.google||configured?.microsoft?t.accountHint:t.webOnlyHint)+'</p>'+
+    row('google')+row('microsoft')+row('imap')+'</div>'
 }
 function setupHelp(t,configured){
   return '<section class="mail-intro mail-help"><p>'+t.setupHint+'</p>'+
-    (configured?.google?'':'<strong>'+t.google+'</strong><p>'+t.googleGuide+'</p>')+
-    (configured?.microsoft?'':'<strong>'+t.microsoft+'</strong><p>'+t.microsoftGuide+'</p>')+
-    '<p>'+t.imapGuide+'</p></section>'
+    (configured?.google&&configured?.microsoft?'':'<p>'+t.webGuide+'</p>')+
+    '<p>'+t.imapGuide+'</p><div class="mail-web-links">'+
+    (configured?.google?button('google-web','Gmail',{glyph:'external'}):'')+
+    (configured?.microsoft?button('microsoft-web','Outlook',{glyph:'external'}):'')+
+    button('microsoft-work',t.workWeb,{glyph:'external'})+'</div>'+
+    (configured?.google&&configured?.microsoft?'':'<details class="mail-advanced"><summary>'+t.advanced+'</summary>'+
+      (configured?.google?'':'<p>'+t.googleGuide+'</p>'+button('google-custom',t.importGoogle))+
+      (configured?.microsoft?'':'<p>'+t.microsoftGuide+'</p>'+button('microsoft-custom',t.useMicrosoft))+
+    '</details>')+'</section>'
 }
 const field=(name,label,attributes)=>'<label class="mail-field"><span>'+label+'</span><input name="'+name+
   '" autocomplete="off" spellcheck="false" '+attributes+'></label>'
@@ -169,7 +182,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
         contents='<section class="mail-confirm"><p>'+t.removeAsk+'</p><strong dir="ltr">'+escape(removing.email)+'</strong>'+
           '<div class="mail-commands">'+button('back',t.cancel)+button('confirm',t.remove)+'</div></section>'
       }else if(page==='add'){
-        if(!state.configured?.google||!state.configured?.microsoft)actions=button('setup',t.setup)
+        actions=button('setup',t.setup)
         contents=providers(t,state.configured)
       }else if(page==='setup')contents=setupHelp(t,state.configured)
       else if(page==='imap')contents=serverForm(t)
@@ -273,7 +286,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
       return
     }
     if(home){clearPrivateText();back();return}
-    const previous={remove:'accounts',imap:'add',microsoft:'add',setup:'add',add:'accounts'}
+    const previous={remove:'accounts',imap:'add',microsoft:'setup',setup:'add',add:'accounts'}
     if(page==='add'&&!accounts().length){back();return}
     go(previous[page]??'inbox')
   }
@@ -316,8 +329,17 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
         })
         break
       case 'google':case 'microsoft':
-        if(action==='microsoft'&&!state.configured?.microsoft)go('microsoft')
-        else void run('authorize',{provider:action},t.waiting,connected)
+        if(state.configured?.[action])void run('authorize',{provider:action},t.waiting,connected)
+        else void run('webmail',{provider:action},'',()=>tell(t.webOpened))
+        break
+      case 'google-web':case 'microsoft-web':case 'microsoft-work':
+        if(page==='setup')void run('webmail',{provider:action==='microsoft-work'?'microsoftWork':action.split('-')[0]},'',()=>tell(t.webOpened))
+        break
+      case 'google-custom':
+        if(page==='setup')void run('authorize',{provider:'google',custom:true},t.waiting,connected)
+        break
+      case 'microsoft-custom':
+        if(page==='setup')go('microsoft')
         break
       case 'refresh':void run('refresh',{accountId},t.refreshing,()=>go('inbox'));break
       case 'read':void openMessage(control.dataset.mailId);break
@@ -361,7 +383,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
     }else if(page==='microsoft'){
       const clientId=controls.clientId.value.trim()
       if(!clientId){tell(t.mail_invalid,true);return}
-      void run('authorize',{provider:'microsoft',clientId},t.waiting,connected)
+      void run('authorize',{provider:'microsoft',clientId,custom:true},t.waiting,connected)
     }else if(page==='compose'&&active()?.canSend){
       const to=controls.to.value.trim(),subject=controls.subject.value.trim(),body=controls.body.value
       if(!/^[^\s<>,;@]+@[^\s<>,;@]+$/.test(to)||!body.trim()){tell(t.mail_invalid,true);return}

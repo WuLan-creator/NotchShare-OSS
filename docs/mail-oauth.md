@@ -1,8 +1,10 @@
 # 在 NotchShare 连接 Gmail 和 Outlook
 
-在工具箱打开 **邮箱 → 添加邮箱**，选择 Google 邮箱或 Outlook。系统浏览器会打开服务商的登录页。核对应用名称、账号和权限，确认后回到 NotchShare。邮箱密码只在服务商的页面输入。没有部署应用配置时，先按下方步骤准备自己的桌面应用。
+本文供发行方和自行部署的开发者使用。普通用户按[添加邮箱](mail.md#添加邮箱)操作即可。发行方为每家服务注册桌面应用后，用户点 **登录并同步** 即可在服务商网页选择账号并授权。浏览器显示成功后，还需回到 NotchShare 核对收件箱。
 
-| 服务 | 首次连接需要的材料 | 可由部署方预先提供的环境变量 |
+未配置的服务默认提供 **打开网页版**。开发者可在 **工具箱 → 邮箱 → 添加邮箱 → 同步设置 → 开发者选项** 单独配置。成功授权的账号仍保留在本机时，添加同一服务的其他账号可复用应用注册信息。每个邮箱都要分别登录授权。
+
+| 服务 | 开发者选项 | 发行方预先提供的环境变量 |
 | --- | --- | --- |
 | Gmail | 在本机文件选择框中选择 Google 下载的桌面应用 OAuth JSON | `NOTCHSHARE_GOOGLE_CLIENT_ID`、`NOTCHSHARE_GOOGLE_CLIENT_SECRET`（配置中有此值时提供） |
 | Outlook | 填写 Microsoft 应用程序的客户端 ID | `NOTCHSHARE_MICROSOFT_CLIENT_ID` |
@@ -17,7 +19,7 @@
 
 ## Outlook
 
-1. 在 [Microsoft Entra 管理中心](https://entra.microsoft.com/) 注册应用。使用本实现的 `common` 登录入口时，按目标受众选择多租户组织账号，支持 Outlook.com 时也允许个人 Microsoft 账号。记下应用程序（客户端）ID。
+1. 在 [Microsoft Entra 管理中心](https://entra.microsoft.com/) 选择有应用注册权限的组织目录。目录列表为空时，请联系组织管理员或使用已有注册权限的账号。参见[微软应用注册要求](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)。使用本实现的 `common` 登录入口时，按目标受众选择多租户组织账号，支持 Outlook.com 时也允许个人 Microsoft 账号。记下应用程序（客户端）ID。
 2. 使用**移动和桌面应用程序**公共客户端，登记回环重定向地址 `http://127.0.0.1/`，保留根路径。登录时操作系统临时分配本机端口。若门户输入框拒绝 HTTP 回环 IP，请按 [Microsoft 回环 URI 指南](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#prefer-127001-over-localhost) 使用应用清单配置。不要填写任意外部回调或创建客户端密钥。
 3. 选择 Microsoft Graph 的**委托权限**。通过 [User.Read](https://learn.microsoft.com/en-us/graph/api/user-get?view=graph-rest-1.0) 获取登录邮箱，`Mail.Read` 读取邮件，`Mail.Send` 发送邮件，`offline_access` 用于[续期授权](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#refresh-the-access-token)。组织可能要求管理员同意或[发布者验证](https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview)。
 
