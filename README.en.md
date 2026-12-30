@@ -31,6 +31,8 @@ The Windows installer has no Authenticode signature. The macOS app is ad hoc sig
 
 The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
+**V1.4** lets you open a new mail alert in the island, read, reply, forward, translate and save attachments. If a server connection fails, the status appears below its name and the three usage columns stay aligned.
+
 **V1.3.1** restores your AI conversation and unsent text when you reopen the island. The server dashboard adds editable names and notes, saved login details and a history of recent checks.
 
 You can [ask a question](#ask-your-first-question) and [monitor a website](#connect-a-website-you-maintain) on a single computer, even before pairing a second device.
