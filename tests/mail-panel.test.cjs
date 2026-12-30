@@ -102,6 +102,63 @@ test('official marks are offline, byte-identical assets. Webmail never invents a
   assert.deepEqual(ui.calls,[['webmail',{provider:'microsoftWork'}],['authorize',{provider:'google',custom:true}]])
 })
 
+test('attachments in the island use the current view and index only, handle retry and survive translation', async()=>{
+  const original={...item,hasAttachments:true}
+  let attempt=0
+  const ui=fixture({...state,items:[original]},(op,data)=>{
+    if(op==='read')return {ok:true,message:{...original,viewId:'session',body:'Hello',
+      attachments:[{name:'<img src=x onerror="p()">.xlsx',size:4096},{name:'two.zip',size:1024,error:'mail_file_large'}]}}
+    if(op==='download')return attempt++?{ok:true,size:4096}:{ok:false,error:'mail_offline'}
+    if(op==='translate')return {ok:true,translation:'你好'}
+    return {ok:true}
+  })
+  assert.ok(ui.html.includes(t.files))
+  ui.click('read',{mailId:item.id})
+  await tick()
+  assert.doesNotMatch(ui.html,/<img/)
+  assert.match(ui.html,/&lt;img[^]*4 KiB/)
+  assert.ok(ui.html.includes(t.mail_file_large))
+  assert.equal(ui.html.match(/data-mail="download"/g).length,1)
+  ui.click('download',{index:'0'})
+  await tick()
+  assert.ok(ui.html.includes(t.retryFile))
+  assert.equal(ui.node('.mail-live').textContent,t.mail_offline)
+  ui.click('download',{index:'0'})
+  await tick()
+  assert.ok(ui.html.includes(t.showFile))
+  ui.click('showFile',{index:'0'})
+  await tick()
+  const fields={accountId:'one',id:'m1',viewId:'session',index:0}
+  assert.deepEqual(ui.calls.slice(1),[['download',fields],['download',fields],['showFile',fields]])
+  ui.click('translateMenu')
+  assert.match(ui.html,/value="mymemory" selected/)
+  assert.doesNotMatch(ui.html,/value="microsoft"/)
+  ui.click('translate')
+  await tick()
+  assert.equal(ui.node('.mail-text').textContent,'你好')
+  assert.ok(ui.html.includes(t.showFile))
+  assert.deepEqual(ui.calls.at(-1),['translate',{accountId:'one',id:'m1',engine:'mymemory',from:'auto',to:'zh-CN'}])
+  ui.panel.update({locked:true})
+  assert.doesNotMatch(ui.html,/xlsx|two\.zip/)
+})
+
+test('the translator prefers Microsoft only when configured, and attachment-list failures can reload',async()=>{
+  let first=true
+  const ui=fixture({...state,microsoftTranslator:true},()=>{
+    const result={ok:true,message:{...item,body:'hello',fileListError:first,attachments:first?[]:[{name:'file.txt',size:5}]}}
+    first=false
+    return result
+  })
+  ui.click('read',{mailId:item.id})
+  await tick()
+  assert.equal(ui.node('.mail-text').textContent,'hello')
+  ui.click('reloadFiles')
+  await tick()
+  assert.match(ui.html,/file\.txt/)
+  ui.click('translateMenu')
+  assert.match(ui.html,/value="microsoft" selected/)
+})
+
 test('the inbox shows only its account and treats all sender data and message bodies as text',async()=>{
   const attack='<img src=x onerror="x()">'
   const hostile={...item,from:attack,subject:'Plan <script>',snippet:'First sentence <b>.'}

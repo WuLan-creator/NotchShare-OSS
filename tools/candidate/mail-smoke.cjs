@@ -15,7 +15,7 @@ module.exports=async function exercise({wc,state,event,wait,waitFor,get,run,clic
     const image=await wc.capturePage(undefined,{stayHidden:true,stayAwake:true})
     fs.writeFileSync(path.join(process.env.NOTCH_SHOTS,'mail-'+name+'.png'),image.toPNG())
   }
-  const row={accountId:'user-1',id:'4:9',subject:'明日产品讨论会',from:'陈雨桐',snippet:'会议改到下午三点。',date:Date.now(),unread:true}
+  const row={accountId:'user-1',id:'4:9',subject:'明日产品讨论会',from:'陈雨桐',snippet:'会议改到下午三点。',date:Date.now(),unread:true,hasAttachments:true}
   const second={...row,id:'4:8',subject:'Quarterly review',from:'Alex Morgan',snippet:'I added the final notes.',date:Date.now()-86400000}
   const account={provider:'imap',email:'demo@example.invalid',id:row.accountId,canSend:true}
   const mail={secure:true,accounts:[],items:[],alerts:[],checkSeconds:30,configured:{google:false,microsoft:false}}
@@ -116,9 +116,21 @@ module.exports=async function exercise({wc,state,event,wait,waitFor,get,run,clic
   assert.equal(await run(get('.mail-rich [data-mail=link]')+'.title'),'example.org')
   assert.equal(mail.alerts.length,0)
   await snap('rich')
+  await waitFor('[data-mail=download]')
+  assert.equal(await run("document.querySelectorAll('.mail-file').length"),2)
+  assert.match(await run(get('.mail-file')+'.textContent'),/设计评审 · 会议议程.pdf/)
+  await click('[data-mail=download]')
+  await waitFor('[data-mail=showFile]')
+  assert.match(await run(get('.mail-file')+'.textContent'),/已保存/)
+  await snap('files')
+  await click('[data-mail=showFile]')
+  await waitFor('.mail-scroll:not([inert])')
+  await click('.mail-files summary')
+  await waitFor('.mail-files:not([open])')
   await click('[data-mail=translateMenu]')
   await waitFor('[data-translation=engine]')
   assert.equal(await run(get('[data-translation=engine]')+'.options.length'),2)
+  assert.equal(await run(get('[data-translation=engine]')+'.value'),'mymemory')
   assert.equal(await run(get('[data-translation=to]')+'.value'),'zh-CN')
   await snap('translator')
   await click('[data-mail=translate]')
@@ -126,6 +138,9 @@ module.exports=async function exercise({wc,state,event,wait,waitFor,get,run,clic
   assert.match(await run(get('.mail-text')+'.textContent'),/确认出席/)
   await click('[data-mail=original]')
   await waitFor('.mail-rich')
+  await waitFor('.mail-files:not([open])')
+  await click('.mail-files summary')
+  await waitFor('[data-mail=showFile]')
   await click('[data-mail=reply]')
   await waitFor('.mail-compose')
   assert.equal(await run(get('[name=to]')+'.value'),'chen@example.org')
@@ -182,5 +197,5 @@ module.exports=async function exercise({wc,state,event,wait,waitFor,get,run,clic
   await wait(()=>run("!document.querySelector('.letter-alert')"),'dismiss without deleting mail')
   assert.equal(mail.items.length,2)
   event({language,theme,pages,mail:undefined,toolGrid:undefined,toolData:undefined})
-  console.log('ok mail peek, pinned cue, draft, multi-account links, read status, formatting, translation, contacts, reply/forward, trash, dismiss, lock, widget')
+  console.log('ok mail peek, pinned cue, draft, multi-account links, read status, formatting, attachments, translation, contacts, reply/forward, trash, dismiss, lock, widget')
 }

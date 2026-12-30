@@ -151,6 +151,144 @@ test('renewal preserves pending cards, checks the address, and keeps contacts ou
   assert.deepEqual(directory.contacts,[{name:'Test Contact',email:'person@example.org'}])
   assert.ok(!JSON.stringify(directory.view).includes('Test Contact')&&!s.decrypted.includes('Test Contact'))
 })
+function downloadTarget(t) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'notch-mail-file-'))
+  const file=path.join(dir,'下载结果.zip')
+  t.after(()=>{
+    assert.equal(path.dirname(path.resolve(dir)),path.resolve(os.tmpdir()))
+    assert.match(path.basename(dir),/^notch-mail-file-[a-zA-Z0-9]+$/)
+    const items=fs.readdirSync(dir)
+    for(const name of items){
+      assert.ok(name===path.basename(file)||/^\.notchshare-[a-f0-9-]+\.part$/.test(name))
+      fs.unlinkSync(path.join(dir,name))
+    }
+    fs.rmdirSync(dir)
+    assert.ok(!items.some(name=>name.endsWith('.part')))
+  })
+  return file
+}
+
+test('Gmail reader to native Save As to disk uses only the live attachment, without exposing its path, bytes or key',async t=>{
+  const s=setup(t),destination=downloadTarget(t),payload=randomBytes(413227),lookups=[],revealed=[]
+  const result=await s.app.act('authorize',{provider:'google',custom:true})
+  const accountId=result.id,id='m101'
+  const row=s.app.rows.get(accountId)
+  Object.assign(row.account,{clientId:'app.apps.googleusercontent.com',accessToken:'test-only',expiresAt:Date.now()+3600000})
+  row.items=[{accountId,id,unread:false}]
+  s.app.oauth=require('../ui/app/mail-oauth.cjs').createOAuth({fetch:async url=>{
+    lookups.push(url)
+    if(url.endsWith('/attachments/only-server-knows'))return Response.json({data:payload.toString('base64url'),size:payload.length})
+    return Response.json({id,payload:{mimeType:'multipart/mixed',parts:[
+      {mimeType:'text/plain',body:{data:Buffer.from('Test').toString('base64url')}},
+      {mimeType:'application/zip',filename:'../a/..\\项目\u202e.zip',body:{attachmentId:'only-server-knows',size:payload.length}},
+    ]}})
+  }})
+  let cancelled=true,prompt
+  const win={isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false}
+  const native=desktopOptions({dialog:{showSaveDialog:async(owner,settings)=>{
+    assert.equal(owner,win)
+    prompt=settings
+    return {canceled:cancelled,filePath:destination}
+  }},downloads:()=>path.dirname(destination),parent:()=>win,shell:{showItemInFolder:path=>revealed.push(path)},
+    language:()=>'zh-CN',locked:()=>false,env:{}})
+  s.app.chooseAttachment=native.chooseAttachment
+  s.app.revealAttachment=native.revealAttachment
+  const opened=await s.app.act('read',{accountId,id})
+  assert.ok(opened.ok,opened.error)
+  assert.deepEqual(opened.message.attachments,[{name:'项目.zip',size:payload.length,approximate:false}])
+  assert.ok(!JSON.stringify(opened).includes('only-server-knows'))
+  assert.equal(lookups.length,1)
+  const req={accountId,id,viewId:opened.message.viewId,index:0}
+  assert.equal((await s.app.act('download',{...req,viewId:'stale'})).error,'mail_missing')
+  assert.equal((await s.app.act('download',{...req,id:'different'})).error,'mail_missing')
+  for(const changed of [{index:1},{index:'0'},{index:-1},{path:'test'},{url:'file:xyz'},{key:'other'}])
+    assert.equal((await s.app.act('download',{...req,...changed})).error,'mail_invalid')
+  assert.equal(prompt,undefined)
+  assert.equal((await s.app.act('download',req)).error,'mail_cancelled')
+  assert.equal(prompt.defaultPath,path.join(path.dirname(destination),'项目.zip'))
+  assert.equal(lookups.length,1)
+  assert.equal(fs.existsSync(destination),false)
+  cancelled=false
+  const saved=await s.app.act('download',req)
+  assert.ok(saved.ok,saved.error)
+  assert.equal(saved.size,payload.length)
+  assert.equal(lookups.length,2)
+  assert.ok(payload.equals(fs.readFileSync(destination)))
+  assert.ok(!JSON.stringify(saved).includes('下载结果'))
+  assert.ok(!s.decrypted.includes('only-server-knows'))
+  assert.equal(revealed.length,0)
+  s.network=false
+  assert.ok((await s.app.act('showFile',req)).ok)
+  assert.deepEqual(revealed,[destination])
+  await s.app.act('forget',{viewId:req.viewId})
+  assert.equal((await s.app.act('showFile',req)).error,'mail_missing')
+  assert.equal(revealed.length,1)
+})
+
+test('truncated, interrupted, cancelled and locked downloads preserve the previous file and allow retry',async t=>{
+  const s=setup(t),destination=downloadTarget(t)
+  await s.add()
+  fs.writeFileSync(destination,'original')
+  const attachments=[{name:'large',size:33*1024*1024},{name:'small.txt',size:4}]
+  s.driver.read=async(_,id)=>({...fixture(1),id,body,attachments})
+  const opened=await s.call('read',{id:'9:1'})
+  const req={id:'9:1',index:1,viewId:opened.message.viewId}
+  s.app.chooseAttachment=()=>destination
+  let action
+  s.driver.download=async(_account,_id,_file,{write,signal})=>{
+    await write(Buffer.from('ab'))
+    if(action==='short')return
+    if(action==='interrupted')throw Error('mail_offline')
+    if(action==='cancel'){
+      await s.app.act('cancelDownload',{viewId:req.viewId})
+      assert.equal(signal.aborted,true)
+    }
+    if(action==='lock')s.locked=true
+    await write(Buffer.from('cd'))
+  }
+  assert.equal((await s.call('download',{...req,index:0})).error,'mail_file_large')
+  for(const [mode,error] of [['short','mail_file_invalid'],['interrupted','mail_offline'],['cancel','mail_cancelled'],['lock','mail_locked']]){
+    action=mode
+    assert.equal((await s.call('download',req)).error,error)
+    s.locked=false
+    assert.equal(fs.readFileSync(destination,'utf8'),'original')
+    assert.deepEqual(fs.readdirSync(path.dirname(destination)),[path.basename(destination)])
+  }
+  action='success'
+  assert.equal((await s.call('download',req)).size,4)
+  assert.equal(fs.readFileSync(destination,'utf8'),'abcd')
+})
+
+test('cancelling while waiting for a background refresh never opens a late Save As dialog',async t=>{
+  const s=setup(t)
+  await s.add()
+  s.driver.read=async()=>({...fixture(1),body,attachments:[{name:'test.txt',size:1}]})
+  const opened=await s.call('read',{id:'9:1'})
+  const viewId=opened.message.viewId,barrier=Promise.withResolvers()
+  const row=s.app.rows.get(s.id)
+  row.poll=barrier.promise
+  let prompted=false
+  s.app.chooseAttachment=()=>{prompted=true}
+  s.driver.download=assert.fail
+  const pending=s.call('download',{id:'9:1',viewId,index:0})
+  await s.app.act('cancelDownload',{viewId})
+  barrier.resolve()
+  assert.equal((await pending).error,'mail_cancelled')
+  assert.equal(prompted,false)
+})
+
+test('attachment names retain useful suffixes but cannot escape the dialog directory or spoof the extension',()=>{
+  const {describe}=require('../ui/app/mail-attachments.cjs')
+  const name=value=>describe({name:value,type:'application/pdf'},0).name
+  assert.equal(name('C:\\a\\NUL.zip'),'_NUL.zip')
+  assert.equal(name('...'),'attachment-1.pdf')
+  assert.equal(name('a.zip:evil'),'a.zip_evil')
+  assert.equal(name('link.LnK'),'link.LnK.download')
+  assert.equal(name('a\u2066.jpeg\r\n  '),'a.jpeg')
+  const long=name('文件📁'.repeat(200)+'.docx')
+  assert.ok(Buffer.byteLength(long)<220&&long.endsWith('.docx'))
+})
+
 test('trash and external links are restricted to the opened message and use native confirmation',async t=>{
   const s=setup(t),actions=[]
   await s.add()
@@ -254,6 +392,32 @@ test('empty installation never polls; initial sync does not turn historical unre
   assert.equal(s.app.timer,null)
   assert.equal(s.start().view().accounts.length,0)
 })
+test('Microsoft Translator is opt-in, sends only masked text to its official endpoint and never leaks its key',async t=>{
+  const s=setup(t)
+  await s.add()
+  s.app.config.translator={key:'test-translation-only',region:'eastasia'}
+  const view=s.app.view()
+  assert.equal(view.microsoftTranslator,true)
+  assert.equal(JSON.stringify(view).includes('test-translation-only'),false)
+  const {translate}=require('../ui/app/mail-translate.cjs')
+  const params={engine:'microsoft',from:'auto',to:'zh-CN'}
+  const calls=[]
+  const fetch=async(url,options)=>{
+    calls.push({url,options})
+    return Response.json([{translations:[{text:'你好'}]}])
+  }
+  await assert.rejects(translate('Hi',params,{fetch}),/mail_translate/)
+  assert.equal(await translate('Hi person@example.org',params,{fetch,microsoft:s.app.config.translator}),'你好')
+  assert.equal(calls.length,1)
+  const {url,options}=calls[0]
+  assert.equal(url,'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans')
+  assert.equal(options.headers['Ocp-Apim-Subscription-Key'],'test-translation-only')
+  assert.equal(options.headers['Ocp-Apim-Subscription-Region'],'eastasia')
+  assert.equal(options.credentials,'omit')
+  assert.equal(options.redirect,'error')
+  assert.deepEqual(JSON.parse(options.body),[{Text:'Hi ⟦0⟧'}])
+})
+
 test('disabling alerts clears pending cards even after a restart; later arrivals can alert again',async t=>{
   const s=setup(t)
   await s.add()

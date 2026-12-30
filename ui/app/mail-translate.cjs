@@ -1,11 +1,11 @@
 'use strict'
 // A click authorizes only the selected service and only the opened body.
-// No key, device, OAuth bearer, cookies, HTML, sender or subject is forwarded.
+// No mailbox credential, device, cookies, HTML, sender, subject or file is forwarded.
 const languages=new Set(['en','zh-CN','zh-TW','ja','ko','de','fr','ru','es','it','pt','ar'])
 const fail=code=>{throw Error(code)}
 const clean=s=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'')
-async function request(url,form,fetch,signal){
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+async function request(url,form,fetch,signal,headers){
+  const response=await fetch(url,{method:'POST',headers:headers||{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
     body:form.toString(),credentials:'omit',cache:'no-store',redirect:'error',signal})
   if(response.redirected||response.status!==200||!response.body){
     await response.body?.cancel()
@@ -19,8 +19,14 @@ async function request(url,form,fetch,signal){
   }
   return JSON.parse(Buffer.concat(bytes).toString('utf8'))
 }
-async function translate(body,{engine,from,to},{fetch=globalThis.fetch,signal}={}){
-  if(!['google','mymemory'].includes(engine)||!languages.has(to)||from!=='auto'&&!languages.has(from))fail('mail_invalid')
+function microsoftReady(config){
+  return typeof config?.key==='string'&&/^[\x21-\x7e]{1,512}$/.test(config.key)&&
+    (!config.region||/^[a-z0-9-]{1,64}$/i.test(config.region))
+}
+const msLanguage=language=>({'zh-CN':'zh-Hans','zh-TW':'zh-Hant'})[language]||language
+async function translate(body,{engine,from,to},{fetch=globalThis.fetch,signal,microsoft}={}){
+  if(!['google','mymemory','microsoft'].includes(engine)||!languages.has(to)||from!=='auto'&&!languages.has(from))fail('mail_invalid')
+  if(engine==='microsoft'&&!microsoftReady(microsoft))fail('mail_translate')
   if(!body.trim())fail('mail_missing')
   if(body.length>20000||engine==='mymemory'&&body.length>5000)fail('mail_large')
   if(from===to)return body
@@ -42,7 +48,16 @@ async function translate(body,{engine,from,to},{fetch=globalThis.fetch,signal}={
       const input=piece.trim()
       if(!input){output.push(piece);continue}
       let value
-      if(engine==='google'){
+      if(engine==='microsoft'){
+        const params=new URLSearchParams({'api-version':'3.0',to:msLanguage(to)})
+        if(from!=='auto')params.set('from',msLanguage(from))
+        const data=await request('https://api.cognitive.microsofttranslator.com/translate?'+params,
+          JSON.stringify([{Text:input}]),fetch,abort,{
+            'Content-Type':'application/json;charset=UTF-8','Ocp-Apim-Subscription-Key':microsoft.key,
+            ...(microsoft.region&&{'Ocp-Apim-Subscription-Region':microsoft.region})
+          })
+        value=data?.[0]?.translations?.[0]?.text
+      }else if(engine==='google'){
         const params=new URLSearchParams({client:'gtx',sl:from,tl:to,dt:'t'})
         const data=await request('https://translate.googleapis.com/translate_a/single?'+params,new URLSearchParams({q:input}),fetch,abort)
         if(!Array.isArray(data?.[0]))fail('mail_translate')
@@ -67,4 +82,4 @@ async function translate(body,{engine,from,to},{fetch=globalThis.fetch,signal}={
     fail('mail_translate')
   }
 }
-module.exports={translate}
+module.exports={translate,microsoftReady}

@@ -22,7 +22,7 @@ function previewGoogle({directory,storage}={}){
     return {clientId,clientSecret}
   }catch{return}
 }
-function desktopOptions({dialog,shell,parent,language,locked,env=process.env,preview}){
+function desktopOptions({dialog,shell,parent,language,locked,downloads,env=process.env,preview}){
   const labels=()=>copy[language()]||copy['en-US']
   function owner(){
     const win=parent()
@@ -32,7 +32,21 @@ function desktopOptions({dialog,shell,parent,language,locked,env=process.env,pre
   return {
     config:{
       google:previewGoogle(preview)??{clientId:env.NOTCHSHARE_GOOGLE_CLIENT_ID,clientSecret:env.NOTCHSHARE_GOOGLE_CLIENT_SECRET},
-      microsoft:{clientId:env.NOTCHSHARE_MICROSOFT_CLIENT_ID}
+      microsoft:{clientId:env.NOTCHSHARE_MICROSOFT_CLIENT_ID},
+      translator:{key:env.NOTCHSHARE_MICROSOFT_TRANSLATOR_KEY,region:env.NOTCHSHARE_MICROSOFT_TRANSLATOR_REGION}
+    },
+    async chooseAttachment(name){
+      const title=({'zh-CN':'另存邮件附件','zh-TW':'另存郵件附件','ja-JP':'添付ファイルを保存'})[language()]||'Save attachment'
+      const defaultPath=downloads?path.join(downloads(),name):name
+      const {canceled,filePath}=await dialog.showSaveDialog(owner(),{
+        title,defaultPath,properties:['showOverwriteConfirmation','createDirectory','dontAddToRecent']
+      })
+      owner()
+      return canceled?null:filePath
+    },
+    revealAttachment(filePath){
+      owner()
+      shell.showItemInFolder(filePath)
     },
     openWebmail(provider){
       owner()

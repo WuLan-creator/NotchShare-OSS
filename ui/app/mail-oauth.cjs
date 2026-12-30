@@ -22,7 +22,8 @@ const providers = {
 };
 const fail = code => { throw Error(code); };
 const codes = new Set(['mail_invalid', 'mail_oauth_config', 'mail_auth', 'mail_offline',
-  'mail_missing', 'mail_send', 'mail_large', 'mail_cancelled']);
+  'mail_missing', 'mail_send', 'mail_large', 'mail_cancelled', 'mail_file_large', 'mail_file_invalid',
+  'mail_file_save', 'mail_locked']);
 const guarded = (fn, fallback) => async (...args) => {
   try { return await fn(...args); }
   catch (error) { fail(codes.has(error?.message) ? error.message : fallback); }
@@ -126,10 +127,11 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
   callbackTimeout = 300000, requestTimeout = 15000, now = Date.now} = {}) {
   const refreshing = new WeakMap();
 
-  async function exchange(url, options, {signal, token = false, renew = false, sending = false, bytes = 65536, expected = 200}) {
+  async function exchange(url, options, {signal, token = false, renew = false, sending = false, bytes = 65536,
+    expected = 200, attachment = false, writeFile}) {
     cancelled(signal);
     const fallback = sending ? 'mail_send' : 'mail_offline';
-    const deadline = AbortSignal.timeout(requestTimeout);
+    const deadline = AbortSignal.timeout(attachment ? Math.max(requestTimeout, 120000) : requestTimeout);
     const stop = signal ? AbortSignal.any([deadline, signal]) : deadline;
     try {
       const response = await request(url, {
@@ -139,6 +141,20 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
       if (response.redirected || (response.url && response.url !== url)) fail(fallback);
       const status = response.status;
       if (status === expected) {
+        if (writeFile) {
+          if (Number(response.headers.get('content-length')) > bytes) {
+            await response.body?.cancel();
+            fail('mail_file_large');
+          }
+          if (!response.body) fail('mail_file_invalid');
+          let total = 0;
+          for await (const block of response.body) {
+            cancelled(signal);
+            if ((total += block.length) > bytes) fail('mail_file_large');
+            await writeFile(block);
+          }
+          return true;
+        }
         if (expected === 202) {
           await response.body?.cancel();
           return true;
@@ -161,7 +177,8 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
       fail(fallback);
     } catch (error) {
       cancelled(signal);
-      if (['mail_auth', 'mail_oauth_config', 'mail_large', 'mail_missing'].includes(error?.message)) throw error;
+      if (attachment && error?.message === 'mail_large') fail('mail_file_large');
+      if (codes.has(error?.message)) throw error;
       fail(fallback);
     }
   }
@@ -213,17 +230,17 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
 
   function api(account, signal) {
     const details = configuration(account?.provider, account);
-    return async (path, {body, method, bytes, expected, people = false} = {}) => {
+    return async (path, {body, method, bytes, expected, people = false, attachment, writeFile} = {}) => {
       const write = body !== undefined;
       const sending = write && /\/(?:sendMail|send|reply)$/.test(path);
       if (people && (details !== providers.google || write || !path.startsWith('?'))) fail('mail_invalid');
       const url = (people ? 'https://people.googleapis.com/v1/people/me/connections' : details.api) + path;
       const call = async (token, renew = false) => exchange(url, {
         method: write ? (method === 'PATCH' ? 'PATCH' : 'POST') : 'GET',
-        headers: {Authorization: 'Bearer ' + token, Accept: 'application/json',
+        headers: {Authorization: 'Bearer ' + token, Accept: writeFile ? '*/*' : 'application/json',
           ...(write && {'Content-Type': 'application/json'})},
         ...(write && {body: JSON.stringify(body)}),
-      }, {signal, sending, bytes, expected, renew});
+      }, {signal, sending, bytes, expected, renew, attachment, writeFile});
       const token = await access(account, signal);
       const result = await call(token, !write);
       if (result !== null) return result;
@@ -257,6 +274,8 @@ function createOAuth({openExternal, fetch: request = globalThis.fetch, createSer
     return fn(account.provider,api(account,signal),id);
   },'mail_offline');
   return {authorize: guarded(authorize, 'mail_auth'), list: guarded(list, 'mail_offline'),
+    download: guarded(async (account, id, file, {signal, write}) =>
+      mail.download(account.provider, api(account, signal), id, file, write), 'mail_offline'),
     markRead: modify(mail.markRead), trash: modify(mail.trash),
     contacts: guarded(async (account,{signal}={})=>{
       if (!account.contacts) fail('mail_auth');

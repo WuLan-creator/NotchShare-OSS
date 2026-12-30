@@ -34,17 +34,17 @@ export function renderBody(container,message,translation,empty){
 }
 
 const codes=['zh-CN','zh-TW','en','ja','ko','ru','de','es','fr','it','pt','ar']
-const options={engines:{google:'Google',mymemory:'MyMemory'}}
-export function defaults(language){
-  return {engine:'google',from:'auto',to:codes.includes(language)?language:language?.startsWith('ja')?'ja':'en'}
+export function defaults(language,microsoft){
+  return {engine:microsoft?'microsoft':'mymemory',from:'auto',to:codes.includes(language)?language:language?.startsWith('ja')?'ja':'en'}
 }
-export function translator(t,language,selection,button,shown,translated){
+export function translator(t,language,selection,button,shown,translated,microsoft){
+  const engines={...(microsoft&&{microsoft:'Microsoft'}),mymemory:'MyMemory',google:'Google'}
   const names=new Intl.DisplayNames([language],{type:'language',languageDisplay:'standard'})
   const langs=Object.fromEntries(codes.map(code=>[code,names.of(code)]))
   const select=(key,label,entries)=>'<select data-translation="'+key+'" aria-label="'+label+'">'+
     Object.entries(entries).map(([id,value])=>'<option value="'+id+'"'+
       (selection[key]===id?' selected':'')+'>'+value+'</option>').join('')+'</select>'
-  return '<section class="mail-translator"><div>'+select('engine',t.engine,options.engines)+
+  return '<section class="mail-translator"><div>'+select('engine',t.engine,engines)+
     select('from',t.source,{auto:t.auto,...langs})+'<span aria-hidden="true">→</span>'+select('to',t.target,langs)+
     button('translate',t.translate,{primary:true})+'</div><div class="mail-tx-help"><small>'+t.share+'</small>'+
     (translated?button('original',shown?t.original:t.translated):'')+'</div></section>'

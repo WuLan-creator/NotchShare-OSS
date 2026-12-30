@@ -15,6 +15,9 @@ const paths={
   compose:'M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l1-4 8-8 3 3-8 8z',
   send:'M3 3l18 9-18 9 3-9zM6 12h15',
   mail:'M3 5H21V19H3zM3 6l9 7 9-7',
+  clip:'m20 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L12 3.4a3.7 3.7 0 0 1 5.2 5.2l-8 8a1.8 1.8 0 1 1-2.6-2.5L14 6.7',
+  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  folder:'M3 6V4h6l3 3h9v12H3z',
   manage:'M3 6h18v13H3zM6 6V3h12v3M3 7l9 6 9-6',
   translate:'M2 5h13M8 2v3M5 8q2 5 8 8M12 5Q11 13 3 17M12 22l5-12 5 12M14 18h6',
   reply:'M10 5l-7 7 7 7v-5c6 0 9 1 11 5-1-8-5-10-11-10z',
@@ -42,7 +45,8 @@ function reason(t,code){
 function inboxRows(items,t,language){
   return items.map(item=>
     '<button type="button" data-mail="read" data-mail-id="'+escape(item.id)+'" class="mail-row" data-unread="'+!!item.unread+'">'+
-    '<span class="mail-subject" dir="auto">'+(item.unread?'<span class="mail-sr">'+t.unread+' </span>':'')+escape(item.subject||t.noSubject)+'</span>'+
+    '<span class="mail-subject" dir="auto">'+(item.unread?'<span class="mail-sr">'+t.unread+' </span>':'')+
+      (item.hasAttachments?'<span class="mail-sr">'+t.files+' </span>'+icon('clip'):'')+escape(item.subject||t.noSubject)+'</span>'+
     '<span class="mail-from" dir="auto">'+escape(item.from||t.noSender)+'</span>'+
     '<span class="mail-snippet" dir="auto">'+escape(item.snippet)+'</span>'+when(item.date,language)+'</button>'
   ).join('')
@@ -113,6 +117,32 @@ function composeForm(t,account){
     '<div class="mail-discard" role="group" aria-label="'+t.discardAsk+'" hidden><strong>'+t.discardAsk+'</strong>'+
     button('keep',t.keep)+button('discard',t.discard)+'</div>'
 }
+function fileSize(bytes,language){
+  if(!Number.isSafeInteger(bytes)||bytes<0)return ''
+  const unit=bytes>=1048576?2:bytes>=1024?1:0
+  return (bytes/1024**unit).toLocaleString(language,{maximumFractionDigits:1})+' '+['B','KiB','MiB'][unit]
+}
+function fileShelf(t,language,message,account){
+  const files=message.attachments||[]
+  if(!files.length&&!message.fileListError&&!message.moreFiles)return ''
+  const web=account.provider==='imap'?'':button('fileWeb',t.openWeb,{glyph:'external'})
+  if(message.fileListError)return '<div class="mail-reconnect"><small>'+t.listFailed+'</small>'+button('reloadFiles',t.retryFile)+web+'</div>'
+  const rows=files.map((file,index)=>{
+    const ext=file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase()||''
+    const color=/^PDF$/.test(ext)?'pdf':/^(?:XLSX?|CSV|ODS)$/.test(ext)?'sheet':/^(?:ZIP|RAR|7Z|TAR|GZ)$/.test(ext)?'zip':'doc'
+    const size=fileSize(file.size,language)
+    const attrs='data-index="'+index+'"'
+    const subtitle=file.error?reason(t,file.error):[file.saved&&t.savedFile,size&&(file.approximate?'≈ ':'')+size].filter(Boolean).join(' · ')
+    const save=button('download',file.failed?t.retryFile:t.download,{glyph:'download',attrs,compact:!!file.saved&&!file.failed})
+    const actions=file.error?web:(file.saved?button('showFile',t.showFile,{glyph:'folder',attrs}):'')+save
+    return '<div class="mail-file"><span class="mail-file-mark" data-kind="'+color+'">'+(ext||icon('clip'))+'</span>'+
+      '<div class="mail-file-info"><bdi title="'+escape(file.name)+'">'+escape(file.name)+'</bdi>'+
+      (subtitle?'<small>'+escape(subtitle)+'</small>':'')+'</div>'+actions+'</div>'
+  })
+  return '<details class="mail-files"'+(message.foldFiles?'':' open')+'><summary>'+icon('clip')+t.files+' · '+files.length+
+    (message.moreFiles?'+':'')+icon('next')+'</summary>'+rows.join('')+
+    (message.moreFiles?'<div class="mail-reconnect"><small>'+t.moreFiles+'</small>'+web+'</div>':'')+'</details>'
+}
 function messageHTML(t,language,message,account,alert){
   return '<article class="mail-reader"><h3 dir="auto">'+escape(message.subject||t.noSubject)+'</h3>'+
     '<div class="mail-byline"><strong dir="auto">'+escape(message.from||t.noSender)+'</strong>'+when(message.date,language,true)+'</div>'+
@@ -120,6 +150,7 @@ function messageHTML(t,language,message,account,alert){
     (alert?button('dismiss',t.dismiss,{glyph:'clear'}):'')+'</div>'+
     (message.localOnly?'<div class="mail-reconnect"><small>'+t.localRead+'</small>'+
       (account.provider!=='imap'?button('reauthorize',t.updateGrant,{attrs:'data-mail-account="'+escape(account.id)+'"'}):'')+'</div>':'')+
+    fileShelf(t,language,message,account)+
     '<div class="mail-text" dir="auto"></div></article>'
 }
 function serverOptions(form){
@@ -147,7 +178,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
   const isLogin=()=>job?.op==='authorize'||job?.op==='connect'
   let scroll=0,returnId
   let editor,people,translation,showTranslation=false,txOpen=false,contactLimit=60,addFrom='accounts'
-  const selection=defaults(language)
+  const selection=defaults(language,state?.microsoftTranslator)
   function forget(item){
     if(item?.viewId)void Promise.resolve(api.mail('forget',{viewId:item.viewId})).catch(()=>{})
   }
@@ -224,7 +255,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
           button('reply',t.reply,{glyph:'reply',attrs:disabled})+
           button('forward',t.forward,{glyph:'forward',attrs:disabled})+
           button('trash',t.trash,{glyph:'trash'})
-        if(txOpen)shelf=translator(t,language,selection,button,showTranslation,!!translation)
+        if(txOpen)shelf=translator(t,language,selection,button,showTranslation,!!translation,state?.microsoftTranslator)
         const alert=state.alerts?.some(item=>item.accountId===account.id&&item.id===message.id)
         contents=messageHTML(t,language,message,account,alert)
       }
@@ -239,7 +270,8 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
       '<div class="mail-scroll list-scroll"'+(page==='read'?' tabindex="0"':'')+'>'+contents+'</div>'+
       '<div class="mail-status"><p class="mail-live" role="status" hidden></p>'+
       '<button type="button" data-mail="cancel" class="mail-button" hidden>'+t.cancel+'</button></div></section>'+home
-    if(page==='read'&&message&&secure())renderBody(find('.mail-text'),message,showTranslation&&translation,t.noBody)
+    if(page==='read'&&message&&secure())renderBody(find('.mail-text'),message,showTranslation&&translation,
+      message.bodyTooLarge?t.longBody:t.noBody)
     if(page==='compose'&&editor&&secure()){
       for(const field of ['to','subject','body'])find('[name="'+field+'"]').value=editor[field]
       const first=find(!editor.to?'[name="to"]':'textarea')
@@ -273,7 +305,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
     if(extra)extra.inert=value
     find('[data-mail="home"]').disabled=value
     const cancel=find('[data-mail="cancel"]')
-    cancel.hidden=!(value&&isLogin())
+    cancel.hidden=!(value&&(isLogin()||job?.op==='download'))
     if(!cancel.hidden)cancel.focus({preventScroll:true})
   }
   function cancelLogin(){
@@ -281,7 +313,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
     job=undefined
     try{Promise.resolve(api.mail('cancel',{})).catch(()=>{})}catch{/* The pending reply is already invalidated. */}
   }
-  async function run(op,fields,progress,success){
+  async function run(op,fields,progress,success,onError){
     if(job||signal.aborted||!secure())return
     const request={op}
     job=request
@@ -298,6 +330,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
       const error=reply?.error
       if(error==='mail_locked')return update({locked:true})
       if(page==='inbox')render()
+      onError?.(error)
       tell(op==='send'&&(!error||error==='mail_offline')?t.mail_send:
         op==='translate'&&error==='mail_large'?t.translationLimit:reason(t,error),error!=='mail_cancelled')
       if(op==='connect')find('[name="password"]')?.focus()
@@ -314,8 +347,31 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
         tell(t.mail_missing,true)
         return
       }
-      message=item
+      message={...item,attachments:item.attachments?.map(file=>({...file}))}
       go('read')
+    })
+  }
+  function fileAction(op,index){
+    if(page!=='read'||!message?.attachments?.[index])return
+    const file=message.attachments[index]
+    if(file.error||op==='showFile'&&!file.saved)return
+    const top=find('.mail-scroll').scrollTop
+    const redraw=()=>{
+      render()
+      find('.mail-scroll').scrollTop=top
+      find('[data-mail="'+(file.saved&&!file.failed?'showFile':'download')+'"][data-index="'+index+'"]')?.focus({preventScroll:true})
+    }
+    void run(op,{accountId,id:message.id,viewId:message.viewId,index},op==='download'?t.savingFile:'',reply=>{
+      if(op==='showFile'){tell();return}
+      Object.assign(file,{saved:true,failed:false,size:reply.size,approximate:false})
+      redraw()
+      tell(t.savedFile+' · '+file.name)
+    },error=>{
+      if(error==='mail_cancelled')return
+      if(op==='showFile')file.saved=false
+      file.failed=true
+      if(error==='mail_file_large')file.error=error
+      redraw()
     })
   }
   function connected(reply){
@@ -369,12 +425,17 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
     if(dest?.id&&dest.accountId===accountId)void openMessage(dest.id)
   }
 
+  el.addEventListener('toggle',event=>{
+    if(message&&event.target.matches?.('details.mail-files'))message.foldFiles=!event.target.open
+  },{capture:true,signal})
   listen('click',event=>{
     const control=event.target.closest('button[data-mail]')
     if(!control||control.disabled||signal.aborted)return
     const action=control.dataset.mail
     if(job){
       if(action==='cancel'&&isLogin()){cancelLogin();busy(false);tell(t.mail_cancelled)}
+      else if(action==='cancel'&&job.op==='download'&&message)
+        void Promise.resolve(api.mail('cancelDownload',{viewId:message.viewId})).catch(()=>{})
       return
     }
     if(action==='home'){leave(true);return}
@@ -439,6 +500,11 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
         if(active().provider!=='imap'&&active().canManage===false){go('accounts',t.mail_grant);break}
         void run('trash',{accountId,id:message.id},t.trashing,()=>go('inbox',t.trashed))
         break
+      case 'download':case 'showFile':fileAction(action,Number(control.dataset.index));break
+      case 'reloadFiles':if(page==='read'&&message?.fileListError)void openMessage(message.id);break
+      case 'fileWeb':
+        if(page==='read'&&message)void run('webmail',{provider:active().provider},'',()=>tell(t.webOpened))
+        break
       case 'link':
         if(page==='read'&&message)void run('link',{accountId,id:message.id,index:Number(control.dataset.index)},'',()=>tell())
         break
@@ -452,6 +518,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
         void run('translate',{accountId,id:message.id,...selection},t.translating,reply=>{
           translation=reply.translation
           showTranslation=true
+          message.foldFiles=true
           render()
         })
         break
@@ -549,7 +616,7 @@ export function mountMail(el,{language='en-US',api,back,target,state}){
     event.stopPropagation()
     event.preventDefault()
     if(people&&!job)closeContacts()
-    else if(isLogin())find('[data-mail="cancel"]').click()
+    else if(isLogin()||job?.op==='download')find('[data-mail="cancel"]').click()
     else if(leaving)find('[data-mail="keep"]').click()
     else if(!job)leave()
   })

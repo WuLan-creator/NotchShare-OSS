@@ -40,9 +40,19 @@
 | --- | --- |
 | ![写信时标题下显示新邮件提示，草稿仍在原位](images/mail-expanded.png) | ![阅读页右上角可翻译、回复、转发或删除，翻译栏可选语言和服务](images/mail-translator.png) |
 
+## 下载附件
+
+收件箱里的回形针表示检测到了附件。打开邮件，发件人下方会列出附件名和大小。点 **下载**，在系统窗口选择保存位置。保存后点 **所在文件夹** 可定位文件。点 **附件** 一栏可收起文件列表，腾出空间读正文。
+
+| 选择要下载的文件 | 保存后定位文件 |
+| --- | --- |
+| ![邮件里有两个可单独下载的附件](images/mail-attachments.png) | ![保存完成后可定位文件或再保存一份](images/mail-saved.png) |
+
+后台查收不会预先下载附件。文件不会自动打开。下载失败可点 **重试**。每封邮件最多显示 100 个附件，单个文件最多 32 MiB。IMAP 标有 ≈ 的大小是估算值。更大的文件和云盘共享链接请到原邮箱处理。仅使用 Outlook 网页版时，下载也在网页中完成。
+
 ## 处理邮件
 
-- **翻译**　点阅读页右上角的 **翻译** 展开选择栏。默认自动识别原文，目标语言跟随应用。可选 Google 或 MyMemory。点栏内的 **翻译** 才会将正文文本发给所选第三方服务。请勿翻译敏感邮件。两个入口都无需填写密钥，可能受网络和服务配额限制，失败时不会自动转交另一家。点 **查看原文** 随时切回。
+- **翻译**　点阅读页右上角的 **翻译** 展开选择栏。默认用 MyMemory 自动识别原文并译成应用语言，也可手选 Google。部署者已配置[微软翻译](mail-oauth.md#微软翻译)时优先使用 Microsoft。点栏内的 **翻译** 才会将正文文本发给所选服务，不发送附件。请勿翻译敏感邮件。服务受网络和配额限制，失败时不会自动转交另一家。点 **查看原文** 随时切回。
 - **回复和转发**　回复会预填回复地址和主题。转发会带上原邮件的文字，附件不会一起发出。支持一个收件人，发送前请核对确认框里的账号、地址和内容。服务商受理后请勿重复发送。
 - **联系人**　可以在收件箱打开，也可以写信时按姓名或邮箱搜索。已授权的 Gmail 和 Outlook 会按需读取通讯录，并补充近期发件人。IMAP 只列近期发件人。选择联系人会填入收件人，保留已写的正文。
 - **删除**　确认后移到邮箱的回收站。如 IMAP 服务器无法识别回收站或不支持安全移动，请到邮箱网页处理。
@@ -56,6 +66,7 @@ Enable **Toolbox** and **Alerts** in desktop page management. Open the Toolbox l
 - For other accounts use IMAP (TLS 993 or STARTTLS 143). SMTP is optional for sending (TLS 465 or STARTTLS 587). Both use the same credentials. Follow your provider’s instructions for app passwords.
 - Up to five accounts show the latest 20 inbox messages each. The first sync is silent. With **New mail** enabled, the unlocked app checks about every 30 seconds while online. With it off, it checks every two minutes. The interval increases after errors. Refresh manually if needed.
 - Click a new mail alert or the cue under the island title to open that message in the right mailbox. Opening marks it read. Closing an alert only dismisses the alert. For older logins, choose **Accounts → Update access** to sync read status and manage messages. **Add account** is next to the inbox address.
-- Message bodies are fetched on demand. The reader shows supported formatting and tables, blocks remote images and asks before opening HTTPS links. **Translate** lets you choose the language and Google or MyMemory. Confirming translation shares the message text with that service. Avoid sensitive content. Free service limits apply.
+- Message bodies are fetched on demand. The reader shows supported formatting and tables, blocks remote images and asks before opening HTTPS links. A paperclip marks detected attachments. Click **Download** under the sender, choose a location, then **Show in folder**. The reader lists up to 100 files per message and saves up to 32 MiB per file. Use webmail for larger files and cloud references.
+- **Translate** defaults to MyMemory, or Microsoft if configured. Google remains selectable. Confirming translation shares the message text with the selected service. Attachments stay out of translation requests. Avoid sensitive content. Network and service limits apply.
 - **Contacts** loads authorized contacts on demand and suggests recent senders. IMAP shows recent senders only. Compose, reply or forward plain text to one recipient after confirmation. Attachments are omitted. **Delete** asks before moving a message to Trash.
 - Local account credentials are encrypted. Removing an account disconnects this computer. Revoke access separately at the provider if needed.

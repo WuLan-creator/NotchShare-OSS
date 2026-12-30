@@ -181,7 +181,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
    mailFetch:!test||previewMail?(url,options)=>net.fetch(url,options):undefined,
    notices:()=>workspace?.preferences?.mailNotices!==false,
    ...require('./mail-desktop.cjs').desktopOptions({
-     dialog,shell,parent:()=>workspace?.studio?.parent,language:aiLocale,locked:mailLocked,
+     dialog,shell,parent:()=>workspace?.studio?.parent,language:aiLocale,locked:mailLocked,downloads:()=>app.getPath('downloads'),
      preview:previewMail?{directory,storage:safeStorage}:undefined
    })
  });

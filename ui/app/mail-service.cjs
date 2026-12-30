@@ -7,7 +7,7 @@ const {randomUUID} = require('node:crypto')
 const {atomic} = require('../updater/common.cjs')
 const pageSize = 20, maxAccounts = 5, pollMs = 30000, idleMs = 120000
 const providers = ['google','microsoft','imap']
-const known = /^mail_(invalid|auth|offline|tls|missing|send|large|cancelled|oauth_config|storage|busy|locked|limit|trash|translate|quota|language|grant|account)$/
+const known = /^mail_(invalid|auth|offline|tls|missing|send|large|cancelled|oauth_config|storage|busy|locked|limit|trash|translate|quota|language|grant|account|file_(large|invalid|save|unavailable))$/
 const fail = code => { throw Error(code) }
 const denied = error => ({ok:false,error})
 const safeError = error => known.test(error?.message) ? error.message : 'mail_offline'
@@ -18,7 +18,7 @@ function summary(row,accountId) {
   const snippet = compact(row.snippet,240).match(/^.*?(?:[。！？!?]|[.](?=\s|$)|$)/u)[0]
   return {accountId,id:row.id,subject:compact(row.subject,512),from:compact(row.from,460),
     date:Number.isSafeInteger(row.date)&&row.date>0&&row.date<8640000000000000?row.date:0,
-    snippet,unread:row.unread===true}
+    snippet,unread:row.unread===true,...(row.hasAttachments===true&&{hasAttachments:true})}
 }
 function secure(storage) {
   try {
@@ -48,8 +48,9 @@ function restore(saved) {
 // go into the encrypted envelope. No subjects, addresses of senders or bodies.
 class MailService {
   constructor({directory,storage,locked,online=()=>true,changed=()=>{},notices=()=>true,
-    now=Date.now,config={},chooseGoogle,confirmSend,confirmTrash,openLink,openExternal,openWebmail,mailFetch,imap,oauth}) {
-    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,confirmTrash,openLink,openExternal,openWebmail,mailFetch,imap,oauth})
+    now=Date.now,config={},chooseGoogle,confirmSend,confirmTrash,chooseAttachment,revealAttachment,openLink,openExternal,openWebmail,mailFetch,imap,oauth}) {
+    Object.assign(this,{storage,locked,online,changed,notices,now,config,chooseGoogle,confirmSend,confirmTrash,
+      chooseAttachment,revealAttachment,openLink,openExternal,openWebmail,mailFetch,imap,oauth})
     this.file=path.join(directory,'mail-accounts.json')
     this.rows=new Map()
     this.active=false
@@ -151,6 +152,7 @@ class MailService {
     const items=rows.flatMap(r=>r.items).sort((a,b)=>b.date-a.date)
     const alerts=!locked&&this.notices()?items.filter(i=>this.rows.get(i.accountId).alerts.includes(i.id)):[]
     return {locked,secure:!locked&&!!this.ready,accounts,items,alerts,checkSeconds:(this.notices()?pollMs:idleMs)/1000,
+      ...(!locked&&this.config.translator?.key&&require('./mail-translate.cjs').microsoftReady(this.config.translator)&&{microsoftTranslator:true}),
       configured:{google:!locked&&!!this.client('google'),microsoft:!locked&&!!this.client('microsoft')}}
   }
   reconcile(row,raw,baseline=false) {
@@ -252,8 +254,12 @@ class MailService {
     if(!this.ready)fail('mail_storage')
     if(!fields||typeof fields!=='object'||Array.isArray(fields)||JSON.stringify(fields).length>60000)fail('mail_invalid')
     if(op==='cancel'){this.login?.abort();return {}}
-    if(op==='forget'){
-      if(this.opened&&fields.viewId===this.opened.viewId)this.opened=null
+    if(op==='forget'||op==='cancelDownload'){
+      if(this.opened&&fields.viewId===this.opened.viewId){
+        this.opened.cancelled=(this.opened.cancelled||0)+1
+        this.opened.downloading?.abort()
+        if(op==='forget')this.opened=null
+      }
       return {}
     }
     if(op==='webmail'){
@@ -280,11 +286,13 @@ class MailService {
       try{this.persist()}catch(e){row.alerts=before;throw e}
       return {}
     }
-    if(!['refresh','read','send','trash','contacts','link','translate'].includes(op))fail('mail_invalid')
+    if(!['refresh','read','send','trash','contacts','link','translate','download','showFile'].includes(op))fail('mail_invalid')
     // Opening a card during a background refresh should not lose the click.
     if(row.poll&&op!=='refresh'){
+      const cancelled=this.opened?.cancelled
       await row.poll
       if(!this.available()||!allowed()||this.rows.get(row.id)!==row)fail('mail_locked')
+      if(op==='download'&&this.opened?.cancelled!==cancelled)fail('mail_cancelled')
     }
     if(row.operation)fail('mail_busy')
     const controller=row.operation=new AbortController(), {signal}=controller
@@ -297,7 +305,7 @@ class MailService {
     const before=JSON.stringify(record(row))
     row.userAction=op!=='refresh'
     try{
-      if(!this.online())fail('mail_offline')
+      if(!this.online()&&op!=='showFile')fail('mail_offline')
       const driver=this.provider(account.provider)
       if(op==='refresh'){
         const raw=await driver.list(account,{signal,limit:pageSize,previous:row.items})
@@ -324,10 +332,53 @@ class MailService {
         item.unread=false
         row.alerts=row.alerts.filter(id=>id!==fields.id)
         const viewId=randomUUID()
+        const {MAX_FILES,describe}=require('./mail-attachments.cjs')
+        const files=Array.isArray(message.attachments)?message.attachments.slice(0,MAX_FILES):[]
+        if(files.length)item.hasAttachments=true
+        else if(!message.fileListError&&!message.moreFiles)delete item.hasAttachments
+        this.opened?.downloading?.abort()
         this.opened={viewId,accountId:row.id,id:message.id,body:message.body,subject:message.subject,links:message.links,
-          replyTo,threadId:message.threadId,reference:message.reference,multipleRecipients:message.multipleRecipients}
+          files,saved:new Map(),replyTo,threadId:message.threadId,reference:message.reference,multipleRecipients:message.multipleRecipients}
         return {message:{...summary(message,row.id),viewId,body:message.body,unread:false,localOnly,replyTo,
+          ...(files.length&&{attachments:files.map(describe)}),...(message.moreFiles&&{moreFiles:true}),
+          ...(message.fileListError&&{fileListError:true}),
+          ...(message.bodyTooLarge&&{bodyTooLarge:true}),
           ...(message.rich&&{rich:message.rich})}}
+      }else if(op==='download'||op==='showFile'){
+        const message=this.opened,{index}=fields
+        if(!message||message.viewId!==fields.viewId||message.accountId!==row.id||message.id!==fields.id)fail('mail_missing')
+        if(!Number.isInteger(index)||!message.files[index]||
+           Object.keys(fields).some(k=>!['accountId','id','viewId','index'].includes(k)))fail('mail_invalid')
+        if(op==='showFile'){
+          const target=message.saved.get(index)
+          if(!target||!this.revealAttachment)fail('mail_missing')
+          try{
+            if(!(await fs.promises.lstat(target)).isFile())fail('mail_missing')
+            guard()
+            if(this.opened!==message)fail('mail_cancelled')
+            await this.revealAttachment(target)
+          }catch{fail('mail_file_save')}
+          return {}
+        }
+        const {describe,save}=require('./mail-attachments.cjs')
+        const file=message.files[index],info=describe(file,index)
+        if(info.error)fail(info.error)
+        if(!this.chooseAttachment||!driver.download)fail('mail_file_unavailable')
+        const current=()=>{
+          guard()
+          if(this.opened!==message)fail('mail_cancelled')
+        }
+        message.downloading=controller
+        try{
+          let target
+          try{target=await this.chooseAttachment(info.name)}
+          catch{current();fail('mail_file_save')}
+          current()
+          if(!target)fail('mail_cancelled')
+          const size=await save(target,info,current,write=>driver.download(account,message.id,file,{signal,write}))
+          message.saved.set(index,target)
+          return {size}
+        }finally{delete message.downloading}
       }else if(op==='contacts'){
         const {sender}=require('./mail-provider.cjs')
         const list=new Map()
@@ -353,7 +404,7 @@ class MailService {
         }else if(op==='translate'){
           if(!message.body.trim())fail('mail_missing')
           const {translate}=require('./mail-translate.cjs')
-          const result=await translate(message.body,fields,{fetch:this.mailFetch,signal})
+          const result=await translate(message.body,fields,{fetch:this.mailFetch,signal,microsoft:this.config.translator})
           guard()
           return {translation:result}
         }else{

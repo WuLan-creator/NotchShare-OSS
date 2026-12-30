@@ -63,6 +63,7 @@
 .mail-row+.mail-row {box-shadow:inset 0 1px 0 var(--sep)}
 .mail-panel .mail-row:hover {background:var(--platter-hover)}
 .mail-row .mail-subject {font-size:14px; font-weight:500}
+.mail-row .mail-subject .mail-icon {display:inline-block;width:14px;height:14px;margin-inline-end:4px;vertical-align:-2px;color:var(--mail-action)}
 .mail-row[data-unread=true] .mail-subject {font-weight:670}
 .mail-row[data-unread=true]::before {
   content:""; position:absolute; width:6px; height:6px; left:8px; top:16px; border-radius:50%; background:var(--accent-text)
@@ -78,6 +79,39 @@
 .mail-byline strong {font-weight:550; color:var(--text-1)}
 .mail-byline .mail-button {min-height:24px; padding:3px 9px}
 .mail-byline .mail-icon {width:12px; height:12px}
+.mail-files {
+  margin-top:10px; padding:0 10px; border:1px solid var(--sep); border-radius:13px;
+  background:var(--ctrl-bg); text-align:start; font-size:12px; cursor:default;
+}
+.mail-files summary {
+  display:flex; align-items:center; gap:6px; min-height:30px; font-weight:580;
+  user-select:none; cursor:pointer; list-style:none; color:var(--mail-muted);
+}
+.mail-files summary::-webkit-details-marker {display:none}
+.mail-files summary:focus-visible {outline:2px solid var(--mail-action);outline-offset:-1px;border-radius:6px}
+.mail-files .mail-icon {width:14px;height:14px}
+.mail-files summary .mail-icon:last-child {margin-left:auto}
+.mail-files[open] summary .mail-icon:last-child {transform:rotate(90deg)}
+.mail-file {display:flex; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--sep)}
+.mail-file-mark {
+  display:grid; place-items:center; flex:none; width:36px; height:34px; font-size:10px; line-height:1;
+  border-radius:9px; color:var(--mail-action); background:color-mix(in srgb,currentColor 12%,transparent);
+  font-weight:700; letter-spacing:-.025em;
+}
+.mail-file-mark[data-kind=sheet] {color:color-mix(in srgb,#0caa70 75%,var(--text-1))}
+.mail-file-mark[data-kind=pdf] {color:color-mix(in srgb,#ef5350 76%,var(--text-1))}
+.mail-file-mark[data-kind=zip] {color:color-mix(in srgb,#e4960c 78%,var(--text-1))}
+.mail-file-info {flex:1;min-width:0;line-height:1.4;cursor:text}
+.mail-file-info bdi {display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:550}
+.mail-file-info small {display:block;font-variant-numeric:tabular-nums;color:var(--mail-muted);font-size:11px}
+.mail-panel .mail-file .mail-button {
+  background:color-mix(in srgb,var(--mail-action) 11%,transparent); color:var(--mail-action);
+  white-space:nowrap; min-height:27px; padding:4px 10px;
+}
+.mail-panel .mail-file .mail-button:enabled:hover {background:color-mix(in srgb,var(--mail-action) 22%,transparent)}
+.mail-panel .mail-file .mail-button[aria-label] {width:27px;height:27px;padding:0}
+.mail-status .mail-live {overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.mail-status .mail-live[hidden] {display:none}
 .mail-text {font:inherit; font-size:14px; white-space:pre-wrap; line-height:1.65; margin-top:11px; padding-top:11px; border-top:1px solid var(--sep); text-align:start}
 .mail-intro,.mail-confirm,.mail-form {display:flex; flex-direction:column; padding:12px 15px; gap:9px}
 .mail-intro,.mail-confirm,.mail-client {margin-block:auto}

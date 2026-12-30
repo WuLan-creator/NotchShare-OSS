@@ -3,6 +3,7 @@
 const path = require('node:path');
 const {createRequire} = require('node:module');
 const {layout} = require('./mail-rich.cjs');
+const {MAX_FILES, MAX_BYTES} = require('./mail-attachments.cjs');
 const BODY_BYTES = 256 * 1024;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
 const fail = code => { throw Error(code); };
@@ -46,8 +47,13 @@ function summary(row, unread = row.unread) {
     id: row.id, from: oneLine(row.from, 320), subject: oneLine(row.subject, 512),
     date: Number.isSafeInteger(row.date) && row.date >= 0 && row.date <= 8640000000000000 ? row.date : 0,
     snippet: snippet.match(/^.*?(?:[。！？!?]|[.](?=\s|$))/u)?.[0] || snippet,
+    ...(row.hasAttachments === true && {hasAttachments:true}),
     unread: unread === true,
   };
+}
+
+function namedPart(part, depth = 0) {
+  return !!part?.filename || (depth < 4 && Array.isArray(part?.parts) && part.parts.some(p => namedPart(p, depth + 1)));
 }
 
 function metadata(provider, data) {
@@ -56,7 +62,7 @@ function metadata(provider, data) {
     const {mime, decode} = parser();
     const words = name => mime.decodeWords(header(data.payload, name));
     return summary({
-      id: data.id, subject: words('subject'), from: words('from'),
+      id: data.id, subject: words('subject'), from: words('from'), hasAttachments:namedPart(data.payload),
       date: Number(data.internalDate) || Date.parse(header(data.payload, 'date')),
       snippet: decode(oneLine(data.snippet, 1024)), unread: data.labelIds?.includes('UNREAD'),
     });
@@ -64,7 +70,8 @@ function metadata(provider, data) {
   const sender = data.from?.emailAddress;
   const name = oneLine(sender?.name, 160), email = oneLine(sender?.address, 254);
   return summary({
-    id: data.id, subject: data.subject, from: name && email && name !== email ? name + ' <' + email + '>' : email || name,
+    id: data.id, subject: data.subject, hasAttachments:data.hasAttachments,
+    from: name && email && name !== email ? name + ' <' + email + '>' : email || name,
     date: Date.parse(data.receivedDateTime), snippet: data.bodyPreview, unread: data.isRead === false,
   });
 }
@@ -77,7 +84,14 @@ async function profile(provider, api) {
   return email;
 }
 
-const graphFields = 'id,subject,from,receivedDateTime,bodyPreview,isRead';
+const graphFields = 'id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments';
+// Same single metadata request for new mail. A paperclip needs a filename,
+// never a raw part, attachment ID or decoded body in the background.
+const gmailFields = 'id,labelIds,internalDate,snippet,payload(headers,filename,parts(filename,parts(filename,parts(filename,parts(filename)))))';
+// A long HTML thread or many embedded images can exceed the reader budget.
+// In that case ask for part metadata alone, without expanding the byte limit.
+const partFields = 'mimeType,filename,body(size,attachmentId)';
+const fileFields = Array.from({length:6}).reduce(child => partFields + ',parts(' + child + ')', partFields);
 const messagePath = id => '/messages/' + encodeURIComponent(id);
 const gmailList = (limit, unread = false) => '/messages?labelIds=INBOX' + (unread ? '&labelIds=UNREAD' : '') +
   '&maxResults=' + limit + '&fields=messages(id)';
@@ -110,7 +124,7 @@ async function list(provider, api, limit, previous) {
       if (old) result.push(summary(old, google ? unread.has(row.id) : row.isRead === false));
       else if (!google && !cache.size) result.push(metadata(provider, row));
       else {
-        const select = google ? '?format=full&fields=id,labelIds,internalDate,snippet,payload(headers)' :
+        const select = google ? '?format=full&fields=' + gmailFields :
           '?$select=' + graphFields;
         try {
           const entry = await api(messagePath(row.id) + select, {bytes: 128 * 1024});
@@ -134,26 +148,53 @@ function bodyText(value, html) {
   return result;
 }
 
-function gmailBody(payload) {
+function gmailBody(payload, metadataOnly = false) {
   let plain, html, count = 0;
+  const attachments = [];
   function visit(part, depth) {
     if (++count > 512 || depth > 32) fail('mail_large');
-    if (!part || part.filename || /^\s*attachment/i.test(header(part, 'content-disposition'))) return;
-    if (part.mimeType?.startsWith('multipart/') && Array.isArray(part.parts)) {
+    if (!part) return;
+    const disposition = header(part, 'content-disposition');
+    const type = String(part.mimeType || '').toLowerCase();
+    const explicit = /^\s*attachment\b/i.test(disposition);
+    if (type.startsWith('multipart/') && Array.isArray(part.parts)) {
       for (const child of part.parts) visit(child, depth + 1);
+    } else if (explicit || part.filename || part.body?.attachmentId ||
+               (type && !['text/plain','text/html'].includes(type) && part.body?.data)) {
+      if (!explicit && !part.filename && type.startsWith('image/') && header(part, 'content-id') &&
+          /^\s*inline\b/i.test(disposition)) return;
+      if (attachments.length > MAX_FILES) return;
+      let name = part.filename;
+      try {
+        const {mime} = parser();
+        name = mime.decodeWords(name || mime.parseHeaderValue(disposition).params.filename ||
+          mime.parseHeaderValue(header(part, 'content-type')).params.name || '');
+      } catch { /* A malformed name must not block other attachments. */ }
+      const {attachmentId, size, data} = part.body || {};
+      const remote = isFileId(attachmentId);
+      attachments.push({name, type, size, ...(remote ? {key:attachmentId} : {data}),
+        unavailable:!remote && !isText(data) && size !== 0});
     } else if (part.body?.data && !part.body.attachmentId) {
-      if (part.mimeType === 'text/plain') plain ??= part;
-      if (part.mimeType === 'text/html') html ??= part;
+      if (type === 'text/plain') plain ??= part;
+      if (type === 'text/html') html ??= part;
     }
   }
   visit(payload, 0);
-  const body = decodePart(plain || html);
-  let formatting = {};
-  if (html) {
-    try { formatting = layout(plain ? decodePart(html) : body); }
-    catch { /* keep the plain text when the alternative is unavailable */ }
+  const files = {...(attachments.length && {attachments:attachments.slice(0, MAX_FILES)}),
+    ...(attachments.length > MAX_FILES && {moreFiles:true})};
+  try {
+    if (metadataOnly) fail('mail_large');
+    const body = decodePart(plain || html);
+    let formatting = {};
+    if (html) {
+      try { formatting = layout(plain ? decodePart(html) : body); }
+      catch { /* keep the plain text when the alternative is unavailable */ }
+    }
+    return {body:bodyText(body, !plain), ...formatting, ...files};
+  } catch (error) {
+    if (!attachments.length || error?.message !== 'mail_large') throw error;
+    return {body:'', bodyTooLarge:true, ...files};
   }
-  return {body: bodyText(body, !plain), ...formatting};
 }
 
 function decodePart(part) {
@@ -185,16 +226,94 @@ async function read(provider, api, id) {
   const google = provider === 'google';
   const select = google ? '?format=full&fields=id,threadId,labelIds,internalDate,snippet,payload' :
     '?$select=' + graphFields + ',body,replyTo,internetMessageId';
-  const data = await api(messagePath(id) + select, {bytes: 2 * 1024 * 1024});
+  const options = {bytes:2 * 1024 * 1024};
+  let data, metadataOnly = false;
+  try { data = await api(messagePath(id) + select, options); }
+  catch (error) {
+    if (error?.message !== 'mail_large') throw error;
+    metadataOnly = true;
+    const fallback = google ? '?format=full&fields=id,threadId,labelIds,internalDate,snippet,payload(headers,' + fileFields + ')' :
+      '?$select=' + graphFields + ',replyTo,internetMessageId';
+    try { data = await api(messagePath(id) + fallback, options); }
+    catch (next) {
+      if (['mail_cancelled','mail_auth'].includes(next?.message)) throw next;
+      throw error;
+    }
+  }
   if (data.id !== id) fail('mail_missing');
   const meta = metadata(provider, data);
-  if (google) return {...meta, ...gmailBody(data.payload),
+  if (google) return {...meta, ...gmailBody(data.payload, metadataOnly),
     replyTo: sender(header(data.payload, 'reply-to') || header(data.payload, 'from')),
     reference: reference(header(data.payload, 'message-id')), threadId: validId(data.threadId) ? data.threadId : ''};
   const html = data.body?.contentType?.toLowerCase() === 'html';
   const reply = data.replyTo?.[0]?.emailAddress?.address || data.from?.emailAddress?.address;
-  return {...meta, body: bodyText(data.body?.content, html), ...(html && layout(data.body?.content)),
+  let files;
+  if (data.hasAttachments) {
+    try { files = await graphFiles(api, id); }
+    catch (error) {
+      if (error?.message === 'mail_cancelled') throw error;
+      files = {fileListError:true};
+    }
+  }
+  let body = '';
+  try {
+    if (metadataOnly) fail('mail_large');
+    body = bodyText(data.body?.content, html);
+  } catch (error) {
+    if (!data.hasAttachments || error?.message !== 'mail_large') throw error;
+    metadataOnly = true;
+  }
+  return {...meta, ...files, body, ...(metadataOnly ? {bodyTooLarge:true} : html && layout(data.body?.content)),
     replyTo: address(reply) ? reply : '', multipleRecipients:data.replyTo?.length > 1, reference: reference(data.internetMessageId)};
+}
+
+const isFileId = id => isText(id) && /^[a-z0-9_+/-]{1,4096}={0,2}$/i.test(id);
+async function graphFiles(api, id) {
+  const route = messagePath(id) + '/attachments';
+  let next = route + '?$select=id,name,size,contentType,isInline&$top=50';
+  const attachments = [];
+  for (let page = 0; next && page < 6 && attachments.length < MAX_FILES; page++) {
+    const data = await api(next, {bytes:512 * 1024});
+    if (!Array.isArray(data.value)) fail('mail_offline');
+    for (const entry of data.value) {
+      if (!entry || entry.isInline) continue;
+      if (attachments.length >= MAX_FILES) return {attachments, moreFiles:true};
+      const kind = entry['@odata.type'];
+      const item = kind === '#microsoft.graph.itemAttachment';
+      attachments.push({name:entry.name, type:entry.contentType, size:entry.size, key:entry.id,
+        approximate:item, unavailable:!isFileId(entry.id) || !!kind && !item && kind !== '#microsoft.graph.fileAttachment'});
+    }
+    next = '';
+    if (data['@odata.nextLink']) {
+      const url = new URL(data['@odata.nextLink']);
+      if (url.origin !== 'https://graph.microsoft.com' || decodeURIComponent(url.pathname) !== '/v1.0/me/messages/' + id + '/attachments' ||
+          !opaquePage(url.search)) fail('mail_invalid');
+      next = route + url.search;
+    }
+  }
+  return {attachments, moreFiles:!!next};
+}
+
+async function download(provider, api, id, file, write) {
+  if (!validId(id) || !file || file.unavailable || typeof write !== 'function') fail('mail_invalid');
+  if (!file.approximate && file.size > MAX_BYTES) fail('mail_file_large');
+  if (file.key !== undefined && !isFileId(file.key)) fail('mail_invalid');
+  const route = messagePath(id) + '/attachments/' + encodeURIComponent(file.key);
+  if (provider === 'microsoft') {
+    if (!file.key) fail('mail_invalid');
+    return api(route + '/$value', {bytes:MAX_BYTES, writeFile:write, attachment:true});
+  }
+  if (provider !== 'google') fail('mail_invalid');
+  const result = file.key ? await api(route, {bytes:4 * Math.ceil(MAX_BYTES / 3) + 65536, attachment:true}) : file;
+  const raw = result.data ?? (result.size === 0 ? '' : null);
+  if (!isText(raw) || !/^[a-zA-Z0-9_-]*={0,2}$/.test(raw)) fail('mail_file_invalid');
+  if (raw.length > 4 * Math.ceil(MAX_BYTES / 3)) fail('mail_file_large');
+  const data = Buffer.from(raw, 'base64url');
+  if (data.length > MAX_BYTES) fail('mail_file_large');
+  if (raw.replace(/=+$/, '').length !== Math.ceil(data.length * 4 / 3) ||
+      (raw.endsWith('=') && raw.length % 4) ||
+      [result.size, file.size].some(size => size != null && size !== data.length)) fail('mail_file_invalid');
+  await write(data);
 }
 
 async function markRead(provider, api, id) {
@@ -272,4 +391,4 @@ async function send(account, api, message, reply) {
   }});
 }
 
-module.exports = {profile, list, read, send, markRead, trash, contacts, bodyText, summary, reference, sender, address};
+module.exports = {profile, list, read, download, send, markRead, trash, contacts, bodyText, summary, reference, sender, address};

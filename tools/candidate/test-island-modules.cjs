@@ -68,6 +68,11 @@ function attach(win) {
       }
       const item=mail?.items.find(i=>i.accountId===b.accountId&&i.id===b.id)
       if(!item||state.workspace.locked)return {result:{ok:false,error:'mail_locked'}}
+      if(a==='download'||a==='showFile'){
+        assert.equal(b.viewId,'synthetic-view')
+        assert.equal(b.index,0)
+        return {result:{ok:true,view:mail,size:192512}}
+      }
       if(a==='translate')return {result:{ok:true,view:mail,translation:'请在星期五前确认出席。'}}
       if(a==='open')win.webContents.send('studio:peek',{page:'mail',accountId:b.accountId,id:b.id})
       if(a==='read'||a==='dismiss'||a==='trash'){
@@ -83,6 +88,9 @@ function attach(win) {
         '<a style="background:#1955b9;border-radius:12px;color:white;display:inline-block;padding:7px 12px" href="https://example.org/meeting">View agenda</a>'+
         '<img src="https://example.invalid/not-loaded"><script>throw Error()</script>'):{}
       return {result:{ok:true,view:mail,...(a==='read'&&{message:{...item,replyTo:'chen@example.org',...rich,
+        ...(item.accountId==='user-2'&&{viewId:'synthetic-view',attachments:[
+          {name:'设计评审 · 会议议程.pdf',size:192512},{name:'Proposed schedule.xlsx',size:46080}
+        ]}),
         body:item.accountId==='user-2'?'Please confirm your attendance by Friday.':'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
     }
     if(action==='notices-pause'){

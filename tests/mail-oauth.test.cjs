@@ -200,7 +200,9 @@ test('Gmail polls inbox and unread IDs and retrieves metadata only for uncached 
     if (url.includes('labelIds=UNREAD')) return reply({messages: [{id: 'new'}]});
     if (url.includes('labelIds=INBOX')) return reply({messages: [{id: 'old'}, {id: 'new'}, {id: 'gone'}]});
     if (url.includes('/gone?')) return reply({}, 404);
-    return reply(gmailMessage('new'));
+    const data=gmailMessage('new');
+    data.payload.parts=[{parts:[{filename:'invoice.pdf'}]}];
+    return reply(data);
   });
   const previous = [{id: 'old', subject: 'Earlier', from: 'A', date: now - 800, snippet: 'Hello.',
     unread: true, body: 'No cached body here', extra: 'secret'}];
@@ -209,9 +211,9 @@ test('Gmail polls inbox and unread IDs and retrieves metadata only for uncached 
   assert.equal(calls[0], google + '/messages?labelIds=INBOX&maxResults=20&fields=messages(id)');
   assert.equal(calls[1], google + '/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=20&fields=messages(id)');
   assert.ok(calls.slice(2).every(url => /^\/gmail\/v1\/users\/me\/messages\/(new|gone)$/.test(new URL(url).pathname) &&
-    new URL(url).searchParams.get('fields').endsWith('payload(headers)')));
+    new URL(url).searchParams.get('fields').includes('payload(headers,filename,parts(filename') && !url.includes('body')));
   assert.deepEqual(messages, [
-    {id: 'new', date: now, subject: '进展', from: 'Sender <sender@example.org>', snippet: '研发 & 生产。', unread: true},
+    {id: 'new', date: now, subject: '进展', from: 'Sender <sender@example.org>', snippet: '研发 & 生产。', unread: true,hasAttachments:true},
     {id: 'old', date: now - 800, subject: 'Earlier', from: 'A', snippet: 'Hello.', unread: false},
   ]);
 });
@@ -227,7 +229,7 @@ test('Graph first page and later polls keep only newest summaries and ignore arb
     return reply(outlookMessage('CC==', {receivedDateTime: new Date(now + 1000).toISOString()}));
   });
   const previous = await api.list(active, {limit: 2});
-  assert.equal(urls[0], graph + '/mailFolders/inbox/messages?$orderby=receivedDateTime%20desc&$top=2&$select=id,subject,from,receivedDateTime,bodyPreview,isRead');
+  assert.equal(urls[0], graph + '/mailFolders/inbox/messages?$orderby=receivedDateTime%20desc&$top=2&$select=id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments');
   assert.deepEqual(previous.map(row => row.id), ['BB==', 'AA==']);
   assert.equal(previous[0].snippet, 'Первое предложение.');
   const result = await api.list(active, {previous});
@@ -256,6 +258,94 @@ test('Gmail prefers inline plain text, decodes charsets, skips attachments and s
   assert.equal((await api.read(account(), 'id')).body, '你好 & Hi!\n\nLink');
   assert.equal(calls.length, 2);
   assert.ok(calls.every(url => url.startsWith(google + '/messages/id?format=full&')));
+});
+
+test('Gmail nested mixed parts expose both embedded and remote files without fetching them in the reader',async()=>{
+  const binary=Buffer.from([0,1,0,254,255,22,33]), small=Buffer.from('跨语言\r\n'), active=account(), calls=[];
+  const payload={mimeType:'multipart/mixed',parts:[
+    {mimeType:'multipart/related',parts:[
+      {mimeType:'text/plain',body:{data:encoded('Letter')}},
+      {mimeType:'image/jpeg',headers:[{name:'Content-ID',value:'<sig>'},
+        {name:'Content-Disposition',value:'inline'}],body:{attachmentId:'not-needed'}},
+      {mimeType:'application/zip',filename:'资料.zip',body:{size:binary.length,attachmentId:'a_09-xyz'}},
+    ]},
+    {mimeType:'text/plain',headers:[{name:'Content-Disposition',value:'attachment; filename="data.txt"'}],
+      body:{size:small.length,data:encoded(small)}},
+    {mimeType:'application/pdf',filename:'empty.pdf',body:{size:0,data:''}},
+  ]};
+  const api=mock((url,opts)=>{
+    calls.push({url,opts});
+    return calls.length===1?reply(gmailMessage('abc',{payload})):reply({size:binary.length,data:encoded(binary)});
+  });
+  const msg=await api.read(active,'abc');
+  assert.equal(msg.body,'Letter');
+  assert.deepEqual(msg.attachments.map(a=>a.name),['资料.zip','data.txt','empty.pdf']);
+  assert.equal(calls.length,1);
+  const received=[];
+  for(const file of msg.attachments)await api.download(active,msg.id,file,{write:chunk=>received.push(chunk)});
+  assert.deepEqual(received,[binary,small,Buffer.alloc(0)]);
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].url,google+'/messages/abc/attachments/a_09-xyz');
+  assert.equal(calls[1].opts.redirect,'error');
+  assert.equal(calls[1].opts.method,'GET');
+  assert.equal(calls[1].opts.credentials,'omit');
+  for(const data of ['*', 'abcde', 'a==', 'AAAA=','ABCD']){
+    await assert.rejects(api.download(active,'abc',{data,size:10},{write:assert.fail}),{message:'mail_file_invalid'});
+  }
+  for(const key of ['..','../b','?url=file:','https://invalid.test/x']){
+    await assert.rejects(api.download(active,'abc',{key},{write:assert.fail}),{message:'mail_invalid'});
+  }
+  assert.equal(calls.length,2);
+});
+
+test('a long conversation does not hide Gmail files in a body-only or whole-message overflow',async()=>{
+  const active=account(), document={filename:'budget.xlsx',mimeType:'application/octet-stream',body:{size:3,attachmentId:'a1'}};
+  for(const huge of [true,false]){
+    const calls=[];
+    const api=mock(url=>{
+      calls.push(url);
+      if(calls.length===1&&huge)return new Response('{}',{headers:{'content-length':'3500000'}});
+      if(url.endsWith('/attachments/a1'))return reply({size:3,data:encoded('abc')});
+      return reply(gmailMessage('m1',{payload:{mimeType:'multipart/mixed',parts:[
+        {mimeType:'text/html',body:huge?{}:{data:encoded('x'.repeat(262145))}},document]}}));
+    });
+    const msg=await api.read(active,'m1');
+    assert.equal(msg.bodyTooLarge,true);
+    assert.equal(msg.body,'');
+    assert.equal(msg.attachments[0].name,'budget.xlsx');
+    assert.equal(calls.length,huge?2:1);
+    if(huge)assert.match(calls[1],/body\(size,attachmentId\)/);
+    const downloaded=[];
+    await api.download(active,'m1',msg.attachments[0],{write:data=>downloaded.push(data)});
+    assert.equal(Buffer.concat(downloaded).toString(),'abc');
+  }
+});
+
+test('Graph pages file metadata and streams only the requested attachment from the original account',async()=>{
+  const calls=[], active=account('microsoft'), route=graph+'/messages/m/attachments', binary=Buffer.from([0,255,173]);
+  const msg=outlookMessage('m',{body:{contentType:'text',content:'safe'},hasAttachments:true});
+  const api=mock((url,options)=>{
+    calls.push({url,options});
+    if(!url.startsWith(route))return reply(msg);
+    if(url===route+'/af%2B%3D/$value')return new Response(binary);
+    if(url.includes('$skip=1'))return reply({value:[{id:'ref',name:'Drive item','@odata.type':'#microsoft.graph.referenceAttachment'}]});
+    return reply({value:[{name:'icon',isInline:true},{id:'af+=',name:'a.zip',size:binary.length}],
+      '@odata.nextLink':route+'?$skip=1'});
+  });
+  const opened=await api.read(active,'m');
+  assert.deepEqual(opened.attachments.map(a=>a.name),['a.zip','Drive item']);
+  assert.ok(!calls[1].url.includes('contentBytes'));
+  assert.equal(calls.length,3);
+  assert.equal(opened.attachments[1].unavailable,true);
+  const data=[];
+  await api.download(active,'m',opened.attachments[0],{write:chunk=>data.push(chunk)});
+  assert.equal(calls[3].url,route+'/af%2B%3D/$value');
+  assert.deepEqual(Buffer.concat(data),binary);
+  assert.equal(calls[3].options.headers.Accept,'*/*');
+  const broken=mock(url=>url.startsWith(route)?reply({value:[],'@odata.nextLink':'https://example.invalid/other'}):reply(msg));
+  const partial=await broken.read(active,'m');
+  assert.equal(partial.body,'safe');
+  assert.equal(partial.fileListError,true);
 });
 
 test('Graph requests original content, parses HTML locally and leaves read flags to the explicit operation', async () => {
