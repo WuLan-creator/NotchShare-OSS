@@ -327,6 +327,7 @@ export const errors: Record<string,string> = /* @__PURE__ */ localized({
   invalid_task_state: ['请求已被处理，请刷新后查看记录。','要求已被處理，請重新整理後查看記錄。','Request already handled. Refresh to see its status.','処理済みです。更新して履歴を確認してください。'],
   task_missing: ['任务已结束。','任務已結束。','This task has ended.','このタスクは終了しました。'],
   update_bad_signature: ['更新签名不可信，已拒绝。现有版本继续运行。','更新簽名不可信，已拒絕。現有版本繼續執行。','Update rejected because its signature could not be verified. Your current version is unchanged.','署名を検証できず更新を拒否しました。現在のバージョンは保持されています。'],
+  update_github_peer_signature: ['从 GitHub 获取更新失败。配对电脑提供的更新签名未通过验证，未安装。请稍后重试。','從 GitHub 取得更新失敗。配對電腦提供的更新簽章未通過驗證，未安裝。請稍後再試。','Could not fetch the update from GitHub. The paired computer’s update failed signature verification and was not installed. Try again later.','GitHub から更新を取得できませんでした。ペアリング済みの端末からの更新は署名を検証できなかったため、インストールしていません。後でもう一度お試しください。'],
   update_wrong_target: ['更新包不适用于本机平台或架构。','更新套件不適用於本機平臺或架構。','This update is for a different platform or architecture.','対応するOSまたはアーキテクチャが異なります。'],
   update_incompatible: ['更新与当前运行时或通信协议不兼容。','更新與目前執行時或通信通訊協定不相容。','Update incompatible with this runtime or protocol.','この実行環境または通信方式に対応しない更新です。'],
   update_hash_mismatch: ['更新包校验失败，现有版本未改变。','更新套件驗證失敗，現有版本未改變。','Update integrity check failed. Your current version is unchanged.','更新ファイルの検証に失敗しました。現在のバージョンは保持されています。'],

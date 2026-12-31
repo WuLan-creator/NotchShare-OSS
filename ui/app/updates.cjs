@@ -62,6 +62,7 @@ class Updates{
     void this.mirror();
     if(this.staged&&!this.state.auto_blocked)return this.state;
     const retained=this.staged?this.state:null;
+    const publicChannel=this.github?.publicChannel===true;
     this.busy=true;this.state={...this.state,state:'checking',error:'',github_error:''};
     try{
       const publicKey=fs.readFileSync(path.join(this.root,'release-public.pem'));
@@ -73,7 +74,12 @@ class Updates{
         }catch(error){this.state={...this.state,github_error:updateError(error)};}
         this.state={...this.state,state:'checking'};
       }
-      const peers=(await this.core.call('status')).peers;
+      // The official release index is authoritative for a public install. A
+      // paired machine can run another distribution with a different signer.
+      // Consult it only if the index or asset could not be reached, never in
+      // place of a rejected signature, hash, redirect or manifest.
+      const fallback=!publicChannel||this.state.github_error==='update_download_failed';
+      const peers=fallback?(await this.core.call('status')).peers:[];
       let peerError='';
       for(const peer of peers){
         if(!peer.online)continue;
@@ -81,18 +87,23 @@ class Updates{
           const offer=await this.core.call('update_manifest',{peer:peer.id});
           if(!offer.available)continue;
           const checked=verify(offer.envelope,publicKey,target);
-          if(this.github?.publicChannel&&checked.manifest.channel!=='desktop')continue;
+          if(publicChannel&&checked.manifest.channel!=='desktop')continue;
           this.state={...this.state,state:'downloading'};
           const result=await this.core.call('update_download',{peer:peer.id,hash:checked.asset.sha256,size:checked.asset.size});
           verifyFile(result.path,checked.asset);
+          if(publicChannel)this.state={...this.state,github_error:''};
           return this.stage({envelope:offer.envelope,archive:result.path,version:checked.manifest.version,product:checked.manifest.product_version,source:'peer'});
         }catch(error){
           if(!['update_old_version','update_wrong_target'].includes(error.message))peerError=updateError(error);
           this.state={...this.state,state:'checking'};
         }
       }
-      this.state={...this.state,state:(this.state.github_error||peerError)?'failed':'current',checked_at:Date.now(),error:peerError};
-    }catch(error){this.state={...this.state,state:'failed',error:updateError(error)};}
+      // The UI has a single error slot. Distinguish an untrusted *peer*
+      // from a release that failed signature verification on GitHub.
+      const error=!publicChannel?peerError:
+        peerError==='update_bad_signature'?'update_github_peer_signature':this.state.github_error;
+      this.state={...this.state,state:(this.state.github_error||error)?'failed':'current',checked_at:Date.now(),error};
+    }catch(error){this.state={...this.state,state:'failed',error:(publicChannel&&this.state.github_error)||updateError(error)};}
     finally{
       if(retained&&this.staged?.version===retained.available_version){
         this.state={...this.state,state:'staged',error:this.state.error||retained.error};
