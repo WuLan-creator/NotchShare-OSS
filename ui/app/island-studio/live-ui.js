@@ -588,7 +588,11 @@ window.createLinkedUI = function({bridge,t,btn,esc,card,icon,change}) {
       return reply.result
     }
     try {
-      if(action==='live-pause'){
+      if(action==='live-latency-ack'||action==='live-latency-mute'){
+        const mute=action==='live-latency-mute'
+        if(!await run(bridge.latencyNotice(mute?'mute':'ack',id)))throw Error('invalid_request')
+        if(mute)message(t.latencyMuted)
+      }else if(action==='live-pause'){
         document.getElementById('pause-menu')?.hidePopover()
         await run(bridge.pauseNotices(Number(id)))
       }else if (action==='live-bell')await run(bridge.desktop('bell'))

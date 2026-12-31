@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('studio', {
       return ()=>ipcRenderer.removeListener('studio:tool-event',listener);
     },
     pauseNotices:minutes=>request('notices-pause',minutes),
+    latencyNotice:(operation,ref)=>request('latency-notice',operation,ref),
     desktop:page=>request('desktop',page)
   } : null,
   onDock(fn) {

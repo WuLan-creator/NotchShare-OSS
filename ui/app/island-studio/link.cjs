@@ -29,7 +29,7 @@ function siteView(state) {
   }))}
 }
 
-function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotices,tool}) {
+function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotices,latencyNotice,tool}) {
   let settings=preferences,panel
   const profile = path.join(app.getPath(qa?'userData':'appData'),'notchshare-island-studio')
   fs.mkdirSync(profile,{recursive:true,mode:0o700})
@@ -181,6 +181,11 @@ function createLive({open,allowed,qa,preview=false,preferences,onMove,pauseNotic
         return handler.saveWidget({timer:b}).timer
       }
       return tool(a,b)
+    }
+    if(action==='latency-notice'){
+      if(!active('alerts')||!siteAllowed()||win.isMinimized()||!['ack','mute'].includes(a)||
+         typeof latencyNotice!=='function')throw Error('invalid_request')
+      return latencyNotice(a,b)
     }
     if(action==='notices-pause'){
       if(!active('alerts')||!siteAllowed()||typeof pauseNotices!=='function')throw Error('invalid_request')

@@ -6,7 +6,7 @@ const path=require('node:path')
 const os=require('node:os')
 const {createHash}=require('node:crypto')
 const {Preferences,validate,presentation}=require('../ui/app/workspace-settings.cjs')
-const {defaultTimes,sensorAlerts}=require('../ui/app/workspace-alerts.cjs')
+const {defaultTimes,sensorAlerts,LatencyNotices}=require('../ui/app/workspace-alerts.cjs')
 const {chatShortcut}=require('../ui/app/chat-shortcut.cjs')
 const {layout}=require('../ui/app/island-studio/modules.js')
 const {workspaceView}=require('../ui/app/island-studio/island-view.cjs')
@@ -193,4 +193,80 @@ test('a peer rename or reorder preserves the threshold episode without storing i
   assert.notEqual(a.ref,peer.id)
   assert.equal(b.name,'')
   assert.equal(workspaceView({pages:['alerts'],sensors:[a]},false).sensors[0].ref,a.ref)
+})
+
+function latencyScenario(t){
+  const base=fs.realpathSync(os.tmpdir())
+  const dir=fs.mkdtempSync(path.join(base,'ns-latency-'))
+  t.after(()=>{
+    assert.equal(path.dirname(fs.realpathSync(dir)),base)
+    assert.match(path.basename(dir),/^ns-latency-[\w-]{6}$/)
+    fs.rmSync(path.join(dir,'latency-notices.json'),{force:true})
+    fs.rmdirSync(dir)
+  })
+  const a={id:'test-peer-alpha',name:'Example A',online:true,rtt_ms:371}
+  const b={id:'test-peer-beta',name:'Example B',online:true,rtt_ms:544}
+  const pref=new Preferences(dir).value
+  const state={peers:[a,b],sshServers:[{id:a.id,name:'Server',cpu:95}]}
+  const [cpu,first,second]=sensorAlerts(pref,state)
+  return {dir,pref,state,a,b,cpu,first,second}
+}
+
+test('acknowledging one latency incident survives restart and re-arms only on a healthy reading',t=>{
+  const {dir,pref,state,a,b,cpu,first,second}=latencyScenario(t)
+  let notices=new LatencyNotices(dir)
+  assert.equal(notices.act('ack',first.ref,pref,state),true)
+  assert.deepEqual(sensorAlerts(pref,state,notices),[cpu,second])
+  notices=new LatencyNotices(dir)
+  for(const frame of [{peers:[]},{peers:[{...a,online:false,rtt_ms:0}]},{peers:[{...a,stale:true,rtt_ms:12}]},
+    {peers:[{...a,rtt_ms:null}]},{peers:[{...a,rtt_ms:-1}]},{peers:[{...a,rtt_ms:299}],siteV2:{locked:true}},
+    {peers:[{...a,rtt_ms:20}],error:'core_unavailable'},{peers:[{...a,rtt_ms:300}]}]){
+    notices.observe(frame)
+    assert.deepEqual(sensorAlerts(pref,state,notices),[cpu,second])
+  }
+  const reordered={peers:[b,{...a,name:'Renamed',rtt_ms:589}]}
+  notices.observe(reordered)
+  const view=presentation(pref,reordered,'zh-CN',notices)
+  assert.equal(view.sensors.length,1)
+  assert.equal(view.sensors[0].ref,second.ref)
+  assert.equal(view.delay,589)
+  assert.deepEqual(workspaceView(view,false).sensors,view.sensors)
+  notices.observe({peers:[{...a,rtt_ms:299}]})
+  assert.deepEqual(sensorAlerts(pref,state,new LatencyNotices(dir)),[cpu,first,second])
+  assert.equal(pref.muteUntil,0)
+  assert.equal(pref.latencyNotices,true)
+})
+
+test('muting one device persists across recovery and can be undone without changing global preferences',t=>{
+  const {dir,pref,state,a,b,cpu,first,second}=latencyScenario(t)
+  const notices=new LatencyNotices(dir)
+  notices.act('mute',second.ref,pref,state)
+  const saved=fs.readFileSync(notices.file,'utf8')
+  assert.deepEqual(JSON.parse(saved),[[second.ref,'mute']])
+  const after=new LatencyNotices(dir)
+  after.observe({peers:[a,{...b,rtt_ms:1}]})
+  assert.deepEqual(sensorAlerts(pref,state,after),[cpu,first])
+  const view=presentation({...pref,showName:false},{peers:[{...b,online:false},a]},'en-US',after)
+  assert.deepEqual(view.mutedLatency,[{ref:second.ref,name:'',index:1}])
+  assert.equal(workspaceView(view,false).mutedLatency,undefined)
+  assert.deepEqual(after.muted(pref,{...state,siteV2:{locked:true}}),[])
+  after.act('restore',second.ref,pref,{peers:[{...b,online:false}]})
+  assert.deepEqual(sensorAlerts(pref,state,new LatencyNotices(dir)),[cpu,first,second])
+  after.act('mute',first.ref,pref,state)
+  after.reset()
+  assert.deepEqual(new LatencyNotices(dir).muted(pref,state),[])
+})
+
+test('latency actions reject stale, forged, disabled and locked requests and fail safely on disk errors',t=>{
+  const {dir,pref,state,a,first}=latencyScenario(t)
+  const notices=new LatencyNotices(dir)
+  for(const [action,id,settings,snapshot] of [
+    ['ack',a.id],['mute','0123456789abcdef'],['restore',first.ref],['unknown',first.ref],
+    ['mute',first.ref,{...pref,latencyNotices:false}],['ack',first.ref,pref,{...state,siteV2:{locked:true}}],
+    ['ack',first.ref,pref,{peers:[{...a,online:false}]}],['mute',first.ref,pref,{peers:[{...a,rtt_ms:280}]}]
+  ])assert.throws(()=>notices.act(action,id,settings??pref,snapshot??state),/invalid_request/)
+  assert.equal(fs.existsSync(notices.file),false)
+  notices.file=path.join(dir,'absent','latency-notices.json')
+  assert.throws(()=>notices.act('mute',first.ref,pref,state),/storage_error/)
+  assert.deepEqual(sensorAlerts(pref,state,notices),sensorAlerts(pref,state))
 })
