@@ -47,6 +47,51 @@ test('launcher starts local, accepts only native picks and remembers additions, 
   assert.equal((await launcher.run({operation:'open',id:items[0].id},null,()=>false)).error,'unavailable');
 });
 
+test('macOS resolves bundle art once for concurrent requests without exporting paths',async t=>{
+  const directory=await temp(t),stock=defaults('darwin').slice(0,4);
+  const icons=stock.map((_,i)=>'iVBORw0KGgo'+i+'AA==');
+  let launches=0,reads=0;
+  const launcher=createLauncher({directory,platform:'darwin',stock,installed:async()=>true,
+    app:{getFileIcon(){launches++;}},readMacIcons:async files=>{
+      reads++;
+      assert.deepEqual(files,stock.map(row=>row[1]));
+      await new Promise(resolve=>setImmediate(resolve));
+      return icons;
+    }});
+  const requests=await Promise.all([1,2].map(()=>launcher.run({operation:'list'})));
+  assert.deepEqual(requests[0],requests[1]);
+  assert.deepEqual(requests[0].items.map(x=>x.icon),icons.map(x=>'data:image/png;base64,'+x));
+  assert.ok(!JSON.stringify(requests).includes('/System/'));
+  assert.deepEqual(await launcher.run({operation:'list'}),requests[0]);
+  assert.equal(reads,1);
+  assert.equal(launches,0);
+});
+
+test('macOS widgets keep four different icons if native icons repeat, fail or are invalid',async t=>{
+  const directory=await temp(t),stock=defaults('darwin').slice(0,4);
+  const {tileHTML,shortcutIcon}=await import('../ui/app/island-studio/tool-view.mjs');
+  const generic='iVBORw0KGgoAAA==';
+  for(const mode of ['unavailable','invalid','generic']){
+    let reads=0;
+    const launcher=createLauncher({directory,platform:'darwin',stock,installed:async()=>true,readMacIcons:async()=>{
+      reads++;
+      if(mode==='unavailable')throw Error('unavailable');
+      if(mode==='generic')return Array(4).fill(generic);
+      return [null,'http://invalid','iVBORw0KGgo'+'a'.repeat(100000),'<svg onload=alert(1)>'];
+    }});
+    const {items}=await launcher.run({operation:'list'});
+    assert.equal(new Set(items.map(shortcutIcon)).size,4);
+    for(const id of ['software2','software4']){
+      const html=tileHTML(id,'zh-CN',{shortcuts:items});
+      assert.equal((html.match(/data:image\/svg\+xml,/g)||[]).length,4);
+      assert.doesNotMatch(html,/onload|http:\/\/invalid|iVBORw0KGgo/);
+    }
+    await launcher.run({operation:'list'});
+    assert.equal(reads,1);
+  }
+  assert.equal(shortcutIcon({label:'__proto__',icon:'data:image/svg+xml,<script>'}),undefined);
+});
+
 test('a picked folder is a local shortcut, survives restart and is never deleted on removal',async t=>{
   const directory=await temp(t),folder=path.join(directory,'Team documents');
   await fs.mkdir(folder);

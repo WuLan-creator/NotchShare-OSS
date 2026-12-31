@@ -59,7 +59,40 @@ async function exists(file){
     return true;
   }catch{return false;}
 }
-function createLauncher({directory,app,shell,dialog,platform=process.platform,installed=exists,folderExists=directoryExists,stock=defaults(platform),openDesktop}){
+// Electron can return the same generic ".app" document icon for every bundle.
+// Ask Launch Services for the actual app artwork in a single, bounded pass.
+// No Apple events, application launches, shell interpolation or temporary files.
+const macIconScript = [
+  "ObjC.import('AppKit')",
+  'function run(paths) {',
+  '  const workspace = $.NSWorkspace.sharedWorkspace',
+  '  function png(image) {',
+  '    const rect = $.NSMakeRect(0, 0, 64, 64)',
+  '    const canvas = $.NSImage.alloc.initWithSize($.NSMakeSize(64, 64))',
+  '    canvas.lockFocus',
+  '    try {',
+  '      image.drawInRectFromRectOperationFraction(rect, $.NSMakeRect(0, 0, 0, 0), 2, 1)',
+  '      const bitmap = $.NSBitmapImageRep.alloc.initWithFocusedViewRect(rect)',
+  '      const data = bitmap.representationUsingTypeProperties(4, $({}))',
+  '      return ObjC.unwrap(data.base64EncodedStringWithOptions(0))',
+  '    } finally { canvas.unlockFocus }',
+  '  }',
+  '  let generic = null',
+  "  try { generic = png(workspace.iconForFileType('app')) } catch (_) {}",
+  '  return JSON.stringify(paths.map(function (path) {',
+  '    try {',
+  '      const icon = png(workspace.iconForFile(path))',
+  '      return icon === generic ? null : icon',
+  '    } catch (_) { return null }',
+  '  }))',
+  '}'
+].join('\n');
+async function macBundleIcons(files){
+  const {stdout}=await execFile('/usr/bin/osascript',['-l','JavaScript','-e',macIconScript,...files],
+    {timeout:4000,maxBuffer:MAX*100000,encoding:'utf8'});
+  return JSON.parse(stdout);
+}
+function createLauncher({directory,app,shell,dialog,platform=process.platform,installed=exists,folderExists=directoryExists,stock=defaults(platform),openDesktop,readMacIcons=macBundleIcons}){
   const filename=path.join(directory,'tool-apps.json');
   const paths=platform==='win32'?path.win32:path.posix;
   const idFor=file=>createHash('sha256').update(platform==='win32'?file.toLowerCase():file).digest('hex').slice(0,32);
@@ -92,20 +125,42 @@ function createLauncher({directory,app,shell,dialog,platform=process.platform,in
       await fs.rename(temp,filename);
     }finally{await fs.unlink(temp).catch(()=>{});}
   }
+  function remember(id,icon){
+    if(icons.size>=MAX)icons.delete(icons.keys().next().value);
+    icons.set(id,icon);
+  }
+  async function fileIcon(file){
+    try{
+      const icon=await app.getFileIcon(file,{size:'normal'});
+      if(!icon.isEmpty())return icon.toDataURL();
+    }catch{}
+  }
+  let loading;
+  async function bundleIcons(entries){
+    if(loading)await loading;
+    const missing=entries.filter(({available,folder,id})=>available&&!folder&&!icons.has(id));
+    if(!missing.length)return;
+    loading=(async()=>{
+      let values;
+      try{values=await readMacIcons(missing.map(row=>row.file));}catch{}
+      for(const [i,row] of missing.entries()){
+        const png=Array.isArray(values)&&values[i];
+        const valid=typeof png==='string'&&png.length<99970&&/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(png);
+        // Cache negative results too. A refresh must never start a polling loop.
+        remember(row.id,valid?'data:image/png;base64,'+png:row.label?undefined:await fileIcon(row.file));
+      }
+    })();
+    try{await loading;}finally{loading=undefined;}
+  }
   async function describe(entry){
     const {file,folder}=entry,id=idFor(file);
     const label=folder?undefined:labels.get(id);
     const base=paths.basename(file)||paths.parse(file).root;
     const name=(folder?base:base.replace(/\.(exe|app|desktop)$/i,'')).slice(0,100);
     const present=await available(entry);
-    if(present&&!folder&&!icons.has(id)){
-      try{
-        const icon=await app.getFileIcon(file,{size:'normal'});
-        if(!icon.isEmpty()){
-          if(icons.size>=MAX)icons.delete(icons.keys().next().value);
-          icons.set(id,icon.toDataURL());
-        }
-      }catch{}
+    if(platform!=='darwin'&&present&&!folder&&!icons.has(id)){
+      const icon=await fileIcon(file);
+      if(icon)remember(id,icon);
     }
     return {id,name,label,folder:!!folder,available:present,icon:folder?undefined:icons.get(id)};
   }
@@ -171,7 +226,18 @@ function createLauncher({directory,app,shell,dialog,platform=process.platform,in
         files.splice(index,1);
       }
       if(change)await save(files);
-      return {items:await Promise.all(files.slice(0,limit).map(describe))};
+      const visible=files.slice(0,limit);
+      const items=await Promise.all(visible.map(describe));
+      if(platform==='darwin'){
+        await bundleIcons(items.map((item,i)=>({...item,file:visible[i].file})));
+        for(const item of items)if(item.available&&!item.folder){
+          const icon=icons.get(item.id);
+          // Older systems can supply one placeholder even for unrelated apps.
+          const duplicate=item.label&&icon&&items.some(other=>other.label&&other.label!==item.label&&icons.get(other.id)===icon);
+          item.icon=duplicate?undefined:icon;
+        }
+      }
+      return {items};
     }catch(err){
       return {error:['unsupported','unsupportedFolder','storage'].includes(err.message)?err.message:operation==='open'?'launch':'storage'};
     }finally{if(change)editing=false;}

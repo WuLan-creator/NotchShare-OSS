@@ -26,6 +26,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { shortcutIcon } from '../../../../../../../../../app/island-studio/tool-view.mjs';
 import './utility-panel.css';
 
 interface SoftwareToolSectionProps {
@@ -116,13 +117,13 @@ export function SoftwareToolSection(_props: SoftwareToolSectionProps): ReactElem
       {apps!==null && !rows.length && <p className="quick-help">{label(query?'noMatch':'empty')}</p>}
       <div className={'quick-grid'+(manage?' quick-edit':'')}>
         {rows.map((app,index)=>{
-          const title=name(app);
+          const title=name(app), icon=shortcutIcon(app);
           const contents=<>{app.folder ?
             <svg className="no-filter quick-directory" viewBox="0 0 32 32" aria-hidden="true">
               <path fill="#4899e3" d="M2 7q0-3 3-3h7l4 4h11q3 0 3 3v13q0 3-3 3H5q-3 0-3-3Z"/>
               <rect x="4" y="10" width="24" height="8" rx="2" fill="#c8e7ff"/>
               <rect x="2" y="12" width="28" height="15" rx="3" fill="#6ac6ff"/>
-            </svg> : app.icon ? <img className="no-filter" src={app.icon} alt="" draggable={false}/> :
+            </svg> : icon ? <img className="no-filter" src={icon} alt="" draggable={false}/> :
             <b className="quick-letter" aria-hidden="true">{title[0]}</b>}
             <span dir="auto">{title}{!app.available ? <small>{label('errors.missing')}</small> :
               app.folder && <small>{label('folderName')}</small>}</span></>;

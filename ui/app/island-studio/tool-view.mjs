@@ -124,6 +124,27 @@ export function engineName(engine,t){
 export function engineIcon(engine,t){
   return logo(engine)+glyph('arrow')+'<span class="tg-sr">'+engineName(engine,t)+'</span>'
 }
+// Locally drawn alternatives when macOS doesn't have an icon for a bundle.
+// Use the same source in both widget sizes, layout previews and the app list.
+const appArt={
+  finder:['#48bcfe','#076adf','<path fill="#e2f3ff" d="M33 3h15q13 0 13 13v32q0 13-13 13H31q-5-14-2-25H21Q25 14 33 3Z"/><path d="M17 20v5m28-5v5M14 39q16 14 36 0" stroke="#102d53" stroke-width="3" fill="none" stroke-linecap="round"/>'],
+  editor:['#f9fbff','#c7daf2','<path d="M14 17h31M14 26h25M14 35h15M14 44h8" stroke="#5985b3" stroke-linecap="round" stroke-width="3"/><g transform="rotate(38 41 34)"><rect x="36" y="10" width="11" height="39" rx="2" fill="#ffae2a"/><path d="M36 17h11" stroke="#555e78" stroke-width="6"/><path d="M36 49h11l-5.5 10Z" fill="#364760"/></g>'],
+  calc:['#535b71','#151a29','<rect x="11" y="11" width="42" height="12" rx="4" fill="#e9f2ff"/><path d="M15 34h12m-6-6v12m-6 9h12" stroke="#fff" stroke-width="3" stroke-linecap="round"/><rect x="34" y="28" width="20" height="26" rx="7" fill="#ff9821"/><path d="M39 38h10m-10 6h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'],
+  preview:['#a5e3ff','#337de1','<rect x="9" y="11" width="43" height="35" rx="5" fill="#fff"/><rect x="12" y="14" width="37" height="29" rx="3" fill="#68caff"/><circle cx="21" cy="22" r="4" fill="#fff7b5"/><path d="m12 39 12-12 7 8 6-8 12 12v4H12Z" fill="#147498"/><path d="m45 44 10 11" stroke="#172d52" stroke-width="7" stroke-linecap="round"/><circle cx="37" cy="36" r="12" stroke="#f8fbff" stroke-width="4" fill="#2668a5" fill-opacity=".48"/>'],
+  safari:['#32d9ff','#0845da','<circle cx="32" cy="32" r="23" fill="none" stroke="white" stroke-width="3" stroke-dasharray="2 3"/><path d="M48 16 36 36 28 28Z" fill="#ff4949"/><path d="M16 48 36 36 28 28Z" fill="#fff"/>'],
+  chrome:['#fff','#d6e6fb','<circle cx="32" cy="32" r="22" fill="none" stroke="#2779db" stroke-width="4"/><path d="M10 32h44M32 10c-15 12-15 32 0 44 15-12 15-32 0-44" fill="none" stroke="#2779db" stroke-width="3"/>']
+}
+const localMarks=new Map()
+export function shortcutIcon(item){
+  if(typeof item.icon==='string' && item.icon.length<100000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon))return item.icon
+  if(!Object.hasOwn(appArt,item.label))return undefined
+  if(!localMarks.has(item.label)){
+    const [a,b,art]=appArt[item.label]
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="i" x2="0" y2="1"><stop stop-color="'+a+'"/><stop offset="1" stop-color="'+b+'"/></linearGradient></defs><rect x="3" y="3" width="58" height="58" rx="13" fill="url(#i)"/>'+art+'</svg>'
+    localMarks.set(item.label,'data:image/svg+xml,'+encodeURIComponent(svg))
+  }
+  return localMarks.get(item.label)
+}
 export function shortcutsHTML(items,t,count){
   const names={files:t.appFiles,editor:t.appEditor,notepad:t.appNotepad,calc:t.appCalc,paint:t.appPaint,
     preview:t.appPreview,finder:t.appFinder,edge:'Edge',chrome:'Chrome',firefox:'Firefox',safari:'Safari'}
@@ -133,9 +154,9 @@ export function shortcutsHTML(items,t,count){
       '<span class="tg-mark">'+glyph('add')+'</span><span>'+(i===(items?.length||0)?t.addShortcut:'&nbsp;')+'</span></button>'
     const name=escape(Object.hasOwn(names,item.label)?names[item.label]:item.name)
     const title=item.available?(item.folder?t.folder:t.open)+' · '+name:t.shortcutMissing
+    const src=shortcutIcon(item)
     const icon=item.folder?'<svg aria-hidden="true" viewBox="0 0 32 32" class="no-filter"><path fill="#4899e3" d="M2 7q0-3 3-3h7l4 4h11q3 0 3 3v13q0 3-3 3H5q-3 0-3-3Z"/><rect x="4" y="10" width="24" height="8" rx="2" fill="#c8e7ff"/><rect x="2" y="12" width="28" height="15" rx="3" fill="#6ac6ff"/></svg>':
-      /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon)&&item.icon.length<100000?
-        '<img draggable="false" alt="" class="no-filter" src="'+item.icon+'"/>':glyph('software')
+      src?'<img draggable="false" alt="" class="no-filter" src="'+src+'"/>':glyph('software')
     return '<button type="button" class="tg-book tg-local" data-shortcut="'+item.id+'" data-missing="'+!item.available+
       '" title="'+title+'" aria-label="'+title+'"><span class="tg-mark">'+icon+'</span><span dir="auto">'+name+'</span></button>'
   }).join('')
