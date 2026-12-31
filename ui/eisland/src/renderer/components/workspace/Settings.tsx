@@ -149,6 +149,12 @@ export default function Settings({section,data,save}:{section:string;data:Data;s
         {toggle('latencyNotices','latencyEvent')}
         {toggle('mailNotices','mailEvent')}
       </div>
+      {!!p.mutedLatency?.length&&<><Section title="latencyMutedDevices"/>
+        <div className="box" data-muted-latency>{p.mutedLatency.map(({ref,name,index})=>
+          <Row key={ref} icon="devices" title={t('other')+' '+index+(p.showName&&name?' · '+name:'')}>
+            <Button label="unmute" onClick={()=>void act('workspace_latency_notice',{operation:'restore',ref})}/>
+          </Row>)}</div>
+      </>}
       <Section title="notifications"/><div className="box">
         {enabled.has('files')&&toggle('fileNotices',undefined,p.quiet)}
         {toggle('remoteNotices',undefined,p.quiet)}{toggle('updateNotices',undefined,p.quiet)}

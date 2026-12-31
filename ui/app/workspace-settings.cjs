@@ -152,8 +152,8 @@ function linkDelay(state){
   const chosen=samples.find(peer=>peer.id===state?.sharing?.peer);
   return chosen?Math.round(chosen.rtt_ms):samples.length?Math.round(Math.max(...samples.map(peer=>peer.rtt_ms))):null;
 }
-function presentation(pref,state,locale){
+function presentation(pref,state,locale,latency){
   return {...pref,language:languageFor(pref.locale,locale),pages:visiblePages(pref),delay:linkDelay(state),
-    sensors:sensorAlerts(pref,state),servers:state?.sshServers||[]};
+    sensors:sensorAlerts(pref,state,latency),mutedLatency:latency?.muted(pref,state)??[],servers:state?.sshServers||[]};
 }
 module.exports={muteDeadline,quiet,Preferences,WindowActivity,canRestart,compact,defaults,validate,visiblePages,languageFor,linkDelay,presentation};

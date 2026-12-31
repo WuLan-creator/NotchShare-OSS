@@ -13,7 +13,8 @@ export interface Preferences {
   todoPreset:string;todoOptions:Array<{id:string;enabled:boolean}>;
   chatKey:'Space'|'J'|'K'|'off';chatShortcutReady?:boolean;
   cpuNotices:boolean;ramNotices:boolean;diskNotices:boolean;latencyNotices:boolean;
-  sensors:{name:string;index:number;metric:'cpu'|'ram'|'disk'|'latency';value:number}[];
+  sensors:{name:string;index:number;metric:'cpu'|'ram'|'disk'|'latency';value:number;ref?:string}[];
+  mutedLatency?:{name:string;index:number;ref:string}[];
   locale:'system'|'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
   language:'zh-CN'|'zh-TW'|'en-US'|'ja-JP';
   delay:number|null;servers:Array<{name:string;cpu:number|null;ram:number|null;disk:number|null}>;

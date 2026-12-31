@@ -470,6 +470,7 @@ async function start({window:win,open=()=>{},hold=()=>{},quit=()=>app.quit(),dir
      return (await mail.act('dismiss',fields)).ok;
    }
    if(workspace&&action.startsWith('workspace_')){
+     if(action==='workspace_latency_notice'&&(mailLocked()||!awakeUI()||(!hiddenQA&&!win.isVisible())))return false;
      const result=workspace.action(action,fields);
      if(action==='workspace_reset'||action==='workspace_settings'){
        if(workspace.preferences.mailNotices===false)mail.clearNotices();

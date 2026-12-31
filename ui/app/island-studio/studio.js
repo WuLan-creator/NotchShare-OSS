@@ -475,12 +475,23 @@
       '<button type="button" class="letter-dismiss" data-act="mail-dismiss" title="'+t.mailDismiss+
       '" aria-label="'+t.mailDismiss+'">'+icon('close')+'</button></section>'
   }
+  function sensorCard(row){
+    const latency=row.metric==='latency'
+    if(!latency||!row.ref)return card(latency?'screen':'ssh',sensorTitle(row),sensorText(row),'','',sensorId(row))
+    // Keep the card identity for focus and the device reference for actions.
+    // Neither the rendered name nor the current list position is an identifier.
+    return '<section class="card platter latency-notice" data-id="'+esc(sensorId(row))+'">'+
+      '<div class="latency-reading"><div class="card-title">'+icon('screen')+esc(t.highLatency)+'</div>'+
+      '<h3 dir="auto">'+esc(sensorText(row))+'</h3></div>'+
+      '<div class="actions" data-id="'+esc(row.ref)+'">'+
+      btn('live-latency-ack',t.latencyAck,'','primary',t.latencyAckHint)+
+      btn('live-latency-mute',t.latencyMute,'','secondary',t.latencyMuteHint)+'</div></section>'
+  }
   function alertView(due,events) {
     const dueCard = item => card('time',t.taskDue,item.text,t.deadline+' '+format(item.dueAt),
       primary('finish')+secondary('later')+(shared ? btn('copy-task',t.copyFull,'','secondary') : ''),item.id)
     if(linked){
-      const resources=sensors().map(row=>card(row.metric==='latency'?'screen':'ssh',
-        sensorTitle(row),sensorText(row),'','',sensorId(row))).join('')
+      const resources=sensors().map(sensorCard).join('')
       return linked.siteCards(events,due.map(dueCard).join('')+letters().map(mailCard).join('')+resources)
     }
     const simulated = demoDue ? card('time',t.taskDue,t.dueDemo,t.demoDeadline,

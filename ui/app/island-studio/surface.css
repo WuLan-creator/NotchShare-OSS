@@ -57,6 +57,11 @@
 .island .actions .secondary,.island .drop-shelf .secondary{background:var(--ctrl-bg);color:var(--text-1)}
 .island .actions button:is(:hover,:focus-visible){filter:brightness(1.15)}
 .island .secondary,.island .actions button{border-radius:999px;height:auto;min-height:28px;padding:6px 12px;font-size:12px}
+.island .latency-notice{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;padding-block:11px}
+.latency-notice .latency-reading{flex:1 1 152px;min-width:0}
+.island .latency-notice h3{margin:6px 0 0}
+.island .latency-notice .actions{margin:0 0 0 auto;justify-content:flex-end}
+.island .latency-notice .actions button{white-space:nowrap;min-height:30px}
 .island .site-report-action{border-radius:16px;background:var(--ctrl-bg);color:var(--text-1);width:100%;border:0}
 .island .site-report-row [data-site-open]{color:var(--accent-text)}
 .island .site-report-head{min-height:44px}

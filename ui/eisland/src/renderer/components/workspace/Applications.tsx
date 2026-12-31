@@ -114,12 +114,18 @@ function Tasks({data,alerts=false,navigate}:{data:Data;alerts?:boolean;navigate?
     {alerts&&!!sites.length&&<div className="box"><Section title="siteNotices"/>
       {sites.map(site=><Row key={site.id} title={site.name} detail={site.message} icon="site">
         <Button label="viewSite" onClick={()=>{navigate?.('site');openSiteSection(site.id.includes('/task/')?'requests':'status');}}/></Row>)}</div>}
-    {alerts&&!!sensors.length&&<div className="box">{sensors.map(({name,index,metric,value})=>{
+    {alerts&&!!sensors.length&&<div className="box">{sensors.map(({name,index,metric,value,ref})=>{
       const latency=metric==='latency';
       const unit=latency?' ms':'%';
       const target=latency?t('other')+' '+index:t('serverNumber').replace('%d',String(index));
-      return <Row key={metric+index} title={name&&data.pref.showName?target+' · '+name:target}
+      return <Row key={metric+(ref??index)} title={name&&data.pref.showName?target+' · '+name:target}
         detail={t(metric+'Notices')+' · '+value+unit} icon={latency?'devices':'ssh'}>
+        {latency&&ref&&<>
+          <Button label="latencyAck" kind="primary" title={t('latencyAckHint')}
+            onClick={()=>void act('workspace_latency_notice',{operation:'ack',ref})}/>
+          <Button label="latencyMute" title={t('latencyMuteHint')}
+            onClick={()=>void act('workspace_latency_notice',{operation:'mute',ref})}/>
+        </>}
         <Button label={latency?'devices':'ssh'} onClick={()=>navigate?.(latency?'devices':'ssh')}/>
       </Row>;
     })}</div>}

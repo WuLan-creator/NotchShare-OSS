@@ -43,6 +43,9 @@ app.setPath('sessionData',profile)
 const defaultPages=['todo','alerts','clip','files']
 const all=[...defaultPages,'ai','site','ssh','tools']
 const calls=[],errors=[]
+const {sensorAlerts,LatencyNotices}=require('../../ui/app/workspace-alerts.cjs')
+const latency=new LatencyNotices(profile)
+const twoPeers={peers:[{id:'fixture-1',online:true,name:'Office',rtt_ms:371},{id:'fixture-2',online:true,name:'Home',rtt_ms:544}]}
 let model={revision:'m1',name:'Example AI',model:'Local QA'}
 let delayedProfile
 const source={id:'alpha',availability:'online',name:'Alpha',tasks:[],notices:[],canAct:true}
@@ -92,6 +95,12 @@ function attach(win) {
           {name:'设计评审 · 会议议程.pdf',size:192512},{name:'Proposed schedule.xlsx',size:46080}
         ]}),
         body:item.accountId==='user-2'?'Please confirm your attendance by Friday.':'私密正文 <img src="https://example.invalid/">\nPlease review.'}})}}
+    }
+    if(action==='latency-notice'){
+      const result=latency.act(a,b,state.workspace,twoPeers)
+      state.workspace.sensors=sensorAlerts(state.workspace,twoPeers,latency)
+      win.webContents.send('studio:snapshot',state)
+      return {result}
     }
     if(action==='notices-pause'){
       const deadline=require('../../ui/app/workspace-settings.cjs').muteDeadline(a)
@@ -416,6 +425,23 @@ async function test() {
   await wait(()=>run('!!'+get('.pause-menu [data-id="0"]')),'resume choice')
   await click('.pause-menu [data-id="0"]')
   await wait(()=>!state.workspace.muteUntil,'manual resume')
+  const peers=sensorAlerts(state.workspace,twoPeers)
+  event({sensors:peers})
+  await wait(()=>run("document.querySelectorAll('.page.active .latency-notice').length===2"),'per-device latency cards')
+  const cards='.page.active .latency-notice'
+  assert.ok(await run("Array.from(document.querySelectorAll('.page.active .latency-notice .actions')).every(el=>el.children.length===2&&el.scrollWidth<=el.clientWidth+1)"))
+  await click(cards+' [data-act=live-latency-ack]')
+  await wait(()=>run("document.querySelectorAll('.page.active .latency-notice').length===1"),'acknowledge one peer')
+  assert.equal(await run(get(cards+' h3')+'.textContent'),'Home · 544 ms')
+  assert.equal(await has('.page.active .pause-toggle'),true)
+  await click(cards+' [data-act=live-latency-mute]')
+  await wait(()=>run("!document.querySelector('.page.active .latency-notice')"),'mute the second peer')
+  assert.deepEqual(calls.filter(([a])=>a==='latency-notice'),[
+    ['latency-notice','ack',peers[0].ref],['latency-notice','mute',peers[1].ref]
+  ])
+  assert.equal(state.workspace.muteUntil,0)
+  assert.equal(await has('[data-act=alerts] b'),false)
+  console.log('ok per-device latency actions and count without pausing all reminders')
   event({sensors:[],quiet:false})
   await click('[data-act=small]')
   const due={id:'due',text:'Priority reminder',alert:true,dueAt:now-500,nextPrompt:now-500}

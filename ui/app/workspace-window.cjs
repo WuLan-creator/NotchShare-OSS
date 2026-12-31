@@ -3,6 +3,7 @@ const {app,BrowserWindow,Menu,Tray,nativeImage,ipcMain,screen,globalShortcut,she
 const path=require('node:path'),fs=require('node:fs');
 const {Preferences,WindowActivity,compact,presentation,languageFor}=require('./workspace-settings.cjs');
 const {muteDeadline,quiet}=require('./workspace-settings.cjs');
+const {LatencyNotices}=require('./workspace-alerts.cjs');
 const {Island}=require('./workspace-island.cjs');
 const {isStudio,isTrial}=require('./island-studio/mode.cjs');
 const zh={peek:'显示并移动灵动岛',show:'打开 NotchShare',exit:'退出 NotchShare',title:'NotchShare',
@@ -59,12 +60,13 @@ function image(size=32){
 }
 function create({out,test,changed}){
   const dir=app.getPath('userData'),prefs=new Preferences(dir);
+  const latency=new LatencyNotices(dir);
   const system=systemLocale(),language=()=>languageFor(prefs.value.locale,system);
   const label=()=>labels(language());
   let chatKey;
   const {ToolSources,searchURL}=require('./tool-sources.cjs');
   const sources=new ToolSources(dir);
-  const stateView=()=>({toolSources:prefs.value.hide.includes('tools')?undefined:sources.snapshot(),chatShortcutReady:chatKey?.ready,...presentation(prefs.value,lastState,system),error:prefs.error||island?.error||'',platform:process.platform});
+  const stateView=()=>({toolSources:prefs.value.hide.includes('tools')?undefined:sources.snapshot(),chatShortcutReady:chatKey?.ready,...presentation(prefs.value,lastState,system,latency),error:prefs.error||island?.error||'',platform:process.platform});
   const hidden=test&&process.env.NOTCH_QA_HIDDEN==='1',mac=process.platform==='darwin';
   const testRelease=hidden&&process.env.NOTCH_QA_RELEASE==='1';
   const preview=test&&!hidden&&isTrial()&&!process.env.NOTCH_INSTALL_ROOT&&process.env.NOTCH_ISLAND_PREVIEW==='1';
@@ -209,6 +211,13 @@ function create({out,test,changed}){
     workspace.studio?.update(lastState);
     island?.update(compact(lastState,prefs.value));
   };
+  const latencyNotice=(operation,ref)=>{
+    latency.act(operation,ref,prefs.value,lastState);
+    lastState.workspace=stateView();
+    refresh();
+    send('candidate:update',lastState);
+    return true;
+  };
   // Dragging writes exactly the same preference record as the settings pane.
   // Never feed a drag back into configure(), which would interrupt the drag.
   const setIsland=(value)=>{
@@ -241,7 +250,7 @@ function create({out,test,changed}){
     visible,editing:()=>editing||!!pendingDrop||!!creating||!!workspace.studio?.busy,
     idle:()=>!visible()&&activity.idle(),
     get economy(){return prefs.value.workload==='economy';},
-    onState(state){lastState=state;state.workspace=stateView();refresh();},
+    onState(state){lastState=state;latency.observe(state);state.workspace=stateView();refresh();},
     allowed(kind){return !quiet(prefs.value)&&prefs.value[kind]!==false;},
     action(action,fields){
       switch(action){
@@ -255,7 +264,11 @@ function create({out,test,changed}){
           return shell.openExternal(url).then(()=>true);
         }
         case 'workspace_show_island':return showIsland();
+        case 'workspace_latency_notice':
+          if(!visible()||!win||win.isDestroyed()||win.isMinimized())throw Error('invalid_request');
+          return latencyNotice(fields.operation,fields.ref);
         case 'workspace_settings':case 'workspace_reset':{
+          if(action==='workspace_reset')latency.reset();
           const previous=prefs.value,value=prefs.save(fields,action==='workspace_reset');
           const reposition=action==='workspace_reset'||Object.hasOwn(fields,'dock')||Object.hasOwn(fields,'monitor');
           if(reposition||value.autoHide!==previous.autoHide||value.placement!==previous.placement)island?.configure(value);
@@ -296,7 +309,7 @@ function create({out,test,changed}){
   }
   async function start(runtime){
     if(isStudio()&&['win32','darwin','linux'].includes(process.platform)){
-      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preview,preferences:prefs.value,onMove:setIsland,
+      workspace.studio=require('./island-studio/link.cjs').createLive({open,allowed:workspace.allowed,qa:test,preview,preferences:prefs.value,onMove:setIsland,latencyNotice,
         async tool(name,value){
           if(name==='icons')return toolIcons();
           if(name==='engine')return setIsland({searchEngine:value}).searchEngine;
