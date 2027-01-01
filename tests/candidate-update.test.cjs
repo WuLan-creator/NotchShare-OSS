@@ -409,6 +409,117 @@ test('public updates require a signed release and never read or send a private t
 });
 
 
+test('an up-to-date public release never queries a paired machine with a different signer',async()=>{
+ const f=fixture();
+ try{
+   const envelope=f.sign({...f.manifest,channel:'desktop',version:115,product_version:'1.4.1'});
+   const assets=[{name:'manifest.json',id:10,state:'uploaded',size:JSON.stringify(envelope).length}];
+   let reads=0,manifests=0,tag='notchshare-v115';
+   const source=new GitHubUpdateSource(f.root,{},async url=>{
+     if(url.endsWith('/latest'))return Response.json({tag_name:tag,assets});
+     assert.ok(url.endsWith('/10'));manifests++;return Response.json(envelope);
+   },true);
+   const updates=new Updates(f.root,{call:async()=>{reads++;throw Error('unexpected_peer');}},{github:source});
+   updates.state.version=115;
+   for(tag of ['notchshare-v115','v1.4.1']){
+     const state=await updates.check();
+     assert.equal(state.state,'current');assert.equal(state.error,'');assert.equal(state.github_error,'');
+     assert.ok(state.checked_at);assert.equal(reads,0);
+   }
+   assert.equal(manifests,1);
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a missing or unusable public release is never reported as up to date',async()=>{
+ const f=fixture();
+ try{
+   const envelope=f.sign({channel:'desktop',version:2,targets:{}});
+   const assets=[{name:'manifest.json',id:10,state:'uploaded',size:JSON.stringify(envelope).length}];
+   for(const [response,expected] of [
+     [new Response(null,{status:404}),'update_download_failed'],
+     [Response.json({tag_name:'unknown'}),'update_invalid_manifest'],
+     [Response.json({tag_name:'notchshare-v2',assets}),'update_wrong_target']
+   ]){
+     const source=new GitHubUpdateSource(f.root,{},async url=>url.endsWith('/latest')?response:Response.json(envelope),true);
+     const updates=new Updates(f.root,{call:async()=>({peers:[]})},{github:source});
+     updates.state.version=1;
+     const state=await updates.check();
+     assert.equal(state.state,'failed');assert.equal(state.error,expected);
+   }
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a later peer timeout and a retained manual retry never pin a stale signature warning',async()=>{
+ const f=fixture();
+ try{
+   let offline=true,latest=2;
+   const github={publicChannel:true,check:async(_key,target)=>{
+     if(offline)throw Error('update_download_failed');
+     return target.current>=latest?null:{source:'github',version:latest};
+   }};
+   const core={call:async(action,fields)=>{
+     if(action==='status')return {peers:[{id:'old',online:true},{id:'slow',online:true}]};
+     if(fields.peer==='slow')throw Error('update_connect_failed');
+     return {available:true,envelope:{...f.envelope,signature:''}};
+   }};
+   const updates=new Updates(f.root,core,{github});
+   updates.autoBlocked=2;updates.stage({source:'github',version:2});
+   assert.equal((await updates.check()).error,'update_github_peer_signature');
+   offline=false;
+   const recovered=await updates.check();
+   assert.equal(recovered.state,'staged');assert.equal(recovered.error,'');
+   assert.equal(recovered.github_error,'');assert.equal(recovered.auto_blocked,true);
+   latest=3;assert.equal((await updates.check()).available_version,3);
+   assert.equal(updates.state.auto_blocked,false);
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('an official integrity failure cannot be masked by a paired computer',async()=>{
+ const f=fixture();
+ try{
+   for(const code of ['update_bad_signature','update_hash_mismatch','update_invalid_manifest','update_github_redirect']){
+     const github={publicChannel:true,check:async()=>{throw Error(code);}};
+     let reads=0;
+     const updates=new Updates(f.root,{call:async()=>{reads++;throw Error('unexpected_peer');}},{github});
+     const state=await updates.check();
+     assert.equal(state.state,'failed');assert.equal(state.error,code);assert.equal(reads,0);assert.equal(updates.staged,null);
+   }
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a failed public download keeps its cause, and only a verified public fallback can stage',async()=>{
+ const f=fixture(),other=fixture();
+ try{
+   const github={publicChannel:true,check:async()=>{throw Error('update_download_failed');}};
+   const offers=[
+     other.sign({...f.manifest,channel:'desktop'}),
+     f.sign({...f.manifest,channel:'candidate'}),
+     f.sign({...f.manifest,channel:'desktop'})
+   ];
+   const downloads=[];
+   let peers=0;
+   const core={call:async(action,fields)=>{
+     if(action==='status'){
+       if(!peers)throw Error('core_unavailable');
+       return {peers:offers.slice(0,peers).map((_,id)=>({id,online:true}))};
+     }
+     if(action==='update_manifest')return {available:true,envelope:offers[fields.peer]};
+     downloads.push(fields.peer);return {path:f.archive};
+   }};
+   const updates=new Updates(f.root,core,{github});
+   updates.state.version=1;
+   for(peers=0;peers<3;peers++){
+     const state=await updates.check();
+     assert.equal(state.state,'failed');assert.equal(state.github_error,'update_download_failed');
+     assert.equal(state.error,peers?'update_github_peer_signature':'update_download_failed');
+     assert.equal(updates.staged,null);assert.deepEqual(downloads,[]);
+   }
+   const state=await updates.check();
+   assert.equal(state.state,'staged');assert.equal(state.source,'peer');
+   assert.equal(state.error,'');assert.equal(state.github_error,'');assert.deepEqual(downloads,[2]);
+ }finally{for(const v of [f,other])fs.rmSync(v.root,{recursive:true,force:true});}
+});
+
 test('a public profile refuses a private channel envelope, even in its archive cache',async()=>{
  const f=githubFixture(true);
  try{

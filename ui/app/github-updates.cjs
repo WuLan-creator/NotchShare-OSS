@@ -165,7 +165,7 @@ class GitHubUpdateSource {
     });
     if (response.status !== 200) {
       await response.body?.cancel();
-      if (response.status === 404) {
+      if (!this.publicChannel && response.status === 404) {
         const repository = await this.request(this.api, {
           headers: this.headers('application/vnd.github+json', token),
           redirect: 'error', signal: AbortSignal.timeout(12000),
@@ -178,7 +178,11 @@ class GitHubUpdateSource {
     }
     const release = await readJson(response, RELEASE_LIMIT);
     const tag = releaseTag(release?.tag_name);
-    if (!tag || release.draft || release.prerelease || (tag.product && !this.publicChannel)) return null;
+    if (!tag || release.draft || release.prerelease) {
+      if (this.publicChannel) throw Error('update_invalid_manifest');
+      return null;
+    }
+    if (tag.product && !this.publicChannel) return null;
     // Only a verified manifest can identify the build behind a semantic tag.
     if (tag.build !== undefined && tag.build <= target.current) return null;
     const assets = Array.isArray(release.assets) ? release.assets : [];
@@ -188,7 +192,7 @@ class GitHubUpdateSource {
     let checked;
     try { checked = verify(envelope, publicKey, target); }
     catch (error) {
-      if (['update_old_version', 'update_wrong_target'].includes(error.message)) return null;
+      if (error.message === 'update_old_version' || (!this.publicChannel && error.message === 'update_wrong_target')) return null;
       throw error;
     }
     const {manifest, asset} = checked;
