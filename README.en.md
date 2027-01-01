@@ -31,6 +31,8 @@ The Windows installer has no Authenticode signature. The macOS app is ad hoc sig
 
 The downloads above point to the latest published stable release. Check your installed version under **Settings → Updates & about**. Leave automatic updates on to migrate older installations to this repository using the original signing key and local profile.
 
+**V1.4.2** fixes a spurious signature warning when the public app is already up to date. The app checks GitHub first. If the download fails, it can use a paired device after verifying the signature, release channel and file integrity.
+
 **V1.4.1** lets you dismiss a high latency alert once or mute future latency alerts for that device. On macOS, the launcher widget shows individual application icons.
 
 **V1.4** lets you open a new mail alert in the island, read, reply, forward, translate and save attachments. If a server connection fails, the status appears below its name and the three usage columns stay aligned.

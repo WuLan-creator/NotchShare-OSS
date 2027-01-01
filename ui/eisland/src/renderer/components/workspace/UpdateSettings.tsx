@@ -19,8 +19,10 @@ export default function UpdateSettings({data,setAutomatic}:{data:Data;setAutomat
   const when=update?.checked_at?new Date(update.checked_at).toLocaleString(pref.language,{
     month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'
   }):'';
+  const checked=when && [update?.public_channel && updateStates.latest, t('updateChecked')+' '+when]
+    .filter(Boolean).join(' · ');
   const checkState=update?.state==='current'
-    ? when?t('updateChecked')+' '+when:t('updateOffline')
+    ? checked || t('updateOffline')
     : updateStates[update?.state||'development'];
   function closeAccess(){
     setToken('');setConfirm(false);setAuthorizing(false);

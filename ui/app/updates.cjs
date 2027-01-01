@@ -81,6 +81,7 @@ class Updates{
       const fallback=!publicChannel||this.state.github_error==='update_download_failed';
       const peers=fallback?(await this.core.call('status')).peers:[];
       let peerError='';
+      let rejectedSignature=false;
       for(const peer of peers){
         if(!peer.online)continue;
         try{
@@ -94,6 +95,7 @@ class Updates{
           if(publicChannel)this.state={...this.state,github_error:''};
           return this.stage({envelope:offer.envelope,archive:result.path,version:checked.manifest.version,product:checked.manifest.product_version,source:'peer'});
         }catch(error){
+          if(error.message==='update_bad_signature')rejectedSignature=true;
           if(!['update_old_version','update_wrong_target'].includes(error.message))peerError=updateError(error);
           this.state={...this.state,state:'checking'};
         }
@@ -101,12 +103,14 @@ class Updates{
       // The UI has a single error slot. Distinguish an untrusted *peer*
       // from a release that failed signature verification on GitHub.
       const error=!publicChannel?peerError:
-        peerError==='update_bad_signature'?'update_github_peer_signature':this.state.github_error;
+        rejectedSignature?'update_github_peer_signature':this.state.github_error;
       this.state={...this.state,state:(this.state.github_error||error)?'failed':'current',checked_at:Date.now(),error};
     }catch(error){this.state={...this.state,state:'failed',error:(publicChannel&&this.state.github_error)||updateError(error)};}
     finally{
       if(retained&&this.staged?.version===retained.available_version){
-        this.state={...this.state,state:'staged',error:this.state.error||retained.error};
+        // Keep the manual retry, not a stale error from a previous check.
+        const installError=retained.error==='update_prepare_failed'?retained.error:'';
+        this.state={...this.state,state:'staged',error:this.state.error||installError};
       }
       this.busy=false;
     }

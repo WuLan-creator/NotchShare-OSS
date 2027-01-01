@@ -412,13 +412,65 @@ test('public updates require a signed release and never read or send a private t
 test('an up-to-date public release never queries a paired machine with a different signer',async()=>{
  const f=fixture();
  try{
-   const source=new GitHubUpdateSource(f.root,{},async()=>Response.json({tag_name:'notchshare-v1'}),true);
-   let reads=0;
+   const envelope=f.sign({...f.manifest,channel:'desktop',version:115,product_version:'1.4.1'});
+   const assets=[{name:'manifest.json',id:10,state:'uploaded',size:JSON.stringify(envelope).length}];
+   let reads=0,manifests=0,tag='notchshare-v115';
+   const source=new GitHubUpdateSource(f.root,{},async url=>{
+     if(url.endsWith('/latest'))return Response.json({tag_name:tag,assets});
+     assert.ok(url.endsWith('/10'));manifests++;return Response.json(envelope);
+   },true);
    const updates=new Updates(f.root,{call:async()=>{reads++;throw Error('unexpected_peer');}},{github:source});
-   updates.state.version=1;
-   const state=await updates.check();
-   assert.equal(state.state,'current');assert.equal(state.error,'');assert.equal(state.github_error,'');
-   assert.ok(state.checked_at);assert.equal(reads,0);
+   updates.state.version=115;
+   for(tag of ['notchshare-v115','v1.4.1']){
+     const state=await updates.check();
+     assert.equal(state.state,'current');assert.equal(state.error,'');assert.equal(state.github_error,'');
+     assert.ok(state.checked_at);assert.equal(reads,0);
+   }
+   assert.equal(manifests,1);
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a missing or unusable public release is never reported as up to date',async()=>{
+ const f=fixture();
+ try{
+   const envelope=f.sign({channel:'desktop',version:2,targets:{}});
+   const assets=[{name:'manifest.json',id:10,state:'uploaded',size:JSON.stringify(envelope).length}];
+   for(const [response,expected] of [
+     [new Response(null,{status:404}),'update_download_failed'],
+     [Response.json({tag_name:'unknown'}),'update_invalid_manifest'],
+     [Response.json({tag_name:'notchshare-v2',assets}),'update_wrong_target']
+   ]){
+     const source=new GitHubUpdateSource(f.root,{},async url=>url.endsWith('/latest')?response:Response.json(envelope),true);
+     const updates=new Updates(f.root,{call:async()=>({peers:[]})},{github:source});
+     updates.state.version=1;
+     const state=await updates.check();
+     assert.equal(state.state,'failed');assert.equal(state.error,expected);
+   }
+ }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a later peer timeout and a retained manual retry never pin a stale signature warning',async()=>{
+ const f=fixture();
+ try{
+   let offline=true,latest=2;
+   const github={publicChannel:true,check:async(_key,target)=>{
+     if(offline)throw Error('update_download_failed');
+     return target.current>=latest?null:{source:'github',version:latest};
+   }};
+   const core={call:async(action,fields)=>{
+     if(action==='status')return {peers:[{id:'old',online:true},{id:'slow',online:true}]};
+     if(fields.peer==='slow')throw Error('update_connect_failed');
+     return {available:true,envelope:{...f.envelope,signature:''}};
+   }};
+   const updates=new Updates(f.root,core,{github});
+   updates.autoBlocked=2;updates.stage({source:'github',version:2});
+   assert.equal((await updates.check()).error,'update_github_peer_signature');
+   offline=false;
+   const recovered=await updates.check();
+   assert.equal(recovered.state,'staged');assert.equal(recovered.error,'');
+   assert.equal(recovered.github_error,'');assert.equal(recovered.auto_blocked,true);
+   latest=3;assert.equal((await updates.check()).available_version,3);
+   assert.equal(updates.state.auto_blocked,false);
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 

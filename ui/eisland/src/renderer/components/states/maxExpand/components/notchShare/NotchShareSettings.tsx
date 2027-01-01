@@ -32,7 +32,7 @@ function UpdateSettings({ state, act }: Pick<ReturnType<typeof useNotchShare>, '
   const update = state?.updates;
   const busy = saving || update?.state === 'checking' || update?.state === 'downloading';
   const canAuthorize = !!update && update.state !== 'development' && !busy;
-  const updateError = update?.github_error || update?.error;
+  const updateError = update?.error || update?.github_error;
 
   async function saveToken(value: string) {
     setSaving(true);
